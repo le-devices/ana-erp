@@ -1,6 +1,6 @@
 # 078 — Formação de preço
 
-Situação: especificada (27/11/2026); na fila depois da 077 fase 1.
+Situação: especificada (27/11/2026); plano em plan.md (29/11/2026); fase 1 em andamento.
 
 ## Problema
 Hoje o preço de venda é **um número no cadastro do item**. O pedido usa esse
