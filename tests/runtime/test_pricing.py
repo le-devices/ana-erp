@@ -119,6 +119,10 @@ class TestPricing(unittest.TestCase):
         comp = next(c for c in engine.explain(doc(), engine.Data(COMPONENTS, [SCHEME], tie))["lines"][0]["components"]
                     if c["component"] == "customer_discount")
         self.assertEqual((comp["chosen"], comp["conflict"]), (None, [2, 6]))
+        # The steps from elsewhere (the person's price, the payment term) have no rule of their own, and say so.
+        manual = next(c for c in engine.explain(doc(), engine.Data(COMPONENTS, [SCHEME], RULES))["lines"][0]["components"]
+                      if c["component"] == "manual")
+        self.assertEqual((manual["external"], manual["chosen"], manual["conflict"]), (True, None, []))
 
     def test_d5_test_cases_say_what_moved(self):
         data = engine.Data(COMPONENTS, [SCHEME], RULES)

@@ -11881,13 +11881,15 @@ class TestPricing(Base):
             self.assertEqual(e["error"]["code"], "PRICE_CASES_CHANGED", e)
             self.assertIn(case["id"], [x["id"] for x in e["error"]["data"]["cases"]])
             # A reajuste is rehearsed first: how many items and nothing saved.
+            # (A item already has a rule from tomorrow: a new one must start after it.)
+            day2 = (tomorrow + datetime.timedelta(days=1)).isoformat()
             before = rules()
-            s, rh, _ = self.run_program("pricing.adjust", {"pct": "4", "valid_from": tomorrow.isoformat(), "item_group": grp,
+            s, rh, _ = self.run_program("pricing.adjust", {"pct": "4", "valid_from": day2, "item_group": grp,
                                                            "reason": "reajuste anual", "accept_changes": True}, rehearse=True)
+            self.assertNotIn("error", rh, rh)
             self.assertEqual((s, rh["result"]["items"]), (200, 2), rh)
             self.assertEqual(rules(), before)
             # Above the company's limit (10%): it waits for a second person; who asked never approves it.
-            day2 = (tomorrow + datetime.timedelta(days=1)).isoformat()
             big = c.call("pricing.adjust", pct="15", valid_from=day2, item_group=grp, reason="reajuste grande",
                          accept_changes=True)
             self.assertEqual((big["status"], big["four_eyes"]), ("draft", True))

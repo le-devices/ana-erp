@@ -262,7 +262,8 @@ def explain(doc, data):
         for sl in sorted(scheme["lines"], key=lambda x: x["step"]):
             comp = data.components.get(sl["component"]) or {"code": sl["component"], "name": sl["component"], "calc": "?"}
             if comp.get("calc") == "external":
-                comps.append({"component": comp["code"], "name": comp["name"], "external": True, "candidates": []})
+                comps.append({"component": comp["code"], "name": comp["name"], "external": True, "candidates": [],
+                              "chosen": None, "conflict": []})
                 continue
             cands = []
             for r in data.rules.get(comp["code"], []):
