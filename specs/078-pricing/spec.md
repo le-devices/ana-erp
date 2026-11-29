@@ -1,6 +1,6 @@
 # 078 — Formação de preço
 
-Situação: especificada (27/11/2026); plano em plan.md (29/11/2026); fase 1 em andamento.
+Situação: especificada (27/11/2026); plano em plan.md (29/11/2026); fase 1 (venda, T-078-01..06) implementada em 29/11/2026; fases 2 e 3 a fazer.
 
 ## Problema
 Hoje o preço de venda é **um número no cadastro do item**. O pedido usa esse
