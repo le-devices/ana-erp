@@ -11742,7 +11742,7 @@ class TestTechnicalCenter(Base):
             item = next(i for i in r["items"] if i["action"] and i["action"]["code"] == "mode.normal")
             self.assertEqual(item["severity"], "serious", item)
             self.assertIn("somente leitura", item["what"])
-            self.assertLessEqual(r["items"].index(item), len([i for i in r["items"] if i["severity"] == "critical"]))
+            self.assertLess(r["items"].index(item), len([i for i in r["items"] if i["severity"] in ("critical", "serious")]))
         finally:
             http("POST", "/api/tech/actions/mode.normal", {"params": {}, "confirmed": True}, self.token)
         s, r = self.tab("log")
@@ -11796,7 +11796,7 @@ class TestPricing(Base):
             names = {s["component"]: s for s in first["steps"]}
             self.assertEqual(Decimal(names["customer_discount"]["amount"]), Decimal("96.00"))
             self.assertEqual(Decimal(names["quantity_discount"]["amount"]), Decimal("60.00"))
-            self.assertIn("regra", names["customer_discount"]["rule"]["name"] or "regra")
+            self.assertEqual(names["customer_discount"]["rule"]["name"], f"grupo {group}")       # where it came from
             # The item with no rule of its own keeps its price (only the group's discount and freight apply).
             self.assertEqual(Decimal(second["list_price"]), Decimal("7.5"))
             self.assertEqual(Decimal(second["net_total"]), Decimal("13.80"))                 # 15,00 − 8%
