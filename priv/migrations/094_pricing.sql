@@ -54,11 +54,18 @@ CREATE TABLE pricing.rule (
     status      text NOT NULL DEFAULT 'active' CHECK (status IN ('draft', 'active', 'retired')),
     version     integer NOT NULL DEFAULT 1,
     reason      text,
+    -- A change above the company's limit waits as a draft batch for a second person (D5, four eyes); ends_rule:
+    -- the rule this one replaces (its validity ends the day before this one starts, when the batch is approved).
+    batch       uuid,
+    ends_rule   bigint REFERENCES pricing.rule(id),
+    approved_by text,
     created_by  text NOT NULL,
     created_at  timestamptz NOT NULL DEFAULT now(),
     CHECK (valid_to IS NULL OR valid_to >= valid_from),
-    CHECK ((value IS NOT NULL)::int + (brackets IS NOT NULL)::int + (formula IS NOT NULL)::int = 1)
+    CHECK ((value IS NOT NULL)::int + (brackets IS NOT NULL)::int + (formula IS NOT NULL)::int = 1),
+    CHECK (approved_by IS NULL OR approved_by <> created_by)
 );
+CREATE INDEX pricing_rule_batch_idx ON pricing.rule (batch) WHERE batch IS NOT NULL;
 CREATE INDEX pricing_rule_component_idx ON pricing.rule (component, status);
 CREATE INDEX pricing_rule_item_idx ON pricing.rule ((criteria ->> 'item.code')) WHERE criteria ? 'item.code';
 

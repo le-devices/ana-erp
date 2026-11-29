@@ -11843,3 +11843,70 @@ class TestPricing(Base):
         finally:
             psql(f"DELETE FROM pricing.rule WHERE name IN ('{names[0]}', '{names[1]}')")
             psql(f"DELETE FROM pricing.test_case WHERE name = 'Caso {SUFFIX}'")
+
+    def test_ca_078_05_rules_replace_without_editing_cases_guard_and_a_big_reajuste_waits_for_two(self):
+        c = self.client
+        sfx = SUFFIX[-6:]
+        grp = f"GR{sfx}"
+        a, b = f"PA{sfx}", f"PB{sfx}"
+        for code in (a, b):
+            c.call("base.save_product", code=code, description=f"Item {code}", price="10")
+        psql(f"UPDATE base.product SET item_group = '{grp}' WHERE code IN ('{a}', '{b}')")
+        customer = c.call("base.save_party", name=f"Cliente regras {SUFFIX}", state="SP")["id"]
+        today = ana_today()
+        tomorrow = today + datetime.timedelta(days=1)
+        rules = lambda: psql(f"SELECT count(*) FROM pricing.rule WHERE criteria->>'item.code' IN ('{a}', '{b}')")  # noqa: E731
+        try:
+            r = c.call("pricing.save_rule", component="list_price", name=f"{a} base", value="10.00", item=a,
+                       valid_from="2020-01-01", reason="preço inicial")
+            self.assertEqual(r["status"], "active")
+            first = r["rules"][0]
+            # A new rule for the same item from tomorrow replaces it: the old one is not edited, it ends today.
+            r = c.call("pricing.save_rule", component="list_price", name=f"{a} novo", value="10.50", item=a,
+                       valid_from=tomorrow.isoformat(), reason="novo preço")
+            self.assertEqual(psql(f"SELECT valid_to FROM pricing.rule WHERE id = {first}"), today.isoformat())
+            self.assertEqual(psql(f"SELECT value::numeric(10,2) FROM pricing.rule WHERE id = {first}"), "10.00")
+            # Equally specific and overlapping: refused, named.
+            c.call("pricing.save_rule", component="item_discount", name=f"{grp} grupo", value="3", item_group=grp,
+                   valid_from="2020-01-01", reason="desconto do grupo")
+            s, e, _ = self.run_program("pricing.save_rule", {"component": "item_discount", "name": f"{grp} canal",
+                                                             "value": "4", "channel": f"canal{sfx}",
+                                                             "valid_from": "2020-01-01", "reason": "outro"})
+            self.assertEqual(e["error"]["code"], "PRICE_RULE_CONFLICT", e)
+            # A test case guards the price: a change that moves it is refused unless the person expects it.
+            case = c.call("pricing.save_test_case", name=f"Caso regras {SUFFIX}", customer=customer,
+                          items=[{"product": b, "quantity": 1}])
+            s, e, _ = self.run_program("pricing.save_rule", {"component": "list_price", "name": f"{b} novo", "value": "11",
+                                                             "item": b, "valid_from": "2020-01-01", "reason": "mudança"})
+            self.assertEqual(e["error"]["code"], "PRICE_CASES_CHANGED", e)
+            self.assertIn(case["id"], [x["id"] for x in e["error"]["data"]["cases"]])
+            # A reajuste is rehearsed first: how many items and nothing saved.
+            before = rules()
+            s, rh, _ = self.run_program("pricing.adjust", {"pct": "4", "valid_from": tomorrow.isoformat(), "item_group": grp,
+                                                           "reason": "reajuste anual", "accept_changes": True}, rehearse=True)
+            self.assertEqual((s, rh["result"]["items"]), (200, 2), rh)
+            self.assertEqual(rules(), before)
+            # Above the company's limit (10%): it waits for a second person; who asked never approves it.
+            day2 = (tomorrow + datetime.timedelta(days=1)).isoformat()
+            big = c.call("pricing.adjust", pct="15", valid_from=day2, item_group=grp, reason="reajuste grande",
+                         accept_changes=True)
+            self.assertEqual((big["status"], big["four_eyes"]), ("draft", True))
+            s, e, _ = self.run_program("pricing.approve_batch", {"batch": big["batch"], "approve": True})
+            self.assertEqual(e["error"]["code"], "FOUR_EYES", e)
+            _, other = new_user("admin")
+            s, ok, _ = self.run_program("pricing.approve_batch", {"batch": big["batch"], "approve": True}, token=other)
+            self.assertEqual((s, ok["result"]["status"]), (200, "active"), ok)
+            self.assertEqual(psql(f"SELECT value::numeric(10,2) FROM pricing.rule WHERE batch = '{big['batch']}' "
+                                  f"AND criteria->>'item.code' = '{b}'"), "11.50")
+            # Import: code;price per line.
+            imp = c.call("pricing.import_prices", content=f"codigo;preco\n{b};12,30\n", valid_from=(tomorrow + datetime.timedelta(days=5)).isoformat(),
+                         reason="tabela do fornecedor", accept_changes=True)
+            self.assertEqual(imp["items"], 1)
+            _, user = new_user("user")
+            s, e, _ = self.run_program("pricing.save_rule", {"component": "list_price", "name": "x", "value": "1", "item": a,
+                                                             "valid_from": "2030-01-01", "reason": "tentativa"}, token=user)
+            self.assertEqual(e["error"]["code"], "FORBIDDEN", e)
+        finally:
+            psql(f"DELETE FROM pricing.rule WHERE criteria->>'item.code' IN ('{a}', '{b}') OR criteria->>'item.group' = '{grp}' "
+                 f"OR name LIKE '{grp} %'")
+            psql(f"DELETE FROM pricing.test_case WHERE name = 'Caso regras {SUFFIX}'")
