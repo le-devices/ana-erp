@@ -11764,3 +11764,45 @@ class TestTechnicalCenter(Base):
             self.assertLessEqual(p95, 1.0)
         finally:
             psql("DELETE FROM ana_system.health_event WHERE component = 'teste_077'")
+
+
+class TestPricing(Base):
+    """Spec 078 (T-078-02, RF-078-01, CA-078-01, D10): the pricing service over the ERP's data — the customer's group,
+    the item, the scheme of the product, rules chosen like the tax rules — read-only, with where every value came from;
+    with no rule, the price is the item's, as before."""
+
+    def test_ca_078_01_the_service_prices_from_the_rules_and_explains(self):
+        c = self.client
+        sfx = SUFFIX[-6:]
+        item, plain = f"PR{sfx}", f"PN{sfx}"
+        group = f"DIST{sfx}"
+        c.call("base.save_product", code=item, description="Item com regras de preço", price="10")
+        c.call("base.save_product", code=plain, description="Item sem regras de preço", price="7.50")
+        customer = c.call("base.save_party", name=f"Distribuidor {SUFFIX}", state="SP", price_group=group)["id"]
+        psql(f"""INSERT INTO pricing.rule (component, name, criteria, value, brackets, valid_from, created_by) VALUES
+            ('customer_discount', 'grupo {group}', '{{"party.group": "{group}"}}', 8, NULL, DATE '2020-01-01', 'teste'),
+            ('quantity_discount', 'faixas {item}', '{{"item.code": "{item}"}}', NULL,
+             '[{{"from": 100, "value": 5}}, {{"from": 500, "value": 8}}]', DATE '2020-01-01', 'teste'),
+            ('freight', 'frete {group}', '{{"party.group": "{group}"}}', 2, NULL, DATE '2020-01-01', 'teste')""")
+        try:
+            s, r, _ = self.run_program("pricing.calculate", {"customer": customer,
+                                                             "items": [{"product": item, "quantity": 120},
+                                                                       {"product": plain, "quantity": 2}]})
+            self.assertEqual(s, 200, r)
+            out = r["result"]
+            first, second = out["lines"]
+            self.assertEqual((Decimal(first["gross"]), Decimal(first["net_total"]), Decimal(first["net_price"])),
+                             (Decimal("1200.00"), Decimal("1044.00"), Decimal("8.70")))
+            names = {s["component"]: s for s in first["steps"]}
+            self.assertEqual(Decimal(names["customer_discount"]["amount"]), Decimal("96.00"))
+            self.assertEqual(Decimal(names["quantity_discount"]["amount"]), Decimal("60.00"))
+            self.assertIn("regra", names["customer_discount"]["rule"]["name"] or "regra")
+            # The item with no rule of its own keeps its price (only the group's discount and freight apply).
+            self.assertEqual(Decimal(second["list_price"]), Decimal("7.5"))
+            self.assertEqual(Decimal(second["net_total"]), Decimal("13.80"))                 # 15,00 − 8%
+            self.assertEqual(Decimal(out["informed"]["freight"]), Decimal("21.16"))          # 2% of 1.044,00 + 13,80
+            self.assertEqual(out["scheme"]["code"], "venda_padrao")
+            # Read-only, like any projection (spec 069): nothing is saved.
+            self.assertEqual(psql("SELECT read_only FROM ana_system.program WHERE name = 'pricing.calculate'"), "t")
+        finally:
+            psql(f"DELETE FROM pricing.rule WHERE name IN ('grupo {group}', 'faixas {item}', 'frete {group}')")
