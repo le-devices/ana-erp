@@ -11963,3 +11963,27 @@ class TestPricing(Base):
             self.assertIn("margin", r["result"]["pricing"], r)
         finally:
             http("DELETE", f"/api/admin/groups/{g}", token=self.token)
+
+    def test_ca_078_08_a_new_component_is_only_data_and_reaches_the_order_and_the_invoice(self):
+        c = self.client
+        sfx = SUFFIX[-6:]
+        svc, grp, comp = f"PU{sfx}", f"URG{sfx}", f"urgencia_{sfx.lower()}"
+        c.call("base.save_product", code=svc, description="Serviço urgente", price="100", kind="service")
+        customer = c.call("base.save_party", name=f"Cliente urgente {SUFFIX}", state="SP", price_group=grp)["id"]
+        lines = json.loads(psql("SELECT lines FROM pricing.scheme WHERE code = 'venda_padrao' AND status = 'active'"))
+        lines.append({"step": 55, "component": comp, "base": "subtotal", "sign": "add"})
+        psql(f"INSERT INTO pricing.component (code, name, kind, calc) VALUES ('{comp}', 'Taxa de urgência', 'surcharge', 'formula'); "
+             f"INSERT INTO pricing.scheme (code, name, side, criteria, lines, status) VALUES ('urgente_{sfx.lower()}', "
+             f"'Venda urgente', 'sales', '{{\"party.group\": \"{grp}\"}}', '{json.dumps(lines)}', 'active'); "
+             f"INSERT INTO pricing.rule (component, name, criteria, formula, valid_from, created_by) VALUES "
+             f"('{comp}', 'urgência 3%', '{{}}', 'line.base * 0.03', DATE '2020-01-01', 'teste')")
+        try:
+            o = c.call("sales.create_order", customer=customer, items=[{"product": svc, "quantity": 2}])
+            self.assertEqual(Decimal(str(o["total"])), Decimal("206.00"))              # 200,00 + 3%
+            steps = [s["name"] for s in o["pricing"]["lines"][0]["steps"]]
+            self.assertIn("Taxa de urgência", steps)
+            inv = c.call("sales.invoice_order", number=o["number"])
+            self.assertEqual(Decimal(str(inv["total"])), Decimal("206.00"))
+        finally:
+            psql(f"DELETE FROM pricing.rule WHERE component = '{comp}'; DELETE FROM pricing.scheme WHERE code = 'urgente_{sfx.lower()}'; "
+                 f"DELETE FROM pricing.component WHERE code = '{comp}'")
