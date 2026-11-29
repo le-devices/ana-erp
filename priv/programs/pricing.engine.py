@@ -249,6 +249,87 @@ def calculate(doc, data=None):
     return compute(doc, data or load())
 
 
+def explain(doc, data):
+    """"Qual preço vale?" (RF-078-06, CA-078-03): for each line and component of the scheme, the rules that could
+    apply — in force or not, holding or not —, the one chosen and why the others lost. Never raises on a tie: the tie
+    is the answer, with the rules named."""
+    day = rc.as_date(doc.get("date"))
+    scheme = scheme_for(doc, data, day)
+    out = []
+    for n, line in enumerate(doc.get("lines") or [], 1):
+        env = env_of(doc, line)
+        comps = []
+        for sl in sorted(scheme["lines"], key=lambda x: x["step"]):
+            comp = data.components.get(sl["component"]) or {"code": sl["component"], "name": sl["component"], "calc": "?"}
+            if comp.get("calc") == "external":
+                comps.append({"component": comp["code"], "name": comp["name"], "external": True, "candidates": []})
+                continue
+            cands = []
+            for r in data.rules.get(comp["code"], []):
+                in_force = r.get("status") == "active" and rc.valid_on(r, day)
+                holds = rc.criteria_match(r.get("criteria"), env)
+                cands.append({"id": r["id"], "name": r.get("name"), "criteria": r.get("criteria"),
+                              "valid_from": str(r.get("valid_from")), "valid_to": str(r.get("valid_to")) if r.get("valid_to") else None,
+                              "in_force": in_force, "holds": holds, "specificity": list(rc.specificity(r.get("criteria")))})
+            live = [c for c in cands if c["in_force"] and c["holds"]]
+            best = max((tuple(c["specificity"]) for c in live), default=None)
+            tied = [c for c in live if tuple(c["specificity"]) == best]
+            for c in cands:
+                c["result"] = ("vencedora" if c in tied and len(tied) == 1 else "empate" if c in tied
+                               else "menos específica" if c in live else "fora da vigência" if not c["in_force"]
+                               else "critério não confere")
+            comps.append({"component": comp["code"], "name": comp["name"], "external": False,
+                          "chosen": tied[0]["id"] if len(tied) == 1 else None,
+                          "conflict": [c["id"] for c in tied] if len(tied) > 1 else [],
+                          "candidates": sorted(cands, key=lambda c: (c["result"] != "vencedora", c["result"] != "empate", c["id"]))})
+        out.append({"line": n, "item": (line.get("item") or {}).get("code"), "env": {k: (str(v) if isinstance(v, Decimal) else v)
+                                                                                    for k, v in env.items()},
+                    "components": comps})
+    return {"scheme": {"code": scheme["code"], "version": scheme.get("version", 1)}, "date": day.isoformat(), "lines": out}
+
+
+def run_cases(cases, data):
+    """Each test case against `data` (the rules in force, or a candidate set before publishing): what differs."""
+    out = []
+    for c in cases:
+        doc, want = c["document"], c["expected"]
+        if "error" in doc:
+            out.append({"id": c.get("id"), "name": c["name"], "ok": False, "error": doc["error"]})
+            continue
+        try:
+            got = compute(doc, data)
+        except PricingError as e:
+            out.append({"id": c.get("id"), "name": c["name"], "ok": False, "error": e.message})
+            continue
+        diffs = []
+        if want.get("total") is not None and money(want["total"]) != got["subtotal"]:
+            diffs.append({"what": "total", "expected": str(money(want["total"])), "got": str(got["subtotal"])})
+        for i, wl in enumerate(want.get("lines") or []):
+            gl = got["lines"][i] if i < len(got["lines"]) else None
+            for k in ("net_price", "net_total"):
+                if wl.get(k) is not None and (gl is None or money(wl[k]) != gl[k]):
+                    diffs.append({"what": f"linha {i + 1} {k}", "expected": str(money(wl[k])), "got": str(gl and gl[k])})
+        out.append({"id": c.get("id"), "name": c["name"], "ok": not diffs, "diffs": diffs})
+    return out
+
+
+def load_cases():
+    """The company's test cases, each built from what is in the ERP now (the customer's group, the item's price): a
+    change of the registry shows in the cases too. A case whose customer or item is gone says so."""
+    import ana
+    out = []
+    for c in ana.sql("SELECT id, name, document, expected FROM pricing.test_case ORDER BY id"):
+        inp, want = _json(c["document"]), _json(c["expected"])
+        try:
+            # ana:lint-ok sql_in_loop — one document per test case (a handful), built like an order
+            doc = sales_document(inp["customer"], inp["items"], inp.get("date"), inp.get("payment_term"),
+                                 inp.get("channel"), inp.get("price_list"))
+        except PricingError as e:
+            doc = {"error": e.message}
+        out.append({"id": c["id"], "name": c["name"], "document": doc, "expected": want, "input": inp})
+    return out
+
+
 def sales_document(customer, items, date=None, payment_term=None, channel=None, price_list=None):
     """The document the engine prices, read from the ERP: the customer (group, state), each item (code, group, the
     registry's price), the payment term's percent and the tax engine's share of revenue. `items`: [{product (code),

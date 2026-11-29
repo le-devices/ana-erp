@@ -11806,3 +11806,40 @@ class TestPricing(Base):
             self.assertEqual(psql("SELECT read_only FROM ana_system.program WHERE name = 'pricing.calculate'"), "t")
         finally:
             psql(f"DELETE FROM pricing.rule WHERE name IN ('grupo {group}', 'faixas {item}', 'frete {group}')")
+
+    def test_rf_078_06_test_cases_catch_a_change_and_which_price_holds_shows_the_tie(self):
+        c = self.client
+        sfx = SUFFIX[-6:]
+        item, group = f"PT{sfx}", f"CASO{sfx}"
+        c.call("base.save_product", code=item, description="Item do caso de teste", price="50")
+        customer = c.call("base.save_party", name=f"Cliente caso {SUFFIX}", state="SP", price_group=group)["id"]
+        names = [f"caso {group} a", f"caso {group} b"]
+        try:
+            psql(f"INSERT INTO pricing.rule (component, name, criteria, value, valid_from, created_by) VALUES "
+                 f"('customer_discount', '{names[0]}', '{{\"party.group\": \"{group}\"}}', 10, DATE '2020-01-01', 'teste')")
+            saved = c.call("pricing.save_test_case", name=f"Caso {SUFFIX}", customer=customer,
+                           items=[{"product": item, "quantity": 4}])
+            self.assertEqual(Decimal(saved["expected"]["total"]), Decimal("180.00"))            # 200,00 − 10%
+            run = lambda: next(x for x in self.run_program("pricing.run_tests")[1]["result"]["cases"]  # noqa: E731
+                               if x["id"] == saved["id"])
+            self.assertTrue(run()["ok"])
+            psql(f"UPDATE pricing.rule SET value = 12 WHERE name = '{names[0]}'")              # a change of policy
+            moved = run()
+            self.assertFalse(moved["ok"])
+            self.assertEqual(moved["diffs"][0], {"what": "total", "expected": "180.00", "got": "176.00"})
+            # Two rules equally specific: "qual preço vale?" shows the tie, and the price refuses to choose.
+            psql(f"INSERT INTO pricing.rule (component, name, criteria, value, valid_from, created_by) VALUES "
+                 f"('customer_discount', '{names[1]}', '{{\"party.group\": \"{group}\"}}', 5, DATE '2020-01-01', 'teste')")
+            s, r, _ = self.run_program("pricing.explain", {"customer": customer, "items": [{"product": item, "quantity": 4}]})
+            self.assertEqual(s, 200, r)
+            comp = next(x for x in r["result"]["lines"][0]["components"] if x["component"] == "customer_discount")
+            self.assertEqual(len(comp["conflict"]), 2, comp)
+            s, e, _ = self.run_program("pricing.calculate", {"customer": customer, "items": [{"product": item, "quantity": 4}]})
+            self.assertEqual(e["error"]["code"], "PRICE_RULE_CONFLICT", e)
+            _, user = new_user("user")
+            s, e, _ = self.run_program("pricing.save_test_case", {"name": "x", "customer": customer,
+                                                                   "items": [{"product": item, "quantity": 1}]}, token=user)
+            self.assertEqual(e["error"]["code"], "FORBIDDEN", e)
+        finally:
+            psql(f"DELETE FROM pricing.rule WHERE name IN ('{names[0]}', '{names[1]}')")
+            psql(f"DELETE FROM pricing.test_case WHERE name = 'Caso {SUFFIX}'")

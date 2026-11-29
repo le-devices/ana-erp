@@ -108,6 +108,26 @@ class TestPricing(unittest.TestCase):
         self.assertEqual(r["informed"]["financial"], D("26.10"))
         self.assertEqual(r["subtotal"], D("1044.00"))                    # not added to the price (the invoice applies it)
 
+    def test_rf_078_06_which_price_holds_names_winner_losers_and_ties(self):
+        rules = RULES + [rule(9, "customer_discount", {}, value="1"),
+                         rule(10, "customer_discount", {"party.group": "DISTRIBUIDOR"}, valid_from="2027-01-01", value="9")]
+        r = engine.explain(doc(), engine.Data(COMPONENTS, [SCHEME], rules))
+        comp = next(c for c in r["lines"][0]["components"] if c["component"] == "customer_discount")
+        result = {c["id"]: c["result"] for c in comp["candidates"]}
+        self.assertEqual((comp["chosen"], result), (2, {2: "vencedora", 9: "menos específica", 10: "fora da vigência"}))
+        tie = RULES + [rule(6, "customer_discount", {"party.group": "DISTRIBUIDOR"}, value="9")]
+        comp = next(c for c in engine.explain(doc(), engine.Data(COMPONENTS, [SCHEME], tie))["lines"][0]["components"]
+                    if c["component"] == "customer_discount")
+        self.assertEqual((comp["chosen"], comp["conflict"]), (None, [2, 6]))
+
+    def test_d5_test_cases_say_what_moved(self):
+        data = engine.Data(COMPONENTS, [SCHEME], RULES)
+        cases = [{"id": 1, "name": "distribuidor 120", "document": doc(), "expected": {"total": "1044.00", "lines": [{"net_price": "8.70"}]}},
+                 {"id": 2, "name": "errado", "document": doc(), "expected": {"total": "1000.00"}}]
+        res = engine.run_cases(cases, data)
+        self.assertEqual([r["ok"] for r in res], [True, False])
+        self.assertEqual(res[1]["diffs"], [{"what": "total", "expected": "1000.00", "got": "1044.00"}])
+
     def test_rules_choice_ranges_and_groups(self):
         self.assertTrue(choice.criteria_match({"line.quantity": {"min": 100, "max": 499}}, {"line.quantity": D(120)}))
         self.assertFalse(choice.criteria_match({"line.quantity": {"min": 100, "max": 499}}, {"line.quantity": D(500)}))
