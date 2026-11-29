@@ -30,11 +30,15 @@ PARAMS = {
 
 def main(number, payment_days=30):
     order = ana.sql_one(
-        "SELECT id, number, customer_id, warehouse_id, status, total, payment_term, fulfillment "
+        "SELECT id, number, customer_id, warehouse_id, status, total, payment_term, fulfillment, price_approval "
         "FROM sales.sales_order WHERE number = $1 FOR UPDATE", number)
     v.require(order, "ORDER_NOT_FOUND", f"pedido {number} não encontrado")
     v.require(order["status"] == "OPEN", "ORDER_NOT_OPEN", f"pedido {number} está {status_text(order['status'])}")
     # Spec 041: held or waiting for its supply — no invoice before the goods are there.
+    # Spec 078 (D6): a price above the limit waits for its approval; a refused one is not invoiced.
+    if order["price_approval"] in ("pending", "rejected"):
+        raise ana.Error("PRICE_APPROVAL", f"pedido {number}: o preço " + ("aguarda aprovação" if order["price_approval"] == "pending"
+                                                                          else "foi recusado: corrija o pedido"))
     if order["fulfillment"] in ("held", "supply") and not fulfillment.release([number]):
         raise ana.Error("ORDER_HELD", f"pedido {number} {fulfillment.STATUS[order['fulfillment']]}: fature quando o estoque chegar")
     terms.check_credit(order["customer_id"], 0, "invoice", order["id"])   # spec 031

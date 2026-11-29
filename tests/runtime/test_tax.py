@@ -21,7 +21,8 @@ def _load(name):
     mod_name = "ana_lib." + name
     if mod_name in sys.modules:
         return sys.modules[mod_name]
-    for pkg in ("ana_lib", "ana_lib.tax"):
+    package = "ana_lib." + name.split(".")[0]
+    for pkg in ("ana_lib", package):
         if pkg not in sys.modules:
             p = types.ModuleType(pkg)
             p.__path__ = []
@@ -31,10 +32,11 @@ def _load(name):
         src = f.read()
     sys.modules[mod_name] = m
     exec(compile(src, name, "exec"), m.__dict__)
-    setattr(sys.modules["ana_lib.tax"], name.split(".")[1], m)
+    setattr(sys.modules[package], name.split(".")[1], m)
     return m
 
 
+choice = _load("rules.choice")          # spec 078: the rule choice shared by taxes and prices
 fx = _load("tax.formula")
 engine = _load("tax.engine")
 package = _load("tax.package_br_services")

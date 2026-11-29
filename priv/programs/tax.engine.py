@@ -19,9 +19,9 @@ import hashlib
 import json
 import re
 import time
-import unicodedata
 from decimal import Decimal, ROUND_HALF_UP
 
+from ana_lib.rules import choice as rc
 from ana_lib.tax import formula as fx
 
 CENT = Decimal("0.01")
@@ -45,28 +45,11 @@ class TaxError(Exception):
 
 # --------------------------------------------------------------------------- helpers
 
-def norm_text(v):
-    """Comparable text: no accents, lower case, single spaces ("São  Paulo" → "sao paulo")."""
-    if v is None:
-        return None
-    s = unicodedata.normalize("NFKD", str(v))
-    s = "".join(c for c in s if not unicodedata.combining(c))
-    return " ".join(s.lower().split())
-
-
-def as_date(v):
-    if v is None:
-        return datetime.date.today()
-    if isinstance(v, datetime.datetime):
-        return v.date()
-    if isinstance(v, datetime.date):
-        return v
-    return datetime.date.fromisoformat(str(v)[:10])
-
-
-def valid_on(row, day):
-    f, t = row.get("valid_from"), row.get("valid_to")
-    return (f is None or as_date(f) <= day) and (t is None or day <= as_date(t))
+# Spec 078 (D4): the rule choice is shared with the pricing engine (rules.choice); these names stay here for the
+# callers of the tax engine.
+norm_text = rc.norm_text
+as_date = rc.as_date
+valid_on = rc.valid_on
 
 
 def _json(v):
@@ -82,102 +65,27 @@ def canonical(obj):
 
 
 # --------------------------------------------------------------------------- criteria and specificity
+# One implementation for taxes and prices (rules.choice); a tie keeps the tax engine's error code and message.
 
-def criteria_match(criteria, env):
-    for path, want in (criteria or {}).items():
-        have = env.get(path)
-        if isinstance(want, dict) and "prefix" in want:
-            prefixes = want["prefix"] if isinstance(want["prefix"], list) else [want["prefix"]]
-            if have is None or not any(str(have).startswith(str(p)) for p in prefixes):
-                return False
-        elif isinstance(want, list):
-            if not any(_same(have, w) for w in want):
-                return False
-        elif not _same(have, want):
-            return False
-    return True
-
-
-def _same(a, b):
-    if isinstance(a, bool) or isinstance(b, bool):
-        return a is b or (isinstance(a, bool) and isinstance(b, bool) and a == b) or str(a).lower() == str(b).lower()
-    if a is None or b is None:
-        return a is None and b is None
-    try:
-        return fx.dec(a) == fx.dec(b)
-    except fx.FormulaError:
-        return norm_text(a) == norm_text(b)
-
-
-def specificity(criteria):
-    """(criteria naming one entity — a contract, a person, an item —, number of criteria, prefix length): a rule for one
-    contract always beats a general rule of the regime, whatever the number of general criteria."""
-    ids, n, plen = 0, 0, 0
-    for path, want in (criteria or {}).items():
-        n += 1
-        if path.endswith((".code", ".id")) and not isinstance(want, dict):
-            ids += 1
-        if isinstance(want, dict) and "prefix" in want:
-            ps = want["prefix"] if isinstance(want["prefix"], list) else [want["prefix"]]
-            plen += min(len(str(p)) for p in ps)
-    return (ids, n, plen)
-
-
-def _values(want):
-    if isinstance(want, dict) and "prefix" in want:
-        return None                      # prefixes: treated as possibly overlapping
-    return want if isinstance(want, list) else [want]
-
-
-def compatible(c1, c2):
-    """True when some document could match both criteria sets (used to find conflicts)."""
-    for path in set(c1 or {}) & set(c2 or {}):
-        a, b = c1[path], c2[path]
-        if isinstance(a, dict) and isinstance(b, dict) and "prefix" in a and "prefix" in b:
-            pa = a["prefix"] if isinstance(a["prefix"], list) else [a["prefix"]]
-            pb = b["prefix"] if isinstance(b["prefix"], list) else [b["prefix"]]
-            if not any(str(x).startswith(str(y)) or str(y).startswith(str(x)) for x in pa for y in pb):
-                return False
-            continue
-        va, vb = _values(a), _values(b)
-        if va is None or vb is None:
-            vals, pref = (vb, a) if va is None else (va, b)
-            ps = pref["prefix"] if isinstance(pref["prefix"], list) else [pref["prefix"]]
-            if not any(str(v).startswith(str(p)) for v in vals for p in ps):
-                return False
-            continue
-        if not any(_same(x, y) for x in va for y in vb):
-            return False
-    return True
-
-
-def overlaps(r1, r2):
-    f1, t1 = as_date(r1.get("valid_from") or "0001-01-01"), as_date(r1.get("valid_to") or "9999-12-31")
-    f2, t2 = as_date(r2.get("valid_from") or "0001-01-01"), as_date(r2.get("valid_to") or "9999-12-31")
-    return f1 <= t2 and f2 <= t1
+criteria_match = rc.criteria_match
+specificity = rc.specificity
+compatible = rc.compatible
+overlaps = rc.overlaps
+_same = rc.same
 
 
 def conflicts(rule, others):
     """Active rules of the same tax that tie with `rule` for some document (CA-049-03)."""
-    spec = specificity(rule.get("criteria"))
-    return [o for o in others
-            if o.get("id") != rule.get("id") and o["tax"] == rule["tax"] and o.get("status") == "active"
-            and overlaps(rule, o) and specificity(o.get("criteria")) == spec
-            and compatible(rule.get("criteria"), o.get("criteria"))]
+    return rc.conflicts(rule, others, lambda r: r["tax"])
 
 
 def choose(rules, env, day):
-    cands = [r for r in rules if r.get("status") == "active" and valid_on(r, day) and criteria_match(r.get("criteria"), env)]
-    if not cands:
-        return None
-    cands.sort(key=lambda r: specificity(r.get("criteria")), reverse=True)
-    best = specificity(cands[0].get("criteria"))
-    tied = [r for r in cands if specificity(r.get("criteria")) == best]
-    if len(tied) > 1:
+    try:
+        return rc.choose(rules, env, day)
+    except rc.Conflict as e:
         raise TaxError("TAX_RULE_CONFLICT",
-                       "regras igualmente específicas para o mesmo caso: " + "; ".join(f"{r['id']} {r['name']}" for r in tied),
-                       {"rules": [{"id": r["id"], "name": r["name"]} for r in tied]})
-    return cands[0]
+                       "regras igualmente específicas para o mesmo caso: " + "; ".join(f"{r['id']} {r['name']}" for r in e.rules),
+                       {"rules": [{"id": r["id"], "name": r["name"]} for r in e.rules]}) from None
 
 
 # --------------------------------------------------------------------------- data access (generic)

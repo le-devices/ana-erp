@@ -58,10 +58,11 @@ def _path(node):
 
 
 class _Checker(ast.NodeVisitor):
-    def __init__(self, source, known, paths):
+    def __init__(self, source, known, paths, roots=ROOTS):
         self.source = source
         self.known = known          # earlier formula names
         self.paths = paths          # optional set of valid document paths (None = only the root is checked)
+        self.roots = roots          # the document's roots (spec 078: the pricing engine passes its own)
 
     def fail(self, node, message):
         raise FormulaError(message, column=getattr(node, "col_offset", None))
@@ -89,7 +90,7 @@ class _Checker(ast.NodeVisitor):
         root = name.split(".")[0]
         if name in self.known or name in SHORT or name in ("True", "False", "None"):
             return
-        if root not in ROOTS:
+        if root not in self.roots:
             self.fail(node, f"nome desconhecido: {name}")
         if "." not in name:
             self.fail(node, f"informe o campo: {name}.<campo>")
@@ -149,7 +150,7 @@ class _Checker(ast.NodeVisitor):
             self.visit(a)
 
 
-def parse(source, known=(), paths=None):
+def parse(source, known=(), paths=None, roots=ROOTS):
     """Validated expression tree; raises FormulaError with the column of the problem."""
     if not isinstance(source, str) or not source.strip():
         raise FormulaError("fórmula vazia")
@@ -160,11 +161,11 @@ def parse(source, known=(), paths=None):
         tree = ast.parse(text, mode="eval")
     except SyntaxError as e:
         raise FormulaError(f"sintaxe inválida ({e.msg})", column=(e.offset or 1) - 1) from None
-    _Checker(text, set(known), paths).visit(tree)
+    _Checker(text, set(known), paths, roots).visit(tree)
     return _Compiled(text, tree)
 
 
-def validate(formulas, paths=None):
+def validate(formulas, paths=None, roots=ROOTS):
     """formulas: [[name, expression], ...] in order. Returns the compiled list; raises FormulaError."""
     if not isinstance(formulas, list) or not formulas:
         raise FormulaError("informe ao menos uma fórmula")
@@ -173,13 +174,13 @@ def validate(formulas, paths=None):
         if not (isinstance(item, (list, tuple)) and len(item) == 2 and isinstance(item[0], str)):
             raise FormulaError("cada fórmula é [nome, expressão]")
         name, expr = item
-        if (not name.isidentifier() or name in FUNCTIONS or name in ROOTS or name.startswith("_")
+        if (not name.isidentifier() or name in FUNCTIONS or name in roots or name.startswith("_")
                 or (name in SHORT and name not in OUTPUTS)):
             raise FormulaError(f"nome de fórmula inválido: {name}", formula=name)
         if name in seen:
             raise FormulaError(f"fórmula repetida: {name}", formula=name)
         try:
-            out.append((name, parse(expr, seen, paths)))
+            out.append((name, parse(expr, seen, paths, roots)))
         except FormulaError as e:
             e.formula = name
             raise

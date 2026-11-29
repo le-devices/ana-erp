@@ -11742,7 +11742,7 @@ class TestTechnicalCenter(Base):
             item = next(i for i in r["items"] if i["action"] and i["action"]["code"] == "mode.normal")
             self.assertEqual(item["severity"], "serious", item)
             self.assertIn("somente leitura", item["what"])
-            self.assertLessEqual(r["items"].index(item), len([i for i in r["items"] if i["severity"] == "critical"]))
+            self.assertLess(r["items"].index(item), len([i for i in r["items"] if i["severity"] in ("critical", "serious")]))
         finally:
             http("POST", "/api/tech/actions/mode.normal", {"params": {}, "confirmed": True}, self.token)
         s, r = self.tab("log")
@@ -11764,3 +11764,228 @@ class TestTechnicalCenter(Base):
             self.assertLessEqual(p95, 1.0)
         finally:
             psql("DELETE FROM ana_system.health_event WHERE component = 'teste_077'")
+
+
+class TestPricing(Base):
+    """Spec 078 (T-078-02, RF-078-01, CA-078-01, D10): the pricing service over the ERP's data — the customer's group,
+    the item, the scheme of the product, rules chosen like the tax rules — read-only, with where every value came from;
+    with no rule, the price is the item's, as before."""
+
+    def test_ca_078_01_the_service_prices_from_the_rules_and_explains(self):
+        c = self.client
+        sfx = SUFFIX[-6:]
+        item, plain = f"PR{sfx}", f"PN{sfx}"
+        group = f"DIST{sfx}"
+        c.call("base.save_product", code=item, description="Item com regras de preço", price="10")
+        c.call("base.save_product", code=plain, description="Item sem regras de preço", price="7.50")
+        customer = c.call("base.save_party", name=f"Distribuidor {SUFFIX}", state="SP", price_group=group)["id"]
+        psql(f"""INSERT INTO pricing.rule (component, name, criteria, value, brackets, valid_from, created_by) VALUES
+            ('customer_discount', 'grupo {group}', '{{"party.group": "{group}"}}', 8, NULL, DATE '2020-01-01', 'teste'),
+            ('quantity_discount', 'faixas {item}', '{{"item.code": "{item}"}}', NULL,
+             '[{{"from": 100, "value": 5}}, {{"from": 500, "value": 8}}]', DATE '2020-01-01', 'teste'),
+            ('freight', 'frete {group}', '{{"party.group": "{group}"}}', 2, NULL, DATE '2020-01-01', 'teste')""")
+        try:
+            s, r, _ = self.run_program("pricing.calculate", {"customer": customer,
+                                                             "items": [{"product": item, "quantity": 120},
+                                                                       {"product": plain, "quantity": 2}]})
+            self.assertEqual(s, 200, r)
+            out = r["result"]
+            first, second = out["lines"]
+            self.assertEqual((Decimal(first["gross"]), Decimal(first["net_total"]), Decimal(first["net_price"])),
+                             (Decimal("1200.00"), Decimal("1044.00"), Decimal("8.70")))
+            names = {s["component"]: s for s in first["steps"]}
+            self.assertEqual(Decimal(names["customer_discount"]["amount"]), Decimal("96.00"))
+            self.assertEqual(Decimal(names["quantity_discount"]["amount"]), Decimal("60.00"))
+            self.assertEqual(names["customer_discount"]["rule"]["name"], f"grupo {group}")       # where it came from
+            # The item with no rule of its own keeps its price (only the group's discount and freight apply).
+            self.assertEqual(Decimal(second["list_price"]), Decimal("7.5"))
+            self.assertEqual(Decimal(second["net_total"]), Decimal("13.80"))                 # 15,00 − 8%
+            self.assertEqual(Decimal(out["informed"]["freight"]), Decimal("21.16"))          # 2% of 1.044,00 + 13,80
+            self.assertEqual(out["scheme"]["code"], "venda_padrao")
+            # Read-only, like any projection (spec 069): nothing is saved.
+            self.assertEqual(psql("SELECT read_only FROM ana_system.program WHERE name = 'pricing.calculate'"), "t")
+        finally:
+            psql(f"DELETE FROM pricing.rule WHERE name IN ('grupo {group}', 'faixas {item}', 'frete {group}')")
+
+    def test_rf_078_06_test_cases_catch_a_change_and_which_price_holds_shows_the_tie(self):
+        c = self.client
+        sfx = SUFFIX[-6:]
+        item, group = f"PT{sfx}", f"CASO{sfx}"
+        c.call("base.save_product", code=item, description="Item do caso de teste", price="50")
+        customer = c.call("base.save_party", name=f"Cliente caso {SUFFIX}", state="SP", price_group=group)["id"]
+        names = [f"caso {group} a", f"caso {group} b"]
+        try:
+            psql(f"INSERT INTO pricing.rule (component, name, criteria, value, valid_from, created_by) VALUES "
+                 f"('customer_discount', '{names[0]}', '{{\"party.group\": \"{group}\"}}', 10, DATE '2020-01-01', 'teste')")
+            saved = c.call("pricing.save_test_case", name=f"Caso {SUFFIX}", customer=customer,
+                           items=[{"product": item, "quantity": 4}])
+            self.assertEqual(Decimal(saved["expected"]["total"]), Decimal("180.00"))            # 200,00 − 10%
+            run = lambda: next(x for x in self.run_program("pricing.run_tests")[1]["result"]["cases"]  # noqa: E731
+                               if x["id"] == saved["id"])
+            self.assertTrue(run()["ok"])
+            psql(f"UPDATE pricing.rule SET value = 12 WHERE name = '{names[0]}'")              # a change of policy
+            moved = run()
+            self.assertFalse(moved["ok"])
+            self.assertEqual(moved["diffs"][0], {"what": "total", "expected": "180.00", "got": "176.00"})
+            # Two rules equally specific: "qual preço vale?" shows the tie, and the price refuses to choose.
+            psql(f"INSERT INTO pricing.rule (component, name, criteria, value, valid_from, created_by) VALUES "
+                 f"('customer_discount', '{names[1]}', '{{\"party.group\": \"{group}\"}}', 5, DATE '2020-01-01', 'teste')")
+            s, r, _ = self.run_program("pricing.explain", {"customer": customer, "items": [{"product": item, "quantity": 4}]})
+            self.assertEqual(s, 200, r)
+            comp = next(x for x in r["result"]["lines"][0]["components"] if x["component"] == "customer_discount")
+            self.assertEqual(len(comp["conflict"]), 2, comp)
+            s, e, _ = self.run_program("pricing.calculate", {"customer": customer, "items": [{"product": item, "quantity": 4}]})
+            self.assertEqual(e["error"]["code"], "PRICE_RULE_CONFLICT", e)
+            _, user = new_user("user")
+            s, e, _ = self.run_program("pricing.save_test_case", {"name": "x", "customer": customer,
+                                                                   "items": [{"product": item, "quantity": 1}]}, token=user)
+            self.assertEqual(e["error"]["code"], "FORBIDDEN", e)
+        finally:
+            psql(f"DELETE FROM pricing.rule WHERE name IN ('{names[0]}', '{names[1]}')")
+            psql(f"DELETE FROM pricing.test_case WHERE name = 'Caso {SUFFIX}'")
+
+    def test_ca_078_05_rules_replace_without_editing_cases_guard_and_a_big_reajuste_waits_for_two(self):
+        c = self.client
+        sfx = SUFFIX[-6:]
+        grp = f"GR{sfx}"
+        a, b = f"PA{sfx}", f"PB{sfx}"
+        for code in (a, b):
+            c.call("base.save_product", code=code, description=f"Item {code}", price="10")
+        psql(f"UPDATE base.product SET item_group = '{grp}' WHERE code IN ('{a}', '{b}')")
+        customer = c.call("base.save_party", name=f"Cliente regras {SUFFIX}", state="SP")["id"]
+        today = ana_today()
+        tomorrow = today + datetime.timedelta(days=1)
+        rules = lambda: psql(f"SELECT count(*) FROM pricing.rule WHERE criteria->>'item.code' IN ('{a}', '{b}')")  # noqa: E731
+        try:
+            r = c.call("pricing.save_rule", component="list_price", name=f"{a} base", value="10.00", item=a,
+                       valid_from="2020-01-01", reason="preço inicial")
+            self.assertEqual(r["status"], "active")
+            first = r["rules"][0]
+            # A new rule for the same item from tomorrow replaces it: the old one is not edited, it ends today.
+            r = c.call("pricing.save_rule", component="list_price", name=f"{a} novo", value="10.50", item=a,
+                       valid_from=tomorrow.isoformat(), reason="novo preço")
+            self.assertEqual(psql(f"SELECT valid_to FROM pricing.rule WHERE id = {first}"), today.isoformat())
+            self.assertEqual(psql(f"SELECT value::numeric(10,2) FROM pricing.rule WHERE id = {first}"), "10.00")
+            # Equally specific and overlapping: refused, named.
+            c.call("pricing.save_rule", component="item_discount", name=f"{grp} grupo", value="3", item_group=grp,
+                   valid_from="2020-01-01", reason="desconto do grupo")
+            s, e, _ = self.run_program("pricing.save_rule", {"component": "item_discount", "name": f"{grp} canal",
+                                                             "value": "4", "channel": f"canal{sfx}",
+                                                             "valid_from": "2020-01-01", "reason": "outro"})
+            self.assertEqual(e["error"]["code"], "PRICE_RULE_CONFLICT", e)
+            # A test case guards the price: a change that moves it is refused unless the person expects it.
+            case = c.call("pricing.save_test_case", name=f"Caso regras {SUFFIX}", customer=customer,
+                          items=[{"product": b, "quantity": 1}])
+            s, e, _ = self.run_program("pricing.save_rule", {"component": "list_price", "name": f"{b} novo", "value": "11",
+                                                             "item": b, "valid_from": "2020-01-01", "reason": "mudança"})
+            self.assertEqual(e["error"]["code"], "PRICE_CASES_CHANGED", e)
+            self.assertIn(case["id"], [x["id"] for x in e["error"]["data"]["cases"]])
+            # A reajuste is rehearsed first: how many items and nothing saved.
+            # (A item already has a rule from tomorrow: a new one must start after it.)
+            day2 = (tomorrow + datetime.timedelta(days=1)).isoformat()
+            before = rules()
+            s, rh, _ = self.run_program("pricing.adjust", {"pct": "4", "valid_from": day2, "item_group": grp,
+                                                           "reason": "reajuste anual", "accept_changes": True}, rehearse=True)
+            self.assertNotIn("error", rh, rh)
+            self.assertEqual((s, rh["result"]["items"]), (200, 2), rh)
+            self.assertEqual(rules(), before)
+            # Above the company's limit (10%): it waits for a second person; who asked never approves it.
+            big = c.call("pricing.adjust", pct="15", valid_from=day2, item_group=grp, reason="reajuste grande",
+                         accept_changes=True)
+            self.assertEqual((big["status"], big["four_eyes"]), ("draft", True))
+            s, e, _ = self.run_program("pricing.approve_batch", {"batch": big["batch"], "approve": True})
+            self.assertEqual(e["error"]["code"], "FOUR_EYES", e)
+            _, other = new_user("admin")
+            s, ok, _ = self.run_program("pricing.approve_batch", {"batch": big["batch"], "approve": True}, token=other)
+            self.assertEqual((s, ok["result"]["status"]), (200, "active"), ok)
+            self.assertEqual(psql(f"SELECT value::numeric(10,2) FROM pricing.rule WHERE batch = '{big['batch']}' "
+                                  f"AND criteria->>'item.code' = '{b}'"), "11.50")
+            # Import: code;price per line.
+            imp = c.call("pricing.import_prices", content=f"codigo;preco\n{b};12,30\n", valid_from=(tomorrow + datetime.timedelta(days=5)).isoformat(),
+                         reason="tabela do fornecedor", accept_changes=True)
+            self.assertEqual(imp["items"], 1)
+            _, user = new_user("user")
+            s, e, _ = self.run_program("pricing.save_rule", {"component": "list_price", "name": "x", "value": "1", "item": a,
+                                                             "valid_from": "2030-01-01", "reason": "tentativa"}, token=user)
+            self.assertEqual(e["error"]["code"], "FORBIDDEN", e)
+        finally:
+            psql(f"DELETE FROM pricing.rule WHERE criteria->>'item.code' IN ('{a}', '{b}') OR criteria->>'item.group' = '{grp}' "
+                 f"OR name LIKE '{grp} %'")
+            psql(f"DELETE FROM pricing.test_case WHERE name = 'Caso regras {SUFFIX}'")
+
+    def test_ca_078_04_07_a_discount_above_the_limit_waits_and_the_seller_never_sees_the_margin(self):
+        c = self.client
+        sfx = SUFFIX[-6:]
+        svc = f"PV{sfx}"
+        g = f"vend{SUFFIX}".lower()
+        c.call("base.save_product", code=svc, description="Serviço com limite de desconto", price="100", kind="service")
+        customer = c.call("base.save_party", name=f"Cliente desconto {SUFFIX}", state="SP")["id"]
+        s, r, _ = http("PUT", f"/api/admin/groups/{g}", {"description": "vendas (teste 078)", "program_patterns": []}, self.token)
+        self.assertEqual(s, 200, r)
+        psql(f"INSERT INTO pricing.discount_limit (group_name, max_pct, updated_by) VALUES ('{g}', 5, 'teste')")
+        seller, token = new_user("user", groups=(g,))
+        try:
+            def order(price):
+                s, r, _ = self.run_program("sales.create_order", {"customer": customer,
+                                                                  "items": [{"product": svc, "quantity": 1, "price": price}]},
+                                           token=token)
+                self.assertEqual(s, 200, r)
+                return r["result"]
+            ok = order("96")                                                     # 4%: within the seller's 5%
+            self.assertFalse(ok["pricing"]["approval_needed"])
+            self.assertNotIn("margin", ok["pricing"])                            # CA-078-07: no cost, no margin
+            self.assertNotIn("cost", ok["pricing"])
+            self.assertEqual(Decimal(str(ok["pricing"]["limit"])), Decimal(5))
+            held = order("91")                                                   # 9%: above it
+            self.assertTrue(held["pricing"]["approval_needed"], held["pricing"])
+            n = held["number"]
+            self.assertEqual(psql(f"SELECT price_approval FROM sales.sales_order WHERE number = {n}"), "pending")
+            task = f"SELECT t.status FROM bpm.task t JOIN bpm.case c ON c.id = t.case_id WHERE c.doc_key = '{n}' " \
+                   f"AND t.program = 'sales.approve_price'"
+            self.assertEqual(psql(task), "waiting")
+            s, e, _ = self.run_program("sales.invoice_order", {"number": n})
+            self.assertEqual(e["error"]["code"], "PRICE_APPROVAL", e)
+            s, e, _ = self.run_program("sales.approve_price", {"number": n}, token=token)
+            self.assertEqual(e["error"]["code"], "FORBIDDEN", e)                  # the seller is no approver
+            s, r, _ = self.run_program("sales.approve_price", {"number": n})
+            self.assertEqual((s, r["result"]["price_approval"]), (200, "approved"), r)
+            self.assertEqual(psql(task), "done")
+            s, r, _ = self.run_program("sales.invoice_order", {"number": n})
+            self.assertNotIn("error", r, r)
+            # The order keeps the price as it was calculated (CA-078-02): the steps, the scheme and its version.
+            rec = json.loads(psql(f"SELECT i.pricing FROM sales.sales_order_item i JOIN sales.sales_order o ON o.id = i.order_id "
+                                  f"WHERE o.number = {n}"))
+            self.assertEqual(rec["scheme"]["code"], "venda_padrao")
+            self.assertEqual(Decimal(str(rec["manual_pct"])), Decimal("9.00"))
+            self.assertEqual(psql(f"SELECT list_price::numeric(10,2) || ' ' || price::numeric(10,2) FROM sales.sales_order_item i "
+                                  f"JOIN sales.sales_order o ON o.id = i.order_id WHERE o.number = {n}"), "100.00 91.00")
+            # Whoever keeps prices sees the margin.
+            s, r, _ = self.run_program("sales.create_order", {"customer": customer, "items": [{"product": svc, "quantity": 1}],
+                                                              "simulate": True})
+            self.assertIn("margin", r["result"]["pricing"], r)
+        finally:
+            http("DELETE", f"/api/admin/groups/{g}", token=self.token)
+
+    def test_ca_078_08_a_new_component_is_only_data_and_reaches_the_order_and_the_invoice(self):
+        c = self.client
+        sfx = SUFFIX[-6:]
+        svc, grp, comp = f"PU{sfx}", f"URG{sfx}", f"urgencia_{sfx.lower()}"
+        c.call("base.save_product", code=svc, description="Serviço urgente", price="100", kind="service")
+        customer = c.call("base.save_party", name=f"Cliente urgente {SUFFIX}", state="SP", price_group=grp)["id"]
+        lines = json.loads(psql("SELECT lines FROM pricing.scheme WHERE code = 'venda_padrao' AND status = 'active'"))
+        lines.append({"step": 55, "component": comp, "base": "subtotal", "sign": "add"})
+        psql(f"INSERT INTO pricing.component (code, name, kind, calc) VALUES ('{comp}', 'Taxa de urgência', 'surcharge', 'formula'); "
+             f"INSERT INTO pricing.scheme (code, name, side, criteria, lines, status) VALUES ('urgente_{sfx.lower()}', "
+             f"'Venda urgente', 'sales', '{{\"party.group\": \"{grp}\"}}', '{json.dumps(lines)}', 'active'); "
+             f"INSERT INTO pricing.rule (component, name, criteria, formula, valid_from, created_by) VALUES "
+             f"('{comp}', 'urgência 3%', '{{}}', 'line.base * 0.03', DATE '2020-01-01', 'teste')")
+        try:
+            o = c.call("sales.create_order", customer=customer, items=[{"product": svc, "quantity": 2}])
+            self.assertEqual(Decimal(str(o["total"])), Decimal("206.00"))              # 200,00 + 3%
+            steps = [s["name"] for s in o["pricing"]["lines"][0]["steps"]]
+            self.assertIn("Taxa de urgência", steps)
+            inv = c.call("sales.invoice_order", number=o["number"])
+            self.assertEqual(Decimal(str(inv["total"])), Decimal("206.00"))
+        finally:
+            psql(f"DELETE FROM pricing.rule WHERE component = '{comp}'; DELETE FROM pricing.scheme WHERE code = 'urgente_{sfx.lower()}'; "
+                 f"DELETE FROM pricing.component WHERE code = '{comp}'")

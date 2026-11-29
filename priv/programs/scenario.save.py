@@ -13,7 +13,7 @@ from ana_lib.scenario import shocks as sh
 PARAMS = {
     "id": {"type": "int", "label": "cenário (vazio = novo)"},
     "name": {"type": "str", "required": True, "label": "nome"},
-    "description": {"type": "text", "label": "descrição"},
+    "description": {"type": "str", "label": "descrição"},
     "shocks": {"type": "list", "label": "choques [{kind, params}]"},
     "group": {"type": "str", "label": "compartilhar com o grupo (vazio = só você)"},
 }

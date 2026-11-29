@@ -17,7 +17,10 @@ Integration example: {"customer": 1, "items": [{"product": "CAFE-500", "quantity
 import datetime
 from decimal import Decimal
 
+import json
+
 from ana_lib.finance import terms
+from ana_lib.pricing import engine as pricing
 from ana_lib.util import validation as v
 from ana_lib.util.format import compact, money
 from ana_lib.docs import pdfs
@@ -72,14 +75,21 @@ def main(customer, items, warehouse="CENTRAL", payment_term=None, fulfill="warn"
     missing = [code for code in codes if code not in products]
     v.require(not missing, "PRODUCT_NOT_FOUND", f"itens inexistentes: {', '.join(missing)}")
 
-    lines = []
+    lines, wanted = [], []
     for n, item in enumerate(items, start=1):
         p = products[str(item["product"]).strip().upper()]
         qty = v.positive_decimal(item.get("quantity"), f"quantidade do item {n}")
-        price = v.decimal(item["price"], f"preço do item {n}") if item.get("price") not in (None, "") else p["price"]
-        v.require(price >= 0, "INVALID_VALUE", f"preço do item {n} negativo")
-        lines.append([n, p, qty, price])
+        typed = v.decimal(item["price"], f"preço do item {n}") if item.get("price") not in (None, "") else None
+        v.require(typed is None or typed >= 0, "INVALID_VALUE", f"preço do item {n} negativo")
+        wanted.append({"product": p["code"], "quantity": qty, "price": typed})
+        lines.append([n, p, qty, None])
+    # Spec 078 (D6): the price comes from the company's scheme (with no rule: the item's price, as before); a price typed
+    # by the person is the manual adjustment over it, within their limit.
+    priced = price_order(customer, wanted, payment_term)
+    for line, pl in zip(lines, priced["lines"]):
+        line[3] = pl["net_price"]
     total = sum((q * pr for _, _, q, pr in lines), Decimal(0)).quantize(Decimal("0.01"))
+    approval = price_approval(priced, lines)
 
     term = terms.term_for(customer, payment_term.upper() if payment_term else None)
     if term:
@@ -95,17 +105,24 @@ def main(customer, items, warehouse="CENTRAL", payment_term=None, fulfill="warn"
     if simulate:
         show_plan(plans, w, None)
         return {"simulated": True, "total": total, "lines": [summary(x) for x in plans if x],
-                "fulfillment": situation(plans)}
+                "fulfillment": situation(plans), "pricing": pricing_view(priced, approval)}
 
     order = ana.sql_one(
-        "INSERT INTO sales.sales_order (customer_id, warehouse_id, notes, created_by, cost_center, payment_term) "
-        "VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, number", customer, w["id"], notes, ana.context.user,
-        cost_center.upper() if cost_center else w["cost_center"], term and term["code"])
+        "INSERT INTO sales.sales_order (customer_id, warehouse_id, notes, created_by, cost_center, payment_term, "
+        "  pricing_scheme, pricing_version, price_approval) "
+        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, number", customer, w["id"], notes, ana.context.user,
+        cost_center.upper() if cost_center else w["cost_center"], term and term["code"], priced["scheme"]["code"],
+        priced["scheme"]["version"], "pending" if approval["needed"] else "none")
     ana.sql_batch("INSERT INTO sales.sales_order_item (order_id, line, product_id, quantity, price, fulfill_mode, rule_source, from_stock, "
-                  "transfer_qty, supply_qty, supply_kind, promised_date, reserve_qty) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::numeric, 0), COALESCE($10::numeric, 0), "
-                  "$11, $12, $13)",
-                  [[order["id"], n, p["id"], q, pr, *(line_columns(x) if x else [None] * 8)]
-                   for (n, p, q, pr), x in zip(lines, plans)])
+                  "transfer_qty, supply_qty, supply_kind, promised_date, reserve_qty, list_price, pricing) "
+                  "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::numeric, 0), COALESCE($10::numeric, 0), "
+                  "$11, $12, $13, $14, $15::jsonb)",
+                  [[order["id"], n, p["id"], q, pr, *(line_columns(x) if x else [None] * 8), pl["list_price"],
+                    json.dumps({"scheme": priced["scheme"], "data_version": priced["data_version"], "steps": pl["steps"],
+                                "manual_pct": pl["manual_pct"]}, default=str)]
+                   for ((n, p, q, pr), x), pl in zip(zip(lines, plans), priced["lines"])])
+    if approval["needed"]:
+        ask_approval(order, c, approval)
 
     # Transfers first (D3), then the supply linked to each line (RNF-041-02: same transaction).
     transfers = []
@@ -151,9 +168,86 @@ def main(customer, items, warehouse="CENTRAL", payment_term=None, fulfill="warn"
         ana.table([{"parcela": f"{n}/{len(sched)}", "vencimento (se faturado hoje)": d, "valor": val} for n, d, val in sched],
                   title=f"Parcelas — {term['name']}")
     pdfs.publish_quietly("order", order["number"])     # spec 037: confirmation for the customer
+    if approval["needed"]:
+        ana.log("pedido aguardando a aprovação do preço: " + "; ".join(approval["why"]))
     return {"number": order["number"], "total": total, "items": len(lines), "payment_term": term and term["code"],
             "shortages": [{"product": x["p"]["code"], "missing": x["missing"]} for x in plans if x and x["missing"] > 0],
-            "transfers": transfers, "fulfillment": state, "supply": supply, "lines": [summary(x) for x in plans if x]}
+            "transfers": transfers, "fulfillment": state, "supply": supply, "lines": [summary(x) for x in plans if x],
+            "pricing": pricing_view(priced, approval)}
+
+
+# ------------------------------------------------------------------ spec 078: price, limit, margin, approval
+def price_order(customer, wanted, payment_term):
+    try:
+        return pricing.calculate(pricing.sales_document(customer, wanted, datetime.date.today(),
+                                                        payment_term.upper() if payment_term else None))
+    except pricing.PricingError as e:
+        raise ana.Error(e.code, e.message, e.detail) from None
+
+
+def company_number(name, default):
+    try:
+        val = ana.value(name)
+    except ana.Error:
+        return default
+    return default if val is None else Decimal(str(val))
+
+
+def price_approval(priced, lines):
+    """A manual discount above the person's limit (their groups' highest, else the company's), or a margin below the
+    minimum when the company chose to hold it, waits for approval (D6)."""
+    limit = ana.sql_value("SELECT pricing.discount_limit_of($1)", ana.context.user)
+    limit = Decimal(str(limit)) if limit is not None else company_number("comercial.desconto_maximo", Decimal(100))
+    why = [f"item {pl['item']}: desconto manual de {pl['manual_pct']}% (limite {limit}%)"
+           for pl in priced["lines"] if pl["manual_pct"] is not None and pl["manual_pct"] > limit]
+    from ana_lib.production import common
+    costs = common.unit_costs([p["id"] for _, p, _, _ in lines])
+    revenue = sum((q * pr for _, _, q, pr in lines), Decimal(0))
+    cost = sum((q * costs.get(p["id"], Decimal(0)) for _, p, q, _ in lines), Decimal(0))
+    margin = ((revenue - cost) / revenue * 100).quantize(Decimal("0.1")) if revenue else None
+    minimum = company_number("comercial.margem_minima", Decimal(0))
+    low = margin is not None and margin < minimum
+    if low:
+        try:
+            holds = bool(ana.value("comercial.margem_minima_bloqueia"))
+        except ana.Error:
+            holds = False
+        if holds:
+            why.append(f"margem de {margin}% abaixo da mínima de {minimum}%")
+    return {"needed": bool(why), "why": why, "limit": limit, "margin": margin, "cost": cost.quantize(Decimal("0.01")),
+            "minimum": minimum, "low_margin": low}
+
+
+def pricing_view(priced, approval):
+    """What goes back: cost and margin only to whoever keeps prices (D9); the others see the price and their limit."""
+    keeper = ana.sql_value("SELECT pricing.can_change($1)", ana.context.user)
+    view = {"scheme": priced["scheme"], "informed": priced["informed"], "approval_needed": approval["needed"],
+            "why": approval["why"], "limit": approval["limit"], "low_margin": approval["low_margin"],
+            "lines": [{"item": pl["item"], "list_price": pl["list_price"], "net_price": pl["net_price"],
+                       "manual_pct": pl["manual_pct"], "steps": [{k: s[k] for k in ("name", "sign", "amount", "how")}
+                                                                 for s in pl["steps"]]} for pl in priced["lines"]]}
+    if keeper:
+        view.update(margin=approval["margin"], cost=approval["cost"])
+    if approval["low_margin"] and not approval["needed"]:
+        ana.log("atenção: a margem do pedido está abaixo da mínima da empresa")
+    return view
+
+
+def ask_approval(order, customer, approval):
+    try:
+        group = ana.value("comercial.aprovadores_desconto") or "pricing"
+    except ana.Error:
+        group = "pricing"
+    ana.sql_value("SELECT automation.create_task($1, 'approval', 'sales_order', $2, NULL, NULL, $3, $4, 'sales.approve_price', "
+                  "$5::jsonb, $6::jsonb, $7::jsonb, NULL, 2, $8, $8)",
+                  f"Aprovar preço do pedido {order['number']}", str(order["number"]), group,
+                  f"Pedido {order['number']} de {customer['name']}: " + "; ".join(approval["why"]) + ".",
+                  json.dumps({"number": order["number"]}), json.dumps({"why": approval["why"]}),
+                  json.dumps([{"label": "Aprovar o preço", "program": "sales.approve_price",
+                               "params": {"number": order["number"], "approve": True}},
+                              {"label": "Recusar", "program": "sales.approve_price",
+                               "params": {"number": order["number"], "approve": False}}]),
+                  ana.context.user)
 
 
 def plan_lines(customer, w, lines, chosen, fulfill):

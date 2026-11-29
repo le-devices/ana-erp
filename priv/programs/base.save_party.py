@@ -4,6 +4,8 @@
 # ana:category Cadastros/Clientes, fornecedores e itens
 """Creates a party (no `id`) or updates an existing one (with `id`)."""
 
+import re
+
 from ana_lib.util import validation as v
 
 _KEEP = object()
@@ -20,6 +22,7 @@ PARAMS = {
     "latitude": {"type": "decimal", "label": "latitude (ex.: -23,5505)"},
     "longitude": {"type": "decimal", "label": "longitude (ex.: -46,6333)"},
     "salesperson": {"type": "str", "label": "vendedor (login) — dono da carteira"},
+    "price_group": {"type": "str", "label": "grupo de clientes para preços (ex.: DISTRIBUIDOR)"},
     # Spec 043 (D4): fiscal data. Left out by the caller = kept as is (older callers never erase them).
     "country": {"type": "str", "label": "país (código de 2 letras; vazio = BR)"},
     "foreign_id": {"type": "str", "label": "identificação estrangeira (só para estrangeiros)"},
@@ -39,7 +42,7 @@ FISCAL = ("country", "foreign_id", "state_registration", "icms_taxpayer", "munic
 
 def main(name, kind="customer", id=None, tax_id=None, email=None, city=None, state=None, address=None, latitude=None,
          longitude=None, salesperson=None, country=_KEEP, foreign_id=_KEEP, state_registration=_KEEP, icms_taxpayer=_KEEP,
-         municipal_registration=_KEEP, tax_regime=_KEEP, final_consumer=_KEEP):
+         municipal_registration=_KEEP, tax_regime=_KEEP, final_consumer=_KEEP, price_group=_KEEP):
     v.require(kind in ("customer", "supplier", "both"), "INVALID_KIND", f"tipo inválido: {kind}")
     v.require(2 <= len(name.strip()) <= 200, "INVALID_NAME", "nome deve ter de 2 a 200 caracteres")
     lat, lon = v.coordinates(latitude, longitude)       # spec 032
@@ -59,6 +62,11 @@ def main(name, kind="customer", id=None, tax_id=None, email=None, city=None, sta
               "contribuinte do ICMS: contribuinte, isento ou não contribuinte")
     v.require(fiscal.get("tax_regime") in [None] + [r[0] for r in PARAMS["tax_regime"]["choices"]], "INVALID_PARAMETER",
               "regime tributário inválido")
+    # Spec 078: the customers' group the price rules may name ("distribuidor", "varejo").
+    if price_group is not _KEEP:
+        fiscal["price_group"] = (str(price_group).strip().upper() or None) if price_group is not None else None
+        v.require(fiscal["price_group"] is None or re.fullmatch(r"[A-Z0-9_-]{1,30}", fiscal["price_group"]), "INVALID_PARAMETER",
+                  "grupo de clientes: letras maiúsculas, números, _ ou - (até 30)")
     # The database checks and formats the document, the registration and their coherence (spec 043, D1).
     cols = ["kind", "name", "tax_id", "email", "city", "state", "address", "latitude", "longitude"] + sorted(fiscal)
     vals = [kind, name.strip(), tax_id, v.email(email), city, v.state(state), (address or "").strip() or None, lat, lon] + \
