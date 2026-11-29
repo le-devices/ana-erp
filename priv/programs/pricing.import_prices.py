@@ -10,7 +10,7 @@ from decimal import Decimal, InvalidOperation
 
 from ana_lib.pricing import admin
 
-PARAMS = {"content": {"type": "text", "required": True, "label": "CSV (código;preço por linha)"},
+PARAMS = {"content": {"type": "str", "required": True, "label": "CSV (código;preço por linha)"},
           "valid_from": {"type": "date", "required": True, "label": "vale a partir de"},
           "price_list": {"type": "str", "label": "tabela de preço (vazio = a padrão)"},
           "reason": {"type": "str", "required": True, "label": "motivo"},
