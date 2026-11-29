@@ -37,7 +37,7 @@ respeitar.
   `list_price` com o mesmo critério de lista (`doc.price_list`); não há segunda tabela de preços.
 - **`pricing.test_case`** — documento de exemplo e resultado esperado.
 - **`pricing.discount_limit`** — desconto manual máximo por grupo de acesso; sem grupo, o valor da empresa
-  `comercial.desconto_maximo` (padrão 0: desconto manual só com aprovação).
+  `comercial.desconto_maximo` (padrão 100: sem limite, para nada mudar para quem não configura; a empresa baixa o valor ou dá o limite por grupo quando quiser controlar o desconto).
 - No pedido: `sales.sales_order_item.list_price` (preço de partida), `pricing` (jsonb: as linhas aplicadas com
   a regra e a versão de cada uma); `sales.sales_order.pricing_scheme`, `pricing_version` e `price_approval`
   (`none`, `pending`, `approved`, `rejected`).

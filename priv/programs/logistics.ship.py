@@ -35,7 +35,7 @@ PARAMS = {
 
 def main(order, lines=None, carrier=None, tracking=None, packages=1, weight_kg=None, freight_cost=None, freight_charged=None,
          expected_date=None, stage="shipped"):
-    o = ana.sql_one("SELECT o.id, o.number, o.status, o.warehouse_id, o.fulfillment, p.state FROM sales.sales_order o "
+    o = ana.sql_one("SELECT o.id, o.number, o.status, o.warehouse_id, o.fulfillment, o.price_approval, p.state FROM sales.sales_order o "
                     "JOIN base.party p ON p.id = o.customer_id WHERE o.number = $1 FOR UPDATE OF o", order)
     if not o:
         raise ana.Error("ORDER_NOT_FOUND", f"pedido {order} não encontrado")
@@ -43,6 +43,10 @@ def main(order, lines=None, carrier=None, tracking=None, packages=1, weight_kg=N
         raise ana.Error("ORDER_CANCELLED", f"pedido {order} está cancelado")
     # Spec 041 (RF-041-06): a held order, or one waiting for its purchase or production, does not ship until its
     # stock is there; the sales flow waits with the reason and moves on by itself when it arrives.
+    # Spec 078 (D6): what waits for a price approval does not leave.
+    if o["price_approval"] in ("pending", "rejected"):
+        raise ana.Error("PRICE_APPROVAL", f"pedido {o['number']}: o preço " + ("aguarda aprovação" if o["price_approval"] == "pending"
+                                                                               else "foi recusado: corrija o pedido"))
     if o["fulfillment"] in ("held", "supply") and not fulfillment.release([o["number"]]):
         reason = f"pedido {o['number']} {fulfillment.STATUS[o['fulfillment']]}"
         ana.log(reason, "warning")

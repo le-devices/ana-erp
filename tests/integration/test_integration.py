@@ -11910,3 +11910,56 @@ class TestPricing(Base):
             psql(f"DELETE FROM pricing.rule WHERE criteria->>'item.code' IN ('{a}', '{b}') OR criteria->>'item.group' = '{grp}' "
                  f"OR name LIKE '{grp} %'")
             psql(f"DELETE FROM pricing.test_case WHERE name = 'Caso regras {SUFFIX}'")
+
+    def test_ca_078_04_07_a_discount_above_the_limit_waits_and_the_seller_never_sees_the_margin(self):
+        c = self.client
+        sfx = SUFFIX[-6:]
+        svc = f"PV{sfx}"
+        g = f"vend{SUFFIX}".lower()
+        c.call("base.save_product", code=svc, description="Serviço com limite de desconto", price="100", kind="service")
+        customer = c.call("base.save_party", name=f"Cliente desconto {SUFFIX}", state="SP")["id"]
+        s, r, _ = http("PUT", f"/api/admin/groups/{g}", {"description": "vendas (teste 078)", "program_patterns": []}, self.token)
+        self.assertEqual(s, 200, r)
+        psql(f"INSERT INTO pricing.discount_limit (group_name, max_pct, updated_by) VALUES ('{g}', 5, 'teste')")
+        seller, token = new_user("user", groups=(g,))
+        try:
+            def order(price):
+                s, r, _ = self.run_program("sales.create_order", {"customer": customer,
+                                                                  "items": [{"product": svc, "quantity": 1, "price": price}]},
+                                           token=token)
+                self.assertEqual(s, 200, r)
+                return r["result"]
+            ok = order("96")                                                     # 4%: within the seller's 5%
+            self.assertFalse(ok["pricing"]["approval_needed"])
+            self.assertNotIn("margin", ok["pricing"])                            # CA-078-07: no cost, no margin
+            self.assertNotIn("cost", ok["pricing"])
+            self.assertEqual(Decimal(str(ok["pricing"]["limit"])), Decimal(5))
+            held = order("91")                                                   # 9%: above it
+            self.assertTrue(held["pricing"]["approval_needed"], held["pricing"])
+            n = held["number"]
+            self.assertEqual(psql(f"SELECT price_approval FROM sales.sales_order WHERE number = {n}"), "pending")
+            task = f"SELECT t.status FROM bpm.task t JOIN bpm.case c ON c.id = t.case_id WHERE c.doc_key = '{n}' " \
+                   f"AND t.program = 'sales.approve_price'"
+            self.assertEqual(psql(task), "waiting")
+            s, e, _ = self.run_program("sales.invoice_order", {"number": n})
+            self.assertEqual(e["error"]["code"], "PRICE_APPROVAL", e)
+            s, e, _ = self.run_program("sales.approve_price", {"number": n}, token=token)
+            self.assertEqual(e["error"]["code"], "FORBIDDEN", e)                  # the seller is no approver
+            s, r, _ = self.run_program("sales.approve_price", {"number": n})
+            self.assertEqual((s, r["result"]["price_approval"]), (200, "approved"), r)
+            self.assertEqual(psql(task), "done")
+            s, r, _ = self.run_program("sales.invoice_order", {"number": n})
+            self.assertNotIn("error", r, r)
+            # The order keeps the price as it was calculated (CA-078-02): the steps, the scheme and its version.
+            rec = json.loads(psql(f"SELECT i.pricing FROM sales.sales_order_item i JOIN sales.sales_order o ON o.id = i.order_id "
+                                  f"WHERE o.number = {n}"))
+            self.assertEqual(rec["scheme"]["code"], "venda_padrao")
+            self.assertEqual(Decimal(str(rec["manual_pct"])), Decimal("9.00"))
+            self.assertEqual(psql(f"SELECT list_price::numeric(10,2) || ' ' || price::numeric(10,2) FROM sales.sales_order_item i "
+                                  f"JOIN sales.sales_order o ON o.id = i.order_id WHERE o.number = {n}"), "100.00 91.00")
+            # Whoever keeps prices sees the margin.
+            s, r, _ = self.run_program("sales.create_order", {"customer": customer, "items": [{"product": svc, "quantity": 1}],
+                                                              "simulate": True})
+            self.assertIn("margin", r["result"]["pricing"], r)
+        finally:
+            http("DELETE", f"/api/admin/groups/{g}", token=self.token)

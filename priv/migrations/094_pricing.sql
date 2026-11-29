@@ -164,7 +164,7 @@ INSERT INTO ana_system.company_value (name, description, area, value_type, creat
 ON CONFLICT (name) DO NOTHING;
 INSERT INTO ana_system.company_value_version (name, valid_from, content, requested_by)
 SELECT v.name, DATE '2000-01-01', v.content::jsonb, 'ana'
-  FROM (VALUES ('comercial.desconto_maximo', '0'), ('comercial.margem_minima', '0'),
+  FROM (VALUES ('comercial.desconto_maximo', '100'), ('comercial.margem_minima', '0'),
                ('comercial.margem_minima_bloqueia', 'false'), ('comercial.aprovadores_desconto', '"pricing"'),
                ('comercial.reajuste_quatro_olhos', '10')) AS v(name, content)
  WHERE NOT EXISTS (SELECT 1 FROM ana_system.company_value_version w WHERE w.name = v.name);
