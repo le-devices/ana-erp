@@ -186,7 +186,9 @@ materialize() ->
 
 materialize_trigger(T = #{<<"id">> := Tid, <<"job_id">> := Job, <<"next_s">> := First,
                           <<"missed">> := Missed, <<"max_catchup">> := Max}, Now) ->
-    Times = due_times(T, First, Now, min(Max, 1000) + 1, []),
+    %% Every time already due (up to 1000), so max_catchup is applied once: a list cut at max_catchup + 1 left the
+    %% older-than-that times for the next pass, which ran more catch-ups than allowed (RF-018-04).
+    Times = due_times(T, First, Now, 1000, []),
     Last = lists:last(Times),
     Next = ana_schedule:next_after(T, Last),
     {Run, Skip} = case [X || X <- Times, X < Now - ?GRACE_S] of
