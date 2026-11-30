@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       suites:
-        description: "Suítes (separadas por espaço) ou 'all': static integration trails studio cluster chaos pgha install"
+        description: "Suítes (separadas por espaço) ou 'all': static integration trails studio cluster chaos pgha install baseline"
         default: all
         required: true
 
@@ -58,7 +58,7 @@ jobs:
           #  - a new push: the suites that did not pass in the previous run, plus the ones the files changed since then
           #    touch. Documentation alone on top of a green run runs nothing.
           #  - by hand (Actions → Bateria → Run workflow): the suites asked.
-          all="integration trails studio cluster chaos pgha install"
+          all="integration trails studio cluster chaos pgha install baseline"
           emit() {
             local static=false sel="" s
             for s in $1; do
@@ -181,6 +181,8 @@ jobs:
           exit 1
 
       - name: Run ${{ matrix.suite }}
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: |
           case "${{ matrix.suite }}" in
             integration) make teste-integracao ;;
@@ -190,7 +192,16 @@ jobs:
             chaos)       make teste-caos ;;
             pgha)        make teste-pg-ha ;;
             install)     make teste-instalacao ;;
+            # Spec 062 (D9): the core before × after on this same runner; the base is the pull request's target.
+            baseline)    AB_OUT="$PWD/ab" bash tests/load/ab_baseline.sh "${BASE_REF:-dev}" ;;
           esac
+
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.suite == 'baseline'
+        with:
+          name: core-ab
+          path: ab/
+          retention-days: 30
 
       - name: Collect logs
         if: failure()

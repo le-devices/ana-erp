@@ -36,7 +36,8 @@
     program :: binary(),
     version :: integer() | undefined,
     request_id :: integer() | undefined,   % parent's request waiting for us
-    savepoint :: binary() | undefined      % SAVEPOINT of the nested call
+    savepoint :: binary() | undefined,     % SAVEPOINT of the nested call
+    ended = false :: boolean()             % sent "end": the process leaves by itself (spec 062, T-062-10)
 }).
 
 -record(st, {
@@ -416,7 +417,7 @@ handle_info(_, St) ->
     {noreply, St}.
 
 terminate(_Reason, St) ->
-    _ = [ana_py:kill({F#frame.port, F#frame.ospid}) || F <- St#st.stack],
+    _ = [ana_py:kill({F#frame.port, F#frame.ospid}) || F <- St#st.stack, not F#frame.ended],
     _ = St#st.admitted andalso release(St#st.debug) =:= ok,
     ok = ana_limits:release(St#st.tokens),
     ets:delete(?TAB, St#st.id),
@@ -632,8 +633,12 @@ handle_message(#{<<"type">> := <<"pause">>} = M, St) ->
     event(Ev, <<"pause">>, St2#st{status = paused, idle_timer = T, last_pause = Ev});
 handle_message(#{<<"type">> := Type} = M, St) when Type =:= <<"eval">>; Type =:= <<"breakpoints">> ->
     event(maps:without([<<"type">>], M), Type, St);
-handle_message(#{<<"type">> := <<"end">>} = M, St = #st{stack = [_]}) ->
-    root_end(M, St);
+handle_message(#{<<"type">> := <<"end">>} = M, St = #st{stack = [F]}) ->
+    %% The runtime exits by itself after "end" (os._exit): closing the port is all that is left — no shell to kill a
+    %% process that is gone (its PID could even belong to another one by then), and no late exit_status read as a
+    %% crash while the commit waits for atomic parts.
+    catch port_close(F#frame.port),
+    root_end(M, St#st{stack = [F#frame{ended = true}]});
 handle_message(#{<<"type">> := <<"end">>} = M, St = #st{stack = [F | Rest]}) ->
     nested_end(M, F, St#st{stack = Rest});
 handle_message(Other, St) ->
@@ -1286,7 +1291,7 @@ finish(Status, Data, St00) ->
     St = disarm_timeout(St0),
     cancel(St#st.idle_timer),
     %% Ends Python processes and any pending operation.
-    _ = [ana_py:kill({F#frame.port, F#frame.ospid}) || F <- St#st.stack],
+    _ = [ana_py:kill({F#frame.port, F#frame.ospid}) || F <- St#st.stack, not F#frame.ended],
     case St#st.pending of
         {_, Pid, _} ->
             unlink(Pid),

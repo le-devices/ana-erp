@@ -48,6 +48,10 @@ prometheus() ->
      line("ana_executions_running", [], maps:get(executions, C, 0)),
      help("ana_python_ready", "gauge", "Prewarmed Python processes ready"),
      line("ana_python_ready", [], case Py of #{ready := R} -> R; _ -> 0 end),
+     help("ana_python_target", "gauge", "Prewarmed Python processes the pool keeps now (follows the demand)"),
+     line("ana_python_target", [], case Py of #{target := T} -> T; _ -> 0 end),
+     help("ana_python_empty_checkouts_total", "counter", "Runs that found no prewarmed Python process"),
+     line("ana_python_empty_checkouts_total", [], case Py of #{empty_checkouts := E} -> E; _ -> 0 end),
      help("ana_db_pool", "gauge", "Database pool connections by state"),
      [[line("ana_db_pool", [{pool, atom_to_binary(P)}, {state, atom_to_binary(K)}], maps:get(K, St, 0))
        || K <- [free, busy, waiting]] || {P, St} <- Pools, is_map(St)],

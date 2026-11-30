@@ -47,6 +47,10 @@ def metrics(token):
                 out["beam_memory_mb"] = round(int(line.split()[-1]) / 1048576, 1)
             elif line.startswith("ana_beam_processes "):
                 out["beam_processes"] = int(line.split()[-1])
+            elif line.startswith("ana_python_target "):                 # spec 062, T-062-10: the pool follows demand
+                out["python_target"] = int(float(line.split()[-1]))
+            elif line.startswith("ana_python_empty_checkouts_total "):
+                out["python_empty_checkouts"] = int(float(line.split()[-1]))
     return out
 
 

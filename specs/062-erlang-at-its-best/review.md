@@ -1,0 +1,51 @@
+# 062 — Revisão dos subsistemas existentes (fase 3, RF-062-08)
+
+Cada subsistema é revisto com D1–D9: o que já está certo fica como está; muda só o que fica mais rápido, mais
+robusto ou mais vivo, com medição (D9). A medição de antes × depois roda **na mesma máquina** da bateria: a suíte
+`baseline` (`tests/load/ab_baseline.sh`) mede a mudança e a base do pull request uma depois da outra no mesmo
+runner, e `tests/load/ab_compare.py` recusa regressão clara (grande em proporção e em valor absoluto — os runners
+compartilhados oscilam). A suíte entra sozinha quando o núcleo (`src/`) ou o runtime Python mudam.
+
+## T-062-10 — Execução de programas e Python; API pública e chamadas remotas
+
+### Execução e Python (specs 002, 012, 022)
+
+| Achado | Antes | Agora |
+|---|---|---|
+| Fim de toda execução abria um shell para `kill -9` | Ao terminar, o núcleo rodava `os:cmd("kill -9 PID")` para o processo Python — que já tinha saído sozinho (o runtime faz `os._exit` depois de "end"). Um fork de shell por execução, com o processo da execução esperando; e o PID, já livre, podia ser de outro processo | Depois de "end" o núcleo só fecha a porta. O sinal fica para quem não terminou (tempo esgotado, parada, falha), enviado por um processo à parte (sem shell quando a imagem tem `/bin/kill`): quem responde ao cliente não espera o fork |
+| Saída tardia lida como falha | Com a porta ainda aberta depois de "end", o `exit_status` do Python podia chegar enquanto a confirmação esperava partes atômicas (spec 022) e virar "processo Python encerrou" | A porta da raiz fecha ao receber "end": nenhuma mensagem tardia |
+| Pool de Python pré-aquecido fixo em 4 | Uma sequência ou rajada acima de 4 esvaziava o pool e a execução abria o próprio processo (30–80 ms): a cauda (p95 89,5 ms com p50 7,4 ms na referência de 07/11) | O alvo **segue a demanda**: uma retirada com o pool vazio dobra o alvo até `ANA_PY_PREWARM_MAX` (16); 30 s sem falta o reduz à metade, até `ANA_PY_PREWARM`, e fecha os processos ociosos a mais — memória limitada e devolvida. `ana_python_target` e `ana_python_empty_checkouts_total` em `/metrics` |
+| `inspect` (salvar programa, portão de qualidade) | Também matava com shell um processo que já tinha respondido e saído | Fecha a porta |
+
+Mantido: um processo Python por execução (isolamento, RNF-002-01), aberto fora do processo do pool; uma
+`gen_server` por execução sob supervisor dinâmico (D1, D4); ETS e `atomics` para contadores; conexão do banco
+retirada do pool por execução; registro de início adiado (`START_RECORD_MS`) para execuções curtas não gravarem.
+
+### API pública e chamadas remotas (specs 003, 010)
+
+Revisado, sem mudança: admissão por minuto, cota diária e capacidade em `ets:update_counter` (sem ida ao banco
+por chamada); cliente em cache com invalidação por `NOTIFY ana_api` em todos os nós; disjuntor por cliente com
+contagem local e uma abertura por período decidida no banco; segredo do cliente com hash lento só na emissão do
+token; registro das chamadas pela fila limitada (`ana_bounded`). O lote JSON-RPC já roda em paralelo, um
+processo monitorado por chamada.
+
+Visto e deixado: a mesma chave de idempotência chegando enquanto a primeira chamada roda espera relendo o banco a
+cada 100 ms (até 30 s). É raro (cliente que repete antes da resposta) e, sem a distribuição Erlang, o evento não
+cruza os nós — trocar por evento não ganharia nada mensurável e pioraria o caso entre nós.
+
+### Medição
+
+Bateria do pull request, suíte `baseline` (antes = `dev`, depois = esta mudança, mesmo runner): ver o resumo da
+execução e o artefato `core-ab`. Números abaixo quando a bateria passar.
+
+## T-062-11 — Integração, conectores, webhooks e e-mail
+
+A fazer.
+
+## T-062-12 — Agendamento, esteiras e BPM
+
+A fazer (com T-062-08b: prazos do BPM por temporizador do Erlang).
+
+## T-062-13 — Observabilidade, alertas e verificações; arquivos; cache, permissões e sessões; alta disponibilidade
+
+A fazer.

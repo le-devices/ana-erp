@@ -2058,6 +2058,39 @@ class TestObservability(Base):
         self.assertIn("ana_executions_total{", body)
         self.assertIn("ana_execution_duration_ms_bucket{", body)
 
+    def _metric(self, name):
+        req = urllib.request.Request(URL + "/metrics", headers={"Authorization": "Bearer " + self.token})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            for line in r.read().decode().splitlines():
+                if line.startswith(name + " "):
+                    return float(line.split()[-1])
+        return None
+
+    def test_t_062_10_python_pool_follows_demand(self):
+        """Spec 062 (T-062-10, P20): a burst larger than the prewarmed pool raises its target (bounded by
+        ANA_PY_PREWARM_MAX), and every run of the burst still ends well — the processes that already left after
+        "end" are not signalled again."""
+        import concurrent.futures
+        name = f"test.pool_burst_{SUFFIX}"
+        self.save(name, "import time\ndef main(i):\n    time.sleep(0.3)\n    return i\n")
+        before = self._metric("ana_python_empty_checkouts_total")
+        self.assertIsNotNone(before, "métrica ana_python_empty_checkouts_total ausente")
+        with concurrent.futures.ThreadPoolExecutor(12) as ex:
+            res = list(ex.map(lambda i: self.run_program(name, {"i": i}), range(12)))
+        for s, c, _ in res:
+            self.assertEqual(s, 200, c)
+        self.assertEqual(sorted(c["result"] for _, c, _ in res), list(range(12)))
+        self.assertGreater(self._metric("ana_python_empty_checkouts_total"), before)
+        target = self._metric("ana_python_target")
+        self.assertGreater(target, 4)
+        self.assertLessEqual(target, 16)
+        # The next run after the burst finds a process waiting (the pool refilled to the new target).
+        time.sleep(2)
+        empties = self._metric("ana_python_empty_checkouts_total")
+        s, c, _ = self.run_program(name, {"i": 99})
+        self.assertEqual((s, c.get("result")), (200, 99), c)
+        self.assertEqual(self._metric("ana_python_empty_checkouts_total"), empties)
+
     def test_ca_019_08_static_sql_findings(self):
         name = f"test.obs_lint_{SUFFIX}"
         self.save(name, "def main(ids, city):\n"
