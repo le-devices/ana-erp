@@ -1,6 +1,6 @@
 # 062 — Erlang ao máximo (sem pagar em desempenho nem robustez)
 
-Situação: fases 1 e 2 implementadas (nov/2026), exceto T-062-08b; fase 3 na fila.
+Situação: implementada (nov/2026) — fases 1, 2 e 3 (revisão de todos os subsistemas, relatório em `review.md`), com T-062-08b.
 
 Decisões de implementação: quatro áreas (`ana_area_sup`: base, execução, trabalho de fundo, observação),
 cada uma com 10 reinícios/60 s; o barramento é o `pg` do OTP (escopo `ana_events`), e os fatos do banco
