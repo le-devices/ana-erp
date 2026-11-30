@@ -10483,7 +10483,9 @@ class TestAutomation(Base):
         prog = f"test.auto_lookup_{SUFFIX}"
         self.save(prog, "PARAMS = {'code': {'type': 'str', 'label': 'código'}}\n\ndef main(code=None):\n    return code\n")
         user, token = new_user("user")
-        self.runs(user, prog, {"code": "XPTO"}, [ana_today().isoformat()] * 3, at="00:10")   # already past, today
+        # Already past whatever the hour of the battery (a fixed "00:10" was still ahead when it ran past midnight).
+        past = ana_now() - datetime.timedelta(minutes=10)
+        self.runs(user, prog, {"code": "XPTO"}, [past.date().isoformat()] * 3, at=past.strftime("%H:%M"))
         self.analyze()
         s, mine, _ = http("GET", "/api/suggestions", token=token)
         var = [x for x in mine if x["kind"] == "variant" and x["program"] == prog]
@@ -10491,7 +10493,8 @@ class TestAutomation(Base):
         self.assertIn("3 vezes", var[0]["explanation"])
         s, c, _ = http("POST", f"/api/suggestions/{var[0]['id']}/decline", {}, token)
         self.assertEqual(s, 200, c)
-        self.runs(user, prog, {"code": "XPTO"}, [ana_today().isoformat()], at="00:20")
+        past = ana_now() - datetime.timedelta(minutes=5)
+        self.runs(user, prog, {"code": "XPTO"}, [past.date().isoformat()], at=past.strftime("%H:%M"))
         self.analyze()
         s, mine, _ = http("GET", "/api/suggestions", token=token)
         self.assertEqual([x for x in mine if x["program"] == prog], [])               # declined: it never comes back
