@@ -97,3 +97,30 @@ Revisto, sem mudança:
 - **Alta disponibilidade** (spec 023): a drenagem espera as execuções em andamento num processo próprio; a
   liderança por trava consultiva; a sessão do banco indisponível responde "tente de novo" (503), nunca "saia"
   (401).
+
+## Medição final
+
+Suíte `baseline` da bateria do PR #50 (execução 46344283819), mesmo runner, antes = `dev` (b62b4df), depois = a
+fase 3 inteira (T-062-08b e T-062-10 a 13):
+
+| Medida | Antes | Depois | Diferença |
+|---|---:|---:|---:|
+| Fila de integração p50 (ms) | 8,5 | 6,7 | −21% |
+| Fila de integração p95 (ms) | 13,4 | 8,9 | −34% |
+| Execução p50 (ms) | 5,7 | 4,0 | −30% |
+| Execução p95 (ms) | 80,6 | 79,1 | −2% |
+| Chamada de conector p50 (ms) | 0,5 | 0,4 | −20% |
+| Chamada de conector p95 (ms) | 1,6 | 0,5 | −69% |
+| Carga: ações/s | 7,9 | 8,3 | +5% |
+| Carga: pior p95 interativo (ms) | 89,1 | 78,0 | −12% |
+| Memória do BEAM ociosa (MB) | 69,3 | 66,4 | −4% |
+| Processos do BEAM ociosos | 176 | 177 | = |
+| Banco ocioso: transações/s | 47,9 | 43,7 | −9% |
+
+Nenhuma medida piorou além da oscilação do runner; os erros da carga (74 → 81) oscilam de uma rodada para outra
+no mesmo runner e ficam dentro da tolerância da comparação. O banco ocioso ainda faz ~44
+transações/s — o que sobra vem de outros subsistemas e fica para a revisão de escritas da spec 063 (fase 2).
+
+A revisão também achou e corrigiu um erro antigo, que o agendador mais rápido expôs: a recuperação de execuções
+perdidas (spec 018) tomava só `max_catchup + 1` datas vencidas e criava execuções a mais nas voltas seguintes;
+agora toma todas numa volta e respeita `max_catchup`.
