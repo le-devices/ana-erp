@@ -14,7 +14,7 @@
          hash_password/1, verify_password/2, check_policy/2,
          login/3, logout/1, validate/1, validate_key/2, new_api_key/0, owner/1,
          create_user/5, set_password/3, change_password/3,
-         revoke_sessions/1, unlock/1, unlock_ip/1, clear_cache/0,
+         revoke_sessions/1, unlock/1, unlock_ip/1, clear_cache/0, on_notify/2,
          level/1, has_role/2]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
@@ -135,6 +135,16 @@ unlock(Username) ->
 
 clear_cache() ->
     ets:delete_all_objects(?CACHE),
+    ok.
+
+%% ana_listener, channel "ana_session" (migration 097; spec 062, T-062-13): a session ended anywhere ("s:<hash>")
+%% leaves this node's memory too; a change to who a user is or to an API key clears it ("all", also after a
+%% reconnection).
+on_notify(_Channel, <<"s:", Hex/binary>>) ->
+    _ = (catch ets:delete(?CACHE, binary:decode_hex(Hex))),
+    ok;
+on_notify(_Channel, _) ->
+    _ = (catch ets:delete_all_objects(?CACHE)),
     ok.
 
 %% ==========================================================================

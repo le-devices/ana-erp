@@ -1066,6 +1066,23 @@ class TestAdministration(Base):
         http("POST", f"/api/admin/users/{username}/sessions/revoke", {}, self.token)
         self.assertEqual(http("GET", "/api/me", token=t)[0], 401)
 
+    def test_t_062_13_session_ended_anywhere_ends_here(self):
+        """Spec 062 (T-062-13): a session that ends outside this node's own call — another node, a program, plain SQL —
+        stops working at once, not when the 30 s memory of the session expires (migration 097). The same for a user
+        deactivated behind the node's back."""
+        if not psql_available():
+            self.skipTest("sem acesso ao banco")
+        username, t = new_user("user")
+        self.assertEqual(http("GET", "/api/me", token=t)[0], 200)            # now in this node's memory
+        psql(f"DELETE FROM ana_system.session WHERE username = '{username}'")
+        time.sleep(0.5)
+        self.assertEqual(http("GET", "/api/me", token=t)[0], 401)
+        u2, t2 = new_user("user")
+        self.assertEqual(http("GET", "/api/me", token=t2)[0], 200)
+        psql(f"UPDATE ana_system.app_user SET active = false WHERE username = '{u2}'")
+        time.sleep(0.5)
+        self.assertEqual(http("GET", "/api/me", token=t2)[0], 401)
+
     def test_ca_011_04_restricted_program(self):
         name = f"test.restricted_{SUFFIX}"
         self.save(name, "def main():\n    return 'segredo'\n", restricted=True)

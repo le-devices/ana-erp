@@ -79,4 +79,20 @@ Medição: a referência ganhou `idle.db_tps` (transações por segundo no banco
 
 ## T-062-13 — Observabilidade, alertas e verificações; arquivos; cache, permissões e sessões; alta disponibilidade
 
-A fazer.
+| Achado | Antes | Agora |
+|---|---|---|
+| Sessão encerrada valia nos outros nós | Cada nó guarda em memória por 30 s as sessões validadas, as chaves de API e os donos de execução; sair, revogar sessões, desativar um usuário, mudar o papel ou revogar uma chave limpava só a memória do nó que fez a mudança — os outros aceitavam a credencial antiga até a cópia expirar (e uma sessão apagada por SQL ou programa, em nenhum nó) | Gatilhos da migração 097 avisam todos os nós no COMMIT (`NOTIFY ana_session`): a sessão encerrada sai da memória de cada nó (pelo hash), e uma mudança em quem o usuário é (papel, ativo, senha, tipo, parte, nome — não a hora do último acesso) ou numa chave de API limpa a memória inteira. Segurança (spec 001/011) e robustez com vários nós (spec 023) |
+
+Revisto, sem mudança:
+- **Saúde e alertas** (spec 019): a verificação de 10 s lê as regras e os silêncios do banco a cada volta, de
+  propósito — um silêncio criado um instante antes vale na volta seguinte (a correção da corrida do bugfix 019);
+  guardar em memória com aviso abriria de novo essa janela. Se o banco cai, as últimas regras conhecidas
+  continuam valendo e as escritas esperam em ordem.
+- **Verificações, conselheiro e estatística de SQL**: 5 min, 15 min e lote de 60 s — já espaçados e em lote.
+- **Arquivos** (spec 016): o download lê e decifra em blocos (`stream_body`), memória limitada a um bloco por
+  pedido; o envio segue o mesmo caminho.
+- **Permissões, valores da empresa, programas, configurações**: ETS com `read_concurrency` e invalidação por
+  `NOTIFY` em todos os nós (já existiam).
+- **Alta disponibilidade** (spec 023): a drenagem espera as execuções em andamento num processo próprio; a
+  liderança por trava consultiva; a sessão do banco indisponível responde "tente de novo" (503), nunca "saia"
+  (401).
