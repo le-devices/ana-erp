@@ -152,7 +152,7 @@ next_due() ->
             "    WHERE o.status = 'pending' AND j.active),"
             "  (SELECT min(o.run_after + make_interval(secs => j.late_after_s)) FROM scheduler.occurrence o "
             "    JOIN scheduler.job j ON j.id = o.job_id WHERE o.status = 'pending' AND NOT o.late_notified)"
-            ") - now()) * 1000))::bigint AS ms", []) of
+            ") - now()) * 1000)::bigint AS ms", []) of
         {ok, #{<<"ms">> := Ms}} when is_integer(Ms) -> Ms;
         _ -> null
     end.

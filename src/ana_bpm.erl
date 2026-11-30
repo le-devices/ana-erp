@@ -110,7 +110,7 @@ next_due() ->
             "  (SELECT min(next_at) FROM bpm.task WHERE status = 'ready' AND kind IN ('auto', 'send', 'timer', 'subprocess')),"
             "  (SELECT min(warn_at) FROM bpm.task WHERE status = 'waiting' AND NOT warned),"
             "  (SELECT min(due_at) FROM bpm.task WHERE status = 'waiting' AND NOT escalated AND kind IN ('human', 'approval')),"
-            "  (SELECT min(next_at) FROM flow.instance_step WHERE status = 'ready')) - now()) * 1000))::bigint AS ms", []) of
+            "  (SELECT min(next_at) FROM flow.instance_step WHERE status = 'ready')) - now()) * 1000)::bigint AS ms", []) of
         {ok, #{<<"ms">> := Ms}} when is_integer(Ms) -> Ms;
         _ -> null
     end.
