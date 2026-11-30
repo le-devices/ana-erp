@@ -878,7 +878,7 @@ verdes (`make testes`); `dev → qa` quando há uma versão candidata;
 | `ANA_ADMIN_PASSWORD` | `admin` | senha inicial do admin |
 | `ANA_DEMO` | `false` (`true` no compose) | dados de demonstração |
 | `ANA_TIMEZONE` | `UTC` (`America/Sao_Paulo` no compose) | fuso do cliente |
-| `ANA_PY_PREWARM`, `ANA_PY_SITE` | `4`, `0` | processos Python pré-aquecidos; pacotes do site |
+| `ANA_PY_PREWARM`, `ANA_PY_SITE` | `4`, `0` | processos Python pré-aquecidos (`ana_python_empty_checkouts_total` em `/metrics` conta as execuções que não encontraram um pronto); pacotes do site |
 | `ANA_PG_SHARED_BUFFERS`, `ANA_PG_EFFECTIVE_CACHE`, `ANA_PG_WORK_MEM` | `512MB`, `1536MB`, `32MB` | memória do PostgreSQL (compose) |
 | `ANA_NODE_NAME`, `ANA_COOKIE` | — | habilitam distribuição Erlang |
 | `ANA_DB_HOST` (lista), `ANA_DB_READ_HOSTS` | `localhost`, — | primário com troca automática; réplicas de leitura |

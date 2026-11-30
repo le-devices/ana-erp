@@ -66,6 +66,7 @@ save(Name, Body, #{username := Who}) ->
                 [Name | lists:sublist(V, 6)] ++ [Hosts | lists:sublist(lists:nthtail(7, V), 11)] ++ [Options, Who, Default]),
             case R of
                 {ok, _} ->
+                    ok = ana_connector:on_notify(local, Name),   % this node at once; the others by NOTIFY (095)
                     ok = ana_admin:log(Who, <<"connector.save">>, Name, case Before of undefined -> null; #{<<"row">> := B} -> B end,
                                        maps:with(?FIELDS, Body)),
                     {ok, #{name => Name}};
@@ -124,7 +125,9 @@ remove(Name, #{username := Who}) ->
     case ana_db:exec("UPDATE integration.connector SET active = false, updated_at = now(), updated_by = $2 WHERE name = $1",
                      [Name, Who]) of
         {ok, 0} -> {error, not_found};
-        {ok, _} -> ok = ana_admin:log(Who, <<"connector.deactivate">>, Name, null, null), {ok, #{name => Name}}
+        {ok, _} ->
+            ok = ana_connector:on_notify(local, Name),
+            ok = ana_admin:log(Who, <<"connector.deactivate">>, Name, null, null), {ok, #{name => Name}}
     end.
 
 put_secret(Name, Key, #{<<"value">> := Value} = B, #{username := Who}) when is_binary(Value) ->

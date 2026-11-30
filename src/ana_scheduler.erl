@@ -16,6 +16,12 @@
 %% Each execution runs in a monitored worker that records the result, retries
 %% with exponential backoff, notifies, pauses (RF-018-05) and fires dependent
 %% jobs (RF-018-06).
+%%
+%% Spec 062 (T-062-12, D2/D5): the leader no longer reads the tables every second. It works when something is
+%% due — an Erlang timer armed for the earliest trigger, pending occurrence or late warning —, when the database
+%% says a job, a trigger or an occurrence changed (NOTIFY ana_wake "scheduler", migration 096), when a worker
+%% ends, and every ?SAFETY_MS as the safety net. Whatever is already due and waiting (concurrency, window,
+%% suspended routines) is looked at again every ?PAST_DUE_MS, as before. The 1 s tick stays for the leadership.
 -module(ana_scheduler).
 -behaviour(gen_server).
 
@@ -25,6 +31,9 @@
 -define(LOCK_KEY, 7_741_018).
 -define(TICK_MS, 1000).
 -define(GRACE_S, 60).
+-define(SAFETY_MS, 10000).
+-define(PAST_DUE_MS, 1000).
+-define(SLACK_MS, 5).             % fire just after the date, never a hair before it
 
 start_link() ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
@@ -35,7 +44,8 @@ status() ->
 init([]) ->
     process_flag(trap_exit, true),
     erlang:send_after(2000, self(), tick),
-    {ok, #{conn => undefined, leader => false, workers => #{}}}.
+    ok = ana_events:subscribe(<<"scheduler">>),
+    {ok, #{conn => undefined, leader => false, workers => #{}, due => undefined, last_work => undefined}}.
 
 handle_call(status, _From, S = #{leader := L, workers := W}) ->
     {reply, #{leader => L, node => node_name(), running => maps:size(W)}, S}.
@@ -44,17 +54,17 @@ handle_cast(_, S) -> {noreply, S}.
 
 handle_info(tick, S0) ->
     S = ensure_leader(S0),
+    Now = erlang:monotonic_time(millisecond),
     S2 = case S of
-        #{leader := true} ->
-            try work(S)
-            catch Class:Reason:Stack ->
-                logger:error("scheduler tick failed: ~0p:~0p ~0p", [Class, Reason, Stack]),
-                S
-            end;
+        #{leader := true, last_work := Last} when Last =:= undefined; Now - Last >= ?SAFETY_MS -> cycle(S);
         _ -> S
     end,
     erlang:send_after(?TICK_MS, self(), tick),
     {noreply, S2};
+handle_info({due, Ref}, S = #{due := {Ref, _}}) ->
+    {noreply, cycle(S#{due := undefined})};
+handle_info({ana_event, <<"scheduler">>, _}, S = #{leader := true}) ->
+    {noreply, cycle(S)};
 handle_info({'DOWN', _Ref, process, Pid, Reason}, S = #{workers := W}) ->
     case maps:take(Pid, W) of
         {OccId, W2} when Reason =/= normal ->
@@ -62,8 +72,8 @@ handle_info({'DOWN', _Ref, process, Pid, Reason}, S = #{workers := W}) ->
             _ = ana_db:exec("UPDATE scheduler.occurrence SET status = 'error', finished_at = now(), "
                             "error = '{\"code\": \"INTERNAL\", \"message\": \"falha no agendador\"}' "
                             "WHERE id = $1 AND status = 'running'", [OccId]),
-            {noreply, S#{workers => W2}};
-        {_, W2} -> {noreply, S#{workers => W2}};
+            {noreply, cycle(S#{workers => W2})};
+        {_, W2} -> {noreply, cycle(S#{workers => W2})};         % a slot is free: what was queued may start
         error -> {noreply, S}
     end;
 handle_info({'EXIT', C, _}, S = #{conn := C}) ->
@@ -112,6 +122,41 @@ node_name() -> ana_config:node_id().
 %% Work
 %% ==========================================================================
 
+%% One cycle on the leader, then the timer for the next moment due.
+cycle(S = #{leader := true}) ->
+    S2 = try work(S)
+         catch Class:Reason:Stack ->
+             logger:error("scheduler tick failed: ~0p:~0p ~0p", [Class, Reason, Stack]),
+             S
+         end,
+    arm(S2#{last_work := erlang:monotonic_time(millisecond)});
+cycle(S) -> S.
+
+arm(S = #{due := Due}) ->
+    _ = case Due of {_, T} -> erlang:cancel_timer(T); undefined -> ok end,
+    case next_due() of
+        Ms when is_integer(Ms) ->
+            Ref = make_ref(),
+            Wait = case Ms > 0 of true -> min(Ms + ?SLACK_MS, ?SAFETY_MS); false -> ?PAST_DUE_MS end,
+            S#{due := {Ref, erlang:send_after(Wait, self(), {due, Ref})}};
+        _ -> S#{due := undefined}
+    end.
+
+%% Milliseconds until the earliest moment the scheduler acts on (null: nothing dated is waiting).
+next_due() ->
+    case catch ana_db:one(
+            "SELECT ceil(extract(epoch FROM least("
+            "  (SELECT min(t.next_at) FROM scheduler.trigger t JOIN scheduler.job j ON j.id = t.job_id "
+            "    WHERE t.next_at IS NOT NULL AND j.active AND t.kind <> 'after_job'),"
+            "  (SELECT min(o.run_after) FROM scheduler.occurrence o JOIN scheduler.job j ON j.id = o.job_id "
+            "    WHERE o.status = 'pending' AND j.active),"
+            "  (SELECT min(o.run_after + make_interval(secs => j.late_after_s)) FROM scheduler.occurrence o "
+            "    JOIN scheduler.job j ON j.id = o.job_id WHERE o.status = 'pending' AND NOT o.late_notified)"
+            ") - now()) * 1000)::bigint AS ms", []) of
+        {ok, #{<<"ms">> := Ms}} when is_integer(Ms) -> Ms;
+        _ -> null
+    end.
+
 work(S) ->
     case ana_mode:routines_suspended() of
         true -> S;                                % spec 077 (D14): suspended — what is due waits for the resume
@@ -141,7 +186,9 @@ materialize() ->
 
 materialize_trigger(T = #{<<"id">> := Tid, <<"job_id">> := Job, <<"next_s">> := First,
                           <<"missed">> := Missed, <<"max_catchup">> := Max}, Now) ->
-    Times = due_times(T, First, Now, min(Max, 1000) + 1, []),
+    %% Every time already due (up to 1000), so max_catchup is applied once: a list cut at max_catchup + 1 left the
+    %% older-than-that times for the next pass, which ran more catch-ups than allowed (RF-018-04).
+    Times = due_times(T, First, Now, 1000, []),
     Last = lists:last(Times),
     Next = ana_schedule:next_after(T, Last),
     {Run, Skip} = case [X || X <- Times, X < Now - ?GRACE_S] of

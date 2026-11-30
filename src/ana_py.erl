@@ -57,10 +57,20 @@ decode(Bin) ->
 
 %% Ends the process immediately (timeout, stop, failure).
 -spec kill({port(), integer()}) -> ok.
+%% The port is closed at once; the signal goes from a separate process (spec 062, T-062-10) — without a shell when
+%% the image has a kill binary: the caller, an execution answering its client, never waits for a fork.
 kill({Port, OsPid}) ->
     catch port_close(Port),
-    _ = (catch os:cmd("kill -9 " ++ integer_to_list(OsPid) ++ " 2>/dev/null")),
+    _ = spawn(fun() -> signal(OsPid) end),
     ok.
+
+signal(OsPid) ->
+    case os:find_executable("kill") of
+        false -> _ = (catch os:cmd("kill -9 " ++ integer_to_list(OsPid) ++ " 2>/dev/null")), ok;
+        Kill ->
+            P = open_port({spawn_executable, Kill}, [{args, ["-9", integer_to_list(OsPid)]}, exit_status, stderr_to_stdout]),
+            receive {P, {exit_status, _}} -> ok after 5000 -> catch port_close(P), ok end
+    end.
 
 %% Checks syntax and extracts PARAMS without running (RF-005-08).
 -spec inspect(binary()) -> {ok, map()} | {error, term()}.
@@ -70,7 +80,7 @@ inspect(Source) ->
             send(Port, #{type => inspect, source => Source}),
             receive
                 {Port, {data, Bin}} ->
-                    kill({Port, OsPid}),
+                    catch port_close(Port),            % answered: the runtime exits by itself
                     {ok, decode(Bin)};
                 {Port, {exit_status, S}} ->
                     {error, {exited, S}}

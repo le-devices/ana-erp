@@ -14,6 +14,11 @@
 %%      escalation in working hours), finished subprocesses, cancelled documents, and the esteiras.
 %% People complete tasks through programs (bpm.task_action), which only mark the task as done:
 %% navigation happens here, in a single place.
+%%
+%% Spec 062 (T-062-08b, D5): the next moment something is due — a timer or a retry of a BPM task, the warning or the
+%% deadline of a waiting task, a retry of an esteira step — is read after each cycle and watched by an Erlang timer
+%% (coalesced: at most one read per ?REARM_MS). It fires at that moment instead of the next tick or sweep; the
+%% database keeps the dates (P4) and the tick and the sweep stay as the safety net.
 -module(ana_bpm).
 -behaviour(gen_server).
 
@@ -24,6 +29,9 @@
 -define(MAX_RUNNING, 8).
 -define(LEASE, "interval '15 minutes'").
 -define(MAX_LOOP, 200).
+-define(REARM_MS, 100).            % coalesces the reads of the next due moment
+-define(PAST_DUE_MS, 1000).        % something already due that a cycle did not take (no free slot, a failing deadline)
+-define(SLACK_MS, 5).             % fire just after the date, never a hair before it
 
 start_link() ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
@@ -36,7 +44,7 @@ init([]) ->
     erlang:send_after(?TICK_MS, self(), tick),
     %% Monotonic time may be negative: the first sweep is due right away, whatever its origin.
     {ok, #{running => 0, last_sweep => erlang:monotonic_time(millisecond) - 3600000, sweep => undefined,
-           advance => undefined, again => false}}.
+           advance => undefined, again => false, due => undefined, rearm => false}}.
 
 handle_call(_, _From, S) -> {reply, {error, unknown}, S}.
 
@@ -46,6 +54,12 @@ handle_cast(_, S) -> {noreply, S}.
 handle_info(tick, S) ->
     erlang:send_after(?TICK_MS, self(), tick),
     {noreply, work(S)};
+handle_info(rearm, S) ->
+    {noreply, arm(S#{rearm := false})};
+handle_info({due, Ref}, S = #{due := {Ref, _}}) ->
+    %% Deadlines run apart (each row is flagged once by its UPDATE … RETURNING: safe beside the sweep).
+    _ = spawn(fun() -> safe(fun deadlines/0) end),
+    {noreply, work(S#{due := undefined})};
 handle_info({'DOWN', Ref, process, _, _}, S = #{sweep := Ref}) -> {noreply, S#{sweep := undefined}};
 handle_info({'DOWN', Ref, process, _, _}, S = #{advance := Ref, again := Again}) ->
     S2 = S#{advance := undefined},
@@ -66,12 +80,39 @@ work(S = #{running := N, last_sweep := Last, sweep := Sweep, advance := Adv}) ->
             Steps = case Free - length(Tasks) of F when F > 0 -> ana_flows:claim(F); _ -> [] end,
             _ = [spawn_monitor(fun() -> run_task(T) end) || T <- Tasks],
             _ = [spawn_monitor(fun() -> ana_flows:step(St) end) || St <- Steps],
-            S2 = S1#{running := N + length(Tasks) + length(Steps)},
+            S2 = rearm(S1#{running := N + length(Tasks) + length(Steps)}),
             Now = erlang:monotonic_time(millisecond),
             case Sweep =:= undefined andalso Now - Last >= sweep_ms() of
                 true -> {_, Ref} = spawn_monitor(fun sweep/0), S2#{last_sweep := Now, sweep := Ref};
                 false -> S2
             end
+    end.
+
+%% ---------------------------------------------------------------- 0. the next moment due (T-062-08b)
+
+rearm(S = #{rearm := true}) -> S;
+rearm(S) -> erlang:send_after(?REARM_MS, self(), rearm), S#{rearm := true}.
+
+arm(S = #{due := Due}) ->
+    _ = case Due of {_, T} -> erlang:cancel_timer(T); undefined -> ok end,
+    case leader() andalso next_due() of
+        Ms when is_integer(Ms) ->
+            Ref = make_ref(),
+            Wait = case Ms > 0 of true -> min(Ms + ?SLACK_MS, sweep_ms()); false -> ?PAST_DUE_MS end,
+            S#{due := {Ref, erlang:send_after(Wait, self(), {due, Ref})}};
+        _ -> S#{due := undefined}
+    end.
+
+%% Milliseconds until the earliest date the engine acts on, or null when nothing is waiting for a date.
+next_due() ->
+    case ana_db:one(
+            "SELECT ceil(extract(epoch FROM least("
+            "  (SELECT min(next_at) FROM bpm.task WHERE status = 'ready' AND kind IN ('auto', 'send', 'timer', 'subprocess')),"
+            "  (SELECT min(warn_at) FROM bpm.task WHERE status = 'waiting' AND NOT warned),"
+            "  (SELECT min(due_at) FROM bpm.task WHERE status = 'waiting' AND NOT escalated AND kind IN ('human', 'approval')),"
+            "  (SELECT min(next_at) FROM flow.instance_step WHERE status = 'ready')) - now()) * 1000)::bigint AS ms", []) of
+        {ok, #{<<"ms">> := Ms}} when is_integer(Ms) -> Ms;
+        _ -> null
     end.
 
 %% Facts, deadlines and subprocesses are checked every ANA_BPM_SWEEP_MS (default 30 s).

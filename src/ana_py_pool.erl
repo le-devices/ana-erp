@@ -4,6 +4,11 @@
 %%
 %% Keeps N processes that already loaded the runtime and sent "ready". Each one
 %% is handed to a single execution (isolation) and replaced in the background.
+%%
+%% Spec 062 (T-062-10, measured): a target that grew with demand was tried and refused by the before × after of
+%% the battery — warming more processes at once competes for CPU with the executions themselves (execution p95
+%% 118 → 256 ms on the same runner). The target stays fixed; the runs that found no process ready are counted
+%% (ana_python_empty_checkouts_total) so the administrator sees when ANA_PY_PREWARM is short.
 -module(ana_py_pool).
 -behaviour(gen_server).
 
@@ -13,7 +18,8 @@
 -record(st, {
     target :: non_neg_integer(),
     ready = [] :: [{port(), integer()}],
-    warming = 0 :: non_neg_integer()
+    warming = 0 :: non_neg_integer(),
+    empties = 0 :: non_neg_integer()         % checkouts that found the pool empty (since the node started)
 }).
 
 start_link() ->
@@ -45,9 +51,10 @@ handle_call({checkout, Client}, From, St = #st{ready = [{Port, Pid} | Rest]}) ->
     end;
 handle_call({checkout, _}, _From, St) ->
     self() ! refill,
-    {reply, empty, St};
+    {reply, empty, St#st{empties = St#st.empties + 1}};
 handle_call(status, _From, St) ->
-    {reply, #{ready => length(St#st.ready), target => St#st.target, warming => St#st.warming}, St}.
+    {reply, #{ready => length(St#st.ready), target => St#st.target, warming => St#st.warming,
+              empty_checkouts => St#st.empties}, St}.
 
 handle_cast(_, St) -> {noreply, St}.
 

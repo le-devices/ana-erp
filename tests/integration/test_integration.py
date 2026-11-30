@@ -938,6 +938,22 @@ class TestScheduler(Base):
         for (s1, f1), (s2, _) in zip(runs, runs[1:]):
             self.assertLessEqual(f1, s2, "execuções sobrepostas")
 
+    def test_t_062_12_due_job_starts_at_its_moment(self):
+        """Spec 062 (T-062-12): the leader watches the earliest date with an Erlang timer and wakes when a job
+        changes (migration 096) — a job due in a few seconds starts at that second, without reading the tables every
+        second in between."""
+        prog = f"test.sched_now_{SUFFIX}"
+        self.save(prog, "def main():\n    return 1\n")
+        j = self.job("on-time", prog, [{"kind": "once", "fire_at": self.iso(3)}])
+        occ = self.wait_for(lambda: [o for o in self.occurrences(j["id"]) if o["status"] == "success"], 20)[0]
+        parse = lambda v: datetime.datetime.fromisoformat(v.replace("Z", "+00:00"))
+        late = (parse(occ["started_at"]) - parse(occ["scheduled_at"])).total_seconds()
+        self.assertGreaterEqual(late, 0)
+        self.assertLess(late, 0.8, f"começou {late:.2f} s depois da hora")
+        if psql_available():
+            self.assertEqual(psql("SELECT count(*) FROM pg_trigger WHERE tgname = 'wake' AND tgrelid IN "
+                                  "('scheduler.job'::regclass, 'scheduler.trigger'::regclass, 'scheduler.occurrence'::regclass)"), "3")
+
     def test_ca_018_03_retries_and_pause(self):
         prog = f"test.sched_fail_{SUFFIX}"
         self.save(prog, "def main():\n    raise ana.Error('BOOM', 'falha proposital')\n")
@@ -983,8 +999,10 @@ class TestScheduler(Base):
         all_ = self.job("missed-all", "demo.hello",
                         [{"kind": "interval", "interval_s": 60, "starts_at": self.iso(-300)}],
                         missed="run_all", max_catchup=3, concurrency="queue")
-        self.wait_for(lambda: len([o for o in self.occurrences(all_["id"]) if o["status"] == "success"]) == 3, 40)
+        self.wait_for(lambda: len([o for o in self.occurrences(all_["id"]) if o["status"] == "success"]) >= 3, 40)
         time.sleep(2)
+        # Exactly max_catchup, and no more later (the next interval is a minute away).
+        self.assertEqual(len([o for o in self.occurrences(all_["id"]) if o["status"] in ("success", "pending", "running")]), 3)
         runs_once = [o for o in self.occurrences(once["id"]) if o["status"] == "success"]
         self.assertEqual(len(runs_once), 1)
         self.assertIn("perdida", runs_once[0]["reason"])
@@ -1049,6 +1067,23 @@ class TestAdministration(Base):
         self.assertEqual(http("GET", "/api/me", token=t)[0], 200)
         http("POST", f"/api/admin/users/{username}/sessions/revoke", {}, self.token)
         self.assertEqual(http("GET", "/api/me", token=t)[0], 401)
+
+    def test_t_062_13_session_ended_anywhere_ends_here(self):
+        """Spec 062 (T-062-13): a session that ends outside this node's own call — another node, a program, plain SQL —
+        stops working at once, not when the 30 s memory of the session expires (migration 097). The same for a user
+        deactivated behind the node's back."""
+        if not psql_available():
+            self.skipTest("sem acesso ao banco")
+        username, t = new_user("user")
+        self.assertEqual(http("GET", "/api/me", token=t)[0], 200)            # now in this node's memory
+        psql(f"DELETE FROM ana_system.session WHERE username = '{username}'")
+        time.sleep(0.5)
+        self.assertEqual(http("GET", "/api/me", token=t)[0], 401)
+        u2, t2 = new_user("user")
+        self.assertEqual(http("GET", "/api/me", token=t2)[0], 200)
+        psql(f"UPDATE ana_system.app_user SET active = false WHERE username = '{u2}'")
+        time.sleep(0.5)
+        self.assertEqual(http("GET", "/api/me", token=t2)[0], 401)
 
     def test_ca_011_04_restricted_program(self):
         name = f"test.restricted_{SUFFIX}"
@@ -2058,6 +2093,38 @@ class TestObservability(Base):
         self.assertIn("ana_executions_total{", body)
         self.assertIn("ana_execution_duration_ms_bucket{", body)
 
+    def _metric(self, name):
+        req = urllib.request.Request(URL + "/metrics", headers={"Authorization": "Bearer " + self.token})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            for line in r.read().decode().splitlines():
+                if line.startswith(name + " "):
+                    return float(line.split()[-1])
+        return None
+
+    def test_t_062_10_python_pool_counts_and_runs_end_well(self):
+        """Spec 062 (T-062-10, P20): a burst larger than the prewarmed pool is counted (the runs that opened their own
+        process), every run of the burst ends well — the processes that already left after "end" are not signalled
+        again — and the pool is refilled for the next run."""
+        import concurrent.futures
+        name = f"test.pool_burst_{SUFFIX}"
+        self.save(name, "import time\ndef main(i):\n    time.sleep(0.3)\n    return i\n")
+        before = self._metric("ana_python_empty_checkouts_total")
+        self.assertIsNotNone(before, "métrica ana_python_empty_checkouts_total ausente")
+        with concurrent.futures.ThreadPoolExecutor(12) as ex:
+            res = list(ex.map(lambda i: self.run_program(name, {"i": i}), range(12)))
+        for s, c, _ in res:
+            self.assertEqual(s, 200, c)
+        self.assertEqual(sorted(c["result"] for _, c, _ in res), list(range(12)))
+        # How many of them found the pool empty depends on how fast the burst was admitted: only counted, never less.
+        self.assertGreaterEqual(self._metric("ana_python_empty_checkouts_total"), before)
+        self.assertGreaterEqual(self._metric("ana_python_target"), 1)
+        # The next run after the burst finds a process waiting (the pool refilled).
+        time.sleep(2)
+        empties = self._metric("ana_python_empty_checkouts_total")
+        s, c, _ = self.run_program(name, {"i": 99})
+        self.assertEqual((s, c.get("result")), (200, 99), c)
+        self.assertEqual(self._metric("ana_python_empty_checkouts_total"), empties)
+
     def test_ca_019_08_static_sql_findings(self):
         name = f"test.obs_lint_{SUFFIX}"
         self.save(name, "def main(ids, city):\n"
@@ -2517,6 +2584,33 @@ class TestIntegrationHub(Base):
     def secret(cls, name, key, value):
         s, c, _ = http("PUT", f"/api/admin/connectors/{name}/secrets/{key}", {"value": value}, cls.token)
         assert s == 200, c
+
+    def test_t_062_11_connector_in_memory_follows_every_change(self):
+        """Spec 062 (T-062-11): the connector row is kept in memory, and every change counts at the next call — the
+        address, the deactivation; the database tells every node (trigger of migration 095). The calls are logged in
+        batches, and the connectors screen already counts the ones just made."""
+        conn, prog = f"t{SUFFIX}_cache", f"test.int_cache_{SUFFIX}"
+        self.connector(conn, {"kind": "http_api", "base_url": "http://localhost:8080", "timeout_ms": 2000})
+        self.save(prog, "def main(connector):\n"
+                        "    try:\n"
+                        "        return ana.http(connector, 'GET', '/health/live')['status']\n"
+                        "    except ana.Error as e:\n"
+                        "        return e.code\n")
+        try:
+            self.assertEqual(self.run_program(prog, {"connector": conn})[1].get("result"), 200)
+            self.assertEqual(self.run_program(prog, {"connector": conn})[1].get("result"), 200)
+            self.connector(conn, {"kind": "http_api", "base_url": "http://localhost:1", "timeout_ms": 2000})
+            self.assertEqual(self.run_program(prog, {"connector": conn})[1].get("result"), "CONNECTOR_FAILED")
+            self.connector(conn, {"kind": "http_api", "base_url": "http://localhost:8080", "active": False})
+            self.assertEqual(self.run_program(prog, {"connector": conn})[1].get("result"), "CONNECTOR_INACTIVE")
+            if psql_available():
+                self.assertEqual(psql("SELECT count(*) FROM pg_trigger WHERE tgname = 'connector_changed' "
+                                      "AND tgrelid = 'integration.connector'::regclass"), "1")
+            s, stats, _ = http("GET", "/api/admin/integrations/stats", token=self.token)
+            mine = [x for x in stats if x["name"] == conn][0]
+            self.assertGreaterEqual(mine["calls"], 3)
+        finally:
+            http("PUT", f"/api/admin/connectors/{conn}", {"kind": "webhook_in", "active": False}, self.token)
 
     def bill(self, amount):
         """A receivable bill of exactly `amount` (service order, invoiced)."""
@@ -6858,6 +6952,23 @@ class TestBpm(Base):
         c = self.wait_case(none, lambda c: c["case"]["status"] == "done")
         self.assertFalse({"o1", "o2"} & set(c["done"]))                          # inclusive default
 
+    def test_t_062_08b_timer_fires_at_its_moment(self):
+        """Spec 062 (T-062-08b, D5): a timer of the process is watched by an Erlang timer armed for its date — it
+        fires then, not at the next tick of the engine (5 s) or sweep (30 s in production)."""
+        nodes = [bpm_node("s", "start", "Início", trigger="manual"), bpm_node("w", "timer", "Espera", hours=0.001),
+                 bpm_node("e", "end", "Fim")]
+        code = self.process("Espera curta", self.model(nodes, [bpm_edge("s", "w"), bpm_edge("w", "e")]))
+        for _ in range(2):                                     # twice: not a lucky alignment with the tick
+            t0 = time.time()
+            case = self.ok("bpm.start", process=code)["case"]
+            end = time.time() + 20
+            while self.ok("bpm.case", case=case)["case"]["status"] != "done" and time.time() < end:
+                time.sleep(0.1)
+            took = time.time() - t0
+            self.assertEqual(self.ok("bpm.case", case=case)["case"]["status"], "done")
+            self.assertGreaterEqual(took, 3.4)                 # 0.001 h: the database rounds it to 4 s
+            self.assertLess(took, 5.8, f"o temporizador de 4 s levou {took:.1f} s")
+
     def test_ca_039_02_task_for_the_right_role_and_escalation(self):
         dev, dev_token = new_user("developer")
         usr, usr_token = new_user("user")
@@ -10372,7 +10483,9 @@ class TestAutomation(Base):
         prog = f"test.auto_lookup_{SUFFIX}"
         self.save(prog, "PARAMS = {'code': {'type': 'str', 'label': 'código'}}\n\ndef main(code=None):\n    return code\n")
         user, token = new_user("user")
-        self.runs(user, prog, {"code": "XPTO"}, [ana_today().isoformat()] * 3, at="00:10")   # already past, today
+        # Already past whatever the hour of the battery (a fixed "00:10" was still ahead when it ran past midnight).
+        past = ana_now() - datetime.timedelta(minutes=10)
+        self.runs(user, prog, {"code": "XPTO"}, [past.date().isoformat()] * 3, at=past.strftime("%H:%M"))
         self.analyze()
         s, mine, _ = http("GET", "/api/suggestions", token=token)
         var = [x for x in mine if x["kind"] == "variant" and x["program"] == prog]
@@ -10380,7 +10493,8 @@ class TestAutomation(Base):
         self.assertIn("3 vezes", var[0]["explanation"])
         s, c, _ = http("POST", f"/api/suggestions/{var[0]['id']}/decline", {}, token)
         self.assertEqual(s, 200, c)
-        self.runs(user, prog, {"code": "XPTO"}, [ana_today().isoformat()], at="00:20")
+        past = ana_now() - datetime.timedelta(minutes=5)
+        self.runs(user, prog, {"code": "XPTO"}, [past.date().isoformat()], at=past.strftime("%H:%M"))
         self.analyze()
         s, mine, _ = http("GET", "/api/suggestions", token=token)
         self.assertEqual([x for x in mine if x["program"] == prog], [])               # declined: it never comes back
