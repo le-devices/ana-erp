@@ -20,7 +20,8 @@ METRICS = [
     ("connector", "p95_ms", "chamada de conector p95 (ms)", True, 50, 15),
     ("load", "actions_per_s", "carga: ações/s", False, 20, 1),
     ("load", "worst_interactive_p95_ms", "carga: pior p95 interativo (ms)", True, 50, 50),
-    ("load", "errors", "carga: erros", True, 0, 0),
+    # The load mix has business refusals of its own on both sides (stock, limits): only a large rise counts.
+    ("load", "errors", "carga: erros", True, 50, 20),
     ("idle", "beam_memory_mb", "memória do BEAM ociosa (MB)", True, 30, 20),
     ("idle", "beam_processes", "processos do BEAM ociosos", True, 50, 100),
     ("idle", "db_tps", "banco ocioso: transações/s", True, 30, 1),

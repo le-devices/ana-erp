@@ -14,7 +14,7 @@ compartilhados oscilam). A suíte entra sozinha quando o núcleo (`src/`) ou o r
 |---|---|---|
 | Fim de toda execução abria um shell para `kill -9` | Ao terminar, o núcleo rodava `os:cmd("kill -9 PID")` para o processo Python — que já tinha saído sozinho (o runtime faz `os._exit` depois de "end"). Um fork de shell por execução, com o processo da execução esperando; e o PID, já livre, podia ser de outro processo | Depois de "end" o núcleo só fecha a porta. O sinal fica para quem não terminou (tempo esgotado, parada, falha), enviado por um processo à parte (sem shell quando a imagem tem `/bin/kill`): quem responde ao cliente não espera o fork |
 | Saída tardia lida como falha | Com a porta ainda aberta depois de "end", o `exit_status` do Python podia chegar enquanto a confirmação esperava partes atômicas (spec 022) e virar "processo Python encerrou" | A porta da raiz fecha ao receber "end": nenhuma mensagem tardia |
-| Pool de Python pré-aquecido fixo em 4 | Uma sequência ou rajada acima de 4 esvaziava o pool e a execução abria o próprio processo (30–80 ms): a cauda (p95 89,5 ms com p50 7,4 ms na referência de 07/11) | O alvo **segue a demanda**: uma retirada com o pool vazio dobra o alvo até `ANA_PY_PREWARM_MAX` (16); 30 s sem falta o reduz à metade, até `ANA_PY_PREWARM`, e fecha os processos ociosos a mais — memória limitada e devolvida. `ana_python_target` e `ana_python_empty_checkouts_total` em `/metrics` |
+| Pool de Python pré-aquecido fixo em 4 — **tentado e recusado pela medição** | Uma sequência ou rajada acima de 4 esvazia o pool e a execução abre o próprio processo (30–80 ms) | Um alvo que dobrava com a demanda (até 16) foi medido na bateria: p95 de execução 118,6 → 256,2 ms no mesmo runner — aquecer mais processos ao mesmo tempo disputa CPU com as próprias execuções (abrir um Python custa ~50 ms de CPU; uma execução trivial, ~8 ms: nenhum pool acompanha uma sequência delas). Voltou ao alvo fixo; ficou a contagem `ana_python_empty_checkouts_total` em `/metrics`, para o administrador ver quando `ANA_PY_PREWARM` está curto |
 | `inspect` (salvar programa, portão de qualidade) | Também matava com shell um processo que já tinha respondido e saído | Fecha a porta |
 
 Mantido: um processo Python por execução (isolamento, RNF-002-01), aberto fora do processo do pool; uma
@@ -35,8 +35,10 @@ cruza os nós — trocar por evento não ganharia nada mensurável e pioraria o 
 
 ### Medição
 
-Bateria do pull request, suíte `baseline` (antes = `dev`, depois = esta mudança, mesmo runner): ver o resumo da
-execução e o artefato `core-ab`. Números abaixo quando a bateria passar.
+Primeira medição (bateria do PR #50, mesmo runner, antes = `dev`): fila de integração p95 18,3 → 10,9 ms e p50
+11,5 → 8,4 ms; execução p50 9,3 → 8,1 ms; carga 8,2 → 9,0 ações/s; memória e processos iguais. A cauda da
+execução piorou com o pool que crescia (acima) — recusado e desfeito. Os números finais ficam no fim deste
+relatório.
 
 ## T-062-11 — Integração, conectores, webhooks e e-mail
 

@@ -133,7 +133,8 @@ def main():
     created = []
     try:
         result = {"label": a.label, "date": time.strftime("%Y-%m-%d %H:%M"),
-                  "head": subprocess.run(["git", "-C", REPO, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()}
+                  "head": os.environ.get("ANA_BASELINE_HEAD") or
+                          subprocess.run(["git", "-C", REPO, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()}
         result["outbox"], p = outbox_latency(token, tag, 40); created += p
         result["execution"], p = execution_latency(token, tag, 100); created += p
         result["connector"], p = connector_latency(token, tag, 100); created += p
