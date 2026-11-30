@@ -43,6 +43,7 @@ init([]) ->
             worker(ana_watch, []),        % spec 068: change watch installed only where an active rule needs it
             worker(ana_watch_log, []),    % spec 068: master data watched from the history (leader only)
             worker(ana_suggestions, []),  % spec 051: suggestions from usage (background, hourly)
+            worker(ana_call_log, []),     % spec 062 (T-062-11): connector calls written in batches
             #{id => ana_connector_sup, start => {ana_connector_sup, start_link, []}, type => supervisor},
             worker(ana_integration, []),
             worker(ana_analytics, []),

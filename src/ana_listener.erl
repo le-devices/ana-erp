@@ -18,6 +18,7 @@
                    {<<"ana_extension">>, ana_extensions},
                    {<<"ana_value">>, ana_values},                  % spec 065: company values
                    {<<"ana_mode">>, ana_mode},                     % spec 077: operation modes
+                   {<<"ana_connector">>, ana_connector},           % spec 062 (T-062-11): connector rows in memory
                    {<<"ana_wake">>, ana_events}]).                % spec 062: events instead of polling
 
 start_link() ->

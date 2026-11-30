@@ -21,9 +21,9 @@ init(Req, State) ->
     {ok, Req2, State}.
 
 handle(<<"POST">>, Name, Req) when is_binary(Name) ->
-    case ana_db:one("SELECT name, signature_header, timestamp_header, event_id_header, replay_window_s "
-                    "FROM integration.connector WHERE name = $1 AND kind = 'webhook_in' AND active", [Name]) of
-        {ok, #{} = C} -> receive_event(C, Req);
+    %% Spec 062 (T-062-11): the connector from memory (ana_connector, kept fresh by NOTIFY).
+    case ana_connector:lookup(Name) of
+        {ok, #{<<"kind">> := <<"webhook_in">>, <<"active">> := true} = C} -> receive_event(C, Req);
         _ -> ana_http:reply_error(404, <<"NOT_FOUND">>, <<"não encontrado"/utf8>>, Req)
     end;
 handle(_, _, Req) ->

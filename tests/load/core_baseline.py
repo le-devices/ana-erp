@@ -6,6 +6,7 @@ Measures, on the running stack:
   outbox    time from a message written in the outbox (ana.send in a committed execution) to delivered
             (integration worker → delivery program), p50/p95 over N messages
   execution round trip of a trivial program through /api/programs/<name>/run, sequential, p50/p95
+  connector one outbound connector call inside a program (ana.http to the core itself), p50/p95
   load      the sizing mix (tests/load/sizing_load.py) at a fixed number of users: actions/s and worst p95
   idle      BEAM memory and process count after the load (from /metrics)
 Everything it creates is named test.* / t…_baseline and removed at the end.
@@ -76,6 +77,27 @@ def outbox_latency(token, tag, n):
     return {"messages": len(ms), "p50_ms": pct(ms, 0.5), "p95_ms": pct(ms, 0.95)}, [out_prog, sender]
 
 
+def connector_latency(token, tag, n):
+    """Spec 062 (T-062-11): one outbound connector call made by a program (the core itself as the remote side), as
+    the program sees it — the connector row, the limits, the breaker, the HTTP call and the call log."""
+    prog, conn = f"test.base_http_{tag}", f"t{tag}_basehttp"
+    S.http("PUT", f"/api/admin/connectors/{conn}", {"kind": "http_api", "base_url": "http://localhost:8080",
+                                                     "rate_per_min": 100000}, token)
+    S.http("PUT", f"/api/programs/{prog}", {"source": (
+        "import time\n"
+        "def main(connector, n):\n"
+        "    ms = []\n"
+        "    for _ in range(n):\n"
+        "        t0 = time.perf_counter()\n"
+        "        ana.http(connector, 'GET', '/health/live')\n"
+        "        ms.append((time.perf_counter() - t0) * 1000)\n"
+        "    return ms\n")}, token)
+    ok, ms = S.run(token, prog, {"connector": conn, "n": n})
+    S.http("PUT", f"/api/admin/connectors/{conn}", {"kind": "webhook_in", "active": False}, token)
+    ms = ms if ok and isinstance(ms, list) else []
+    return {"calls": len(ms), "p50_ms": pct(ms, 0.5), "p95_ms": pct(ms, 0.95)}, [prog]
+
+
 def execution_latency(token, tag, n):
     prog = f"test.base_echo_{tag}"
     S.http("PUT", f"/api/programs/{prog}", {"source": "def main(x=0):\n    return x\n"}, token)
@@ -104,6 +126,7 @@ def main():
                   "head": subprocess.run(["git", "-C", REPO, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()}
         result["outbox"], p = outbox_latency(token, tag, 40); created += p
         result["execution"], p = execution_latency(token, tag, 100); created += p
+        result["connector"], p = connector_latency(token, tag, 100); created += p
         d = S.Data(token)
         acts = S.actions(d)
         step = S.step(token, acts, a.users, a.seconds, 8.0)

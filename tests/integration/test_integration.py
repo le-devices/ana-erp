@@ -2551,6 +2551,32 @@ class TestIntegrationHub(Base):
         s, c, _ = http("PUT", f"/api/admin/connectors/{name}/secrets/{key}", {"value": value}, cls.token)
         assert s == 200, c
 
+    def test_t_062_11_connector_in_memory_follows_every_change(self):
+        """Spec 062 (T-062-11): the connector row is kept in memory, and every change counts at the next call — the
+        address, the deactivation; the database tells every node (trigger of migration 095). The calls are logged in
+        batches, and the connectors screen already counts the ones just made."""
+        conn, prog = f"t{SUFFIX}_cache", f"test.int_cache_{SUFFIX}"
+        self.connector(conn, {"kind": "http_api", "base_url": "http://localhost:8080", "timeout_ms": 2000})
+        self.save(prog, "def main(connector):\n"
+                        "    try:\n"
+                        "        return ana.http(connector, 'GET', '/health/live')['status']\n"
+                        "    except ana.Error as e:\n"
+                        "        return e.code\n")
+        try:
+            self.assertEqual(self.run_program(prog, {"connector": conn})[1].get("result"), 200)
+            self.assertEqual(self.run_program(prog, {"connector": conn})[1].get("result"), 200)
+            self.connector(conn, {"kind": "http_api", "base_url": "http://localhost:1", "timeout_ms": 2000})
+            self.assertEqual(self.run_program(prog, {"connector": conn})[1].get("result"), "CONNECTOR_FAILED")
+            self.connector(conn, {"kind": "http_api", "base_url": "http://localhost:8080", "active": False})
+            self.assertEqual(self.run_program(prog, {"connector": conn})[1].get("result"), "CONNECTOR_INACTIVE")
+            self.assertEqual(int(self.scalar("SELECT count(*) FROM pg_trigger WHERE tgname = 'connector_changed' "
+                                             "AND tgrelid = 'integration.connector'::regclass")), 1)
+            s, stats, _ = http("GET", "/api/admin/integrations/stats", token=self.token)
+            mine = [x for x in stats if x["name"] == conn][0]
+            self.assertGreaterEqual(mine["calls"], 3)
+        finally:
+            http("PUT", f"/api/admin/connectors/{conn}", {"kind": "webhook_in", "active": False}, self.token)
+
     def bill(self, amount):
         """A receivable bill of exactly `amount` (service order, invoiced)."""
         o = self.client.call("sales.create_order", customer=self.customer,

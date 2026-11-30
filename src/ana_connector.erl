@@ -8,10 +8,12 @@
 %% timeout, per-minute rate limit and circuit breaker, verifies TLS and logs each
 %% call (without secrets).
 -module(ana_connector).
--export([init_tables/0, http/5, lookup/1, target_url/3, rate_ok/1]).
+-export([init_tables/0, http/5, lookup/1, on_notify/2, target_url/3, rate_ok/1]).
 
 -define(TOKENS, ana_connector_tokens).
 -define(RATE, ana_connector_rate).
+-define(CONF, ana_connector_conf).
+-define(CONF_TTL_MS, 60000).
 -define(MAX_BODY, 10 * 1024 * 1024).
 -define(METHODS, [<<"GET">>, <<"POST">>, <<"PUT">>, <<"PATCH">>, <<"DELETE">>]).
 %% Headers a program may never set: credentials and transport belong to the core.
@@ -20,12 +22,30 @@
 
 init_tables() ->
     _ = ets:new(?TOKENS, [named_table, public, set]),
+    _ = ets:new(?CONF, [named_table, public, set, {read_concurrency, true}]),
     _ = ets:new(?RATE, [named_table, public, set, {write_concurrency, true}]),
     ok.
 
+%% Spec 062 (T-062-11): the connector row in memory (never its secrets), dropped by NOTIFY ana_connector on any
+%% change (migration 095) and, as a safety net, after ?CONF_TTL_MS.
 lookup(Name) ->
+    Now = erlang:monotonic_time(millisecond),
+    case catch ets:lookup(?CONF, Name) of
+        [{_, Row, At}] when Now - At < ?CONF_TTL_MS -> {ok, Row};
+        _ ->
+            case read(Name) of
+                {ok, #{} = Row} -> _ = catch ets:insert(?CONF, {Name, Row, Now}), {ok, Row};
+                Other -> Other
+            end
+    end.
+
+%% ana_listener, channel "ana_connector": the name of the connector that changed; `all` after a reconnection.
+on_notify(_Channel, Name) when is_binary(Name) -> _ = catch ets:delete(?CONF, Name), ok;
+on_notify(_Channel, _) -> _ = catch ets:delete_all_objects(?CONF), ok.
+
+read(Name) ->
     ana_db:one("SELECT name, kind, base_url, auth, api_key_header, token_url, allowed_hosts, timeout_ms, rate_per_min, "
-               "active, signature_header, timestamp_header, event_id_header FROM integration.connector WHERE name = $1",
+               "active, signature_header, timestamp_header, event_id_header, replay_window_s FROM integration.connector WHERE name = $1",
                [Name]).
 
 %% Opts: json | body (+ content type header), headers (map), params (query map).
@@ -264,11 +284,8 @@ log_call(Name, Method, Path, Result, Ms, ExecId) ->
         {error, #{<<"message">> := M}} -> {null, M}
     end,
     Clean = hd(binary:split(Path, <<"?">>)),               % query strings may carry personal data
-    _ = spawn(fun() ->
-        catch ana_db:exec("INSERT INTO integration.call_log (connector, method, path, status, ms, error, execution_id) "
-                          "VALUES ($1, $2, $3, $4, $5, $6, $7::text::uuid)",
-                          [Name, Method, binary:part(Clean, 0, min(500, byte_size(Clean))), Status, Ms, Error, ExecId])
-    end),
-    ok.
+    %% Spec 062 (T-062-11): batched, bounded — no process and no commit per call.
+    ana_call_log:record(#{connector => Name, method => Method, path => binary:part(Clean, 0, min(500, byte_size(Clean))),
+                          status => Status, ms => Ms, error => Error, execution_id => ExecId}).
 
 fail(Code, Msg) -> {error, #{<<"code">> => Code, <<"message">> => Msg}}.

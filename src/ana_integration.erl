@@ -301,6 +301,7 @@ messages(Q) ->
 
 %% Per connector, last 24 h: calls, error rate, p95 latency, queues.
 stats() ->
+    ok = ana_call_log:flush(),                % spec 062 (T-062-11): the calls of this node already made count
     ana_db:rows(
         "SELECT c.name, c.kind, c.active, "
         "  (SELECT count(*) FROM integration.call_log l WHERE l.connector = c.name AND l.at > now() - interval '24 hours') AS calls, "

@@ -40,7 +40,22 @@ execução e o artefato `core-ab`. Números abaixo quando a bateria passar.
 
 ## T-062-11 — Integração, conectores, webhooks e e-mail
 
-A fazer.
+| Achado | Antes | Agora |
+|---|---|---|
+| Registro de cada chamada de conector | Um processo novo e um `INSERT` (um COMMIT, uma descarga do WAL) por chamada; numa rajada, tantos processos esperando o banco quantas chamadas — sem limite | `ana_call_log`: as chamadas vão para um buffer e são gravadas juntas a cada segundo (ou a cada 500), por `unnest`; caixa de mensagens limitada (`ana_bounded`, 50 mil): acima disso o registro é descartado e contado, nunca a chamada. A tela de conectores descarrega antes de ler — mostra as chamadas já feitas no nó. Menos escrita (P15, spec 063) |
+| Conector lido do banco em toda chamada | Toda chamada de saída (`ana.http`) e todo webhook recebido liam a linha do conector no banco antes de qualquer coisa | A linha (nunca os segredos, que seguem no cofre e são lidos a cada chamada) fica em memória em cada nó; o gatilho da migração 095 avisa todos os nós por `NOTIFY ana_connector` em qualquer mudança — pela tela, pela API, por transporte ou SQL —, e quem salvou limpa o próprio nó na hora. Rede de segurança: 60 s |
+
+Revisto, sem mudança:
+- **Fila de integração e um processo por conector** (fase 2, T-062-05/07): acorda por evento, temporizador na
+  próxima nova tentativa, varredura de 10 s; 4 entregas simultâneas por conector.
+- **Cliente HTTP**: o `httpc` já faz cada pedido num processo próprio; um destino lento não segura o gerenciador
+  nem os outros conectores — um perfil por conector não ganharia nada mensurável.
+- **E-mail (SMTP)**: uma conexão por mensagem. O volume é baixo, cada mensagem tem as próprias tentativas, e
+  manter conexões abertas traria conexão velha como falha nova; fica como está.
+- **Segredos**: lidos e decifrados a cada chamada, de propósito — não ficam decifrados em memória.
+
+Medição: a referência ganhou `connector` (uma chamada de conector dentro de um programa, o próprio núcleo como
+destino, p50/p95).
 
 ## T-062-12 — Agendamento, esteiras e BPM
 

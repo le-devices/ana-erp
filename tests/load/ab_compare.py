@@ -16,6 +16,8 @@ METRICS = [
     ("outbox", "p95_ms", "fila de integração p95 (ms)", True, 50, 30),
     ("execution", "p50_ms", "execução p50 (ms)", True, 50, 10),
     ("execution", "p95_ms", "execução p95 (ms)", True, 50, 30),
+    ("connector", "p50_ms", "chamada de conector p50 (ms)", True, 50, 5),
+    ("connector", "p95_ms", "chamada de conector p95 (ms)", True, 50, 15),
     ("load", "actions_per_s", "carga: ações/s", False, 20, 1),
     ("load", "worst_interactive_p95_ms", "carga: pior p95 interativo (ms)", True, 50, 50),
     ("load", "errors", "carga: erros", True, 0, 0),
