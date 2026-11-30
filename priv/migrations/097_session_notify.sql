@@ -18,8 +18,6 @@ BEGIN
     RETURN NULL;
 END $$;
 CREATE TRIGGER credential_changed AFTER UPDATE OF role, active, must_change_password, password_hash, kind, party_id, name
-    ON ana_system.app_user FOR EACH STATEMENT EXECUTE FUNCTION ana_system.credential_changed();
-CREATE TRIGGER credential_changed AFTER DELETE ON ana_system.app_user
-    FOR EACH STATEMENT EXECUTE FUNCTION ana_system.credential_changed();
+    OR DELETE ON ana_system.app_user FOR EACH STATEMENT EXECUTE FUNCTION ana_system.credential_changed();
 CREATE TRIGGER credential_changed AFTER UPDATE OF revoked_at, expires_at, ip_allow OR DELETE ON ana_system.api_key
     FOR EACH STATEMENT EXECUTE FUNCTION ana_system.credential_changed();
