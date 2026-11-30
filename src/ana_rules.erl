@@ -43,7 +43,9 @@ handle_cast(_, S) -> {noreply, S}.
 
 handle_info({ana_event, <<"rules">>, _}, S) -> {noreply, work(S#{again := true}, [])};
 handle_info(tick, S) ->
-    erlang:send_after(?TICK_MS, self(), tick),
+    %% Spec 062 (T-062-12): the next tick on the turn of the minute — a rule "at 08:00" runs at 08:00:00, not up to
+    %% a minute later depending on when the node started.
+    erlang:send_after(to_next_minute(), self(), tick),
     {Timed, S2} = timed(S),
     {noreply, work(S2#{again := true}, Timed)};
 %% Claimed firings waiting for their execution to finish (spec 068): looked at again shortly, not at the next tick.
@@ -109,6 +111,10 @@ timed(S = #{minute := Last, metrics := Prev}) ->
             end, {#{}, []}, Rules)
     end,
     {Sched ++ Fns, S#{minute := Minute, metrics := Now}}.
+
+to_next_minute() ->
+    Ms = erlang:system_time(millisecond),
+    min(?TICK_MS, ?TICK_MS - (Ms rem ?TICK_MS) + 200).
 
 minute_now() ->
     {D, {H, Mi, _}} = local_now(),

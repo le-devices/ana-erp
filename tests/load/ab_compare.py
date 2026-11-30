@@ -23,6 +23,7 @@ METRICS = [
     ("load", "errors", "carga: erros", True, 0, 0),
     ("idle", "beam_memory_mb", "memória do BEAM ociosa (MB)", True, 30, 20),
     ("idle", "beam_processes", "processos do BEAM ociosos", True, 50, 100),
+    ("idle", "db_tps", "banco ocioso: transações/s", True, 30, 1),
     # Shown, not judged: the prewarmed Python processes (memory outside the BEAM) and the runs that waited for one.
     ("idle", "python_target", "Python pré-aquecidos (alvo)", True, 10**9, 10**9),
     ("idle", "python_empty_checkouts", "execuções sem Python pronto", True, 10**9, 10**9),

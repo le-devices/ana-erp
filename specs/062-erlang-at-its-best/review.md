@@ -57,9 +57,23 @@ Revisto, sem mudança:
 Medição: a referência ganhou `connector` (uma chamada de conector dentro de um programa, o próprio núcleo como
 destino, p50/p95).
 
-## T-062-12 — Agendamento, esteiras e BPM
+## T-062-12 — Agendamento, esteiras e BPM (com T-062-08b)
 
-A fazer (com T-062-08b: prazos do BPM por temporizador do Erlang).
+| Achado | Antes | Agora |
+|---|---|---|
+| Agendador lia as tabelas a cada segundo | O líder fazia três consultas por segundo (gatilhos vencidos, ocorrências pendentes, atrasos), com ou sem nada para fazer; uma rotina começava até 1 s depois da hora | Trabalha quando algo vence — um temporizador do Erlang na data mais próxima de gatilho, ocorrência pendente ou aviso de atraso —, quando o banco avisa que uma rotina, um gatilho ou uma ocorrência mudou (gatilhos da migração 096: `NOTIFY ana_wake "scheduler"`, por quem quer que mude — tela, API, programa, transporte), quando um trabalho termina (vaga livre) e a cada 10 s como rede de segurança. O que já venceu e espera (concorrência, janela, rotinas suspensas, spec 077) é olhado a cada 1 s, como antes. O tique de 1 s fica só para a liderança |
+| Prazos do BPM e das esteiras (T-062-08b) | Temporizador de processo e nova tentativa de tarefa automática esperavam o tique (5 s); aviso de prazo e escalonamento esperavam a varredura (30 s em produção); nova tentativa de etapa de esteira, o tique | Depois de cada ciclo o motor lê a próxima data — temporizador ou nova tentativa (`bpm.task.next_at`), aviso (`warn_at`), prazo (`due_at`), etapa de esteira (`flow.instance_step.next_at`) — e arma um temporizador do Erlang para ela (leituras agrupadas: no máximo uma a cada 100 ms). Os prazos rodam num processo à parte (cada linha é marcada uma vez pelo `UPDATE … RETURNING`). O banco guarda as datas (P4); tique e varredura ficam como rede de segurança |
+| Regras por horário (spec 051) | O tique de 60 s contava de quando o nó subiu: uma regra "às 08:00" podia rodar até 59 s depois | O tique cai na virada do minuto |
+
+As duas leituras da próxima data usam os índices parciais que já existiam (`trigger_next_idx`,
+`occurrence_pending_idx`, `task_due_idx`, `task_open_idx`, `instance_step_due_idx`): nenhum índice novo, nenhuma
+escrita a mais (P15).
+
+Revisto, sem mudança: o motor BPM já acordava por `NOTIFY ana_bpm`/`ana_flow`; um processo monitorado por tarefa e
+por etapa, com limite de 8 simultâneas; a liderança por trava consultiva numa conexão própria (a queda do nó solta
+a trava); o agendador e o motor rodam só no líder.
+
+Medição: a referência ganhou `idle.db_tps` (transações por segundo no banco com o núcleo parado, por 20 s).
 
 ## T-062-13 — Observabilidade, alertas e verificações; arquivos; cache, permissões e sessões; alta disponibilidade
 

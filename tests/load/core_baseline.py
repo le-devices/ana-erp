@@ -8,7 +8,7 @@ Measures, on the running stack:
   execution round trip of a trivial program through /api/programs/<name>/run, sequential, p50/p95
   connector one outbound connector call inside a program (ana.http to the core itself), p50/p95
   load      the sizing mix (tests/load/sizing_load.py) at a fixed number of users: actions/s and worst p95
-  idle      BEAM memory and process count after the load (from /metrics)
+  idle      BEAM memory and process count after the load (from /metrics); database transactions/s while quiet
 Everything it creates is named test.* / t…_baseline and removed at the end.
 
     python3 tests/load/core_baseline.py --label antes [--users 60] [--json tests/load/results/<data>-core-<label>.json]
@@ -77,6 +77,16 @@ def outbox_latency(token, tag, n):
     return {"messages": len(ms), "p50_ms": pct(ms, 0.5), "p95_ms": pct(ms, 0.95)}, [out_prog, sender]
 
 
+def idle_tps(seconds):
+    """Spec 062 (T-062-12): what the core asks of the database when nobody uses it — transactions per second over a
+    quiet interval (pg_stat_database; this measurement itself is two of them)."""
+    q = "SELECT xact_commit + xact_rollback FROM pg_stat_database WHERE datname = 'ana'"
+    a = int(psql(q) or 0)
+    time.sleep(seconds)
+    b = int(psql(q) or 0)
+    return round((b - a - 1) / seconds, 2)
+
+
 def connector_latency(token, tag, n):
     """Spec 062 (T-062-11): one outbound connector call made by a program (the core itself as the remote side), as
     the program sees it — the connector row, the limits, the breaker, the HTTP call and the call log."""
@@ -134,6 +144,7 @@ def main():
                           "worst_interactive_p95_ms": step["worst_interactive_p95_ms"]}
         time.sleep(5)
         result["idle"] = metrics(token)
+        result["idle"]["db_tps"] = idle_tps(20)
     finally:
         S.http("PUT", "/api/admin/quotas/admin", {"max_concurrent": None, "runs_per_minute": None}, token)
         for prog in created:

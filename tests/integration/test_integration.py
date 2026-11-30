@@ -938,6 +938,22 @@ class TestScheduler(Base):
         for (s1, f1), (s2, _) in zip(runs, runs[1:]):
             self.assertLessEqual(f1, s2, "execuções sobrepostas")
 
+    def test_t_062_12_due_job_starts_at_its_moment(self):
+        """Spec 062 (T-062-12): the leader watches the earliest date with an Erlang timer and wakes when a job
+        changes (migration 096) — a job due in a few seconds starts at that second, without reading the tables every
+        second in between."""
+        prog = f"test.sched_now_{SUFFIX}"
+        self.save(prog, "def main():\n    return 1\n")
+        j = self.job("on-time", prog, [{"kind": "once", "fire_at": self.iso(3)}])
+        occ = self.wait_for(lambda: [o for o in self.occurrences(j["id"]) if o["status"] == "success"], 20)[0]
+        parse = lambda v: datetime.datetime.fromisoformat(v.replace("Z", "+00:00"))
+        late = (parse(occ["started_at"]) - parse(occ["scheduled_at"])).total_seconds()
+        self.assertGreaterEqual(late, 0)
+        self.assertLess(late, 0.8, f"começou {late:.2f} s depois da hora")
+        self.assertEqual(int(self.scalar("SELECT count(*) FROM pg_trigger WHERE tgname = 'wake' "
+                                         "AND tgrelid IN ('scheduler.job'::regclass, 'scheduler.trigger'::regclass, "
+                                         "'scheduler.occurrence'::regclass)")), 3)
+
     def test_ca_018_03_retries_and_pause(self):
         prog = f"test.sched_fail_{SUFFIX}"
         self.save(prog, "def main():\n    raise ana.Error('BOOM', 'falha proposital')\n")
@@ -6916,6 +6932,23 @@ class TestBpm(Base):
         self.assertTrue(any(e["kind"] == "wait" and e["node"] == "j" for e in c["events"]))
         c = self.wait_case(none, lambda c: c["case"]["status"] == "done")
         self.assertFalse({"o1", "o2"} & set(c["done"]))                          # inclusive default
+
+    def test_t_062_08b_timer_fires_at_its_moment(self):
+        """Spec 062 (T-062-08b, D5): a timer of the process is watched by an Erlang timer armed for its date — it
+        fires then, not at the next tick of the engine (5 s) or sweep (30 s in production)."""
+        nodes = [bpm_node("s", "start", "Início", trigger="manual"), bpm_node("w", "timer", "Espera", hours=0.001),
+                 bpm_node("e", "end", "Fim")]
+        code = self.process("Espera curta", self.model(nodes, [bpm_edge("s", "w"), bpm_edge("w", "e")]))
+        for _ in range(2):                                     # twice: not a lucky alignment with the tick
+            t0 = time.time()
+            case = self.ok("bpm.start", process=code)["case"]
+            end = time.time() + 20
+            while self.ok("bpm.case", case=case)["case"]["status"] != "done" and time.time() < end:
+                time.sleep(0.1)
+            took = time.time() - t0
+            self.assertEqual(self.ok("bpm.case", case=case)["case"]["status"], "done")
+            self.assertGreaterEqual(took, 3.4)                 # 0.001 h: the database rounds it to 4 s
+            self.assertLess(took, 5.8, f"o temporizador de 4 s levou {took:.1f} s")
 
     def test_ca_039_02_task_for_the_right_role_and_escalation(self):
         dev, dev_token = new_user("developer")
