@@ -73,7 +73,7 @@ def profile(before, after):
     sb = {s["statement"]: s["count"] for s in pb.get("statements", [])}
     sa = {s["statement"]: s["count"] for s in pa.get("statements", [])}
     out += ["\n#### Ocioso: comandos no banco (antes → depois)\n", "| comando | vezes |", "|---|---:|"]
-    for st in sorted(set(sb) | set(sa), key=lambda k: -max(sa.get(k, 0), sb.get(k, 0)))[:30]:
+    for st in sorted(set(sb) | set(sa), key=lambda k: -max(sa.get(k, 0), sb.get(k, 0)))[:60]:
         out.append(f"| `{st.replace('|', '¦')}` | {sb.get(st, 0)} → {sa.get(st, 0)} |")
     return "\n".join(out) + "\n"
 

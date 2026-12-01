@@ -11598,6 +11598,22 @@ class TestTechnicalParameters(Base):
         self.assertEqual(s, 200, r)
         self.assertEqual(self.param(self.KEY)["value"], before + 7)
 
+    def test_t_063_06_nothing_pending_nothing_polled(self):
+        """Spec 063 (T-063-06), P15: with no temporary change due soon, the timer of the expiries is not armed — the
+        table of versions is not read again and again (GREATEST(0, NULL) armed it at 50 ms: ~40 transactions/s)."""
+        due = psql("SELECT count(*) FROM technical.parameter_version WHERE until IS NOT NULL AND reverted_at IS NULL "
+                   "AND until < now() + interval '1 minute'")
+        if due != "0":
+            self.skipTest("há mudança temporária vencendo agora")
+        psql("SELECT pg_notify('ana_setting', 'any')")                     # every node looks again for the next expiry
+        time.sleep(2)
+        q = ("SELECT coalesce(seq_scan, 0) + coalesce(idx_scan, 0) FROM pg_stat_all_tables "
+             "WHERE schemaname = 'technical' AND relname = 'parameter_version'")
+        a = int(psql(q))
+        time.sleep(12)                                                     # statistics reach the view within ~10 s
+        b = int(psql(q))
+        self.assertLessEqual(b - a, 5, f"{b - a} leituras de technical.parameter_version em 12 s sem nada pendente")
+
     def test_d9_a_value_for_one_node_wins_where_allowed(self):
         s, r = self.put(self.KEY, value=321, scope="node", reason="este nó serve os relatórios")
         self.assertEqual(s, 200, r)

@@ -34,7 +34,10 @@ handle_info(_, S) -> {noreply, S}.
 
 arm(S = #{timer := T}) ->
     _ = case T of undefined -> ok; _ -> erlang:cancel_timer(T) end,
-    case catch ana_db:one("SELECT GREATEST(0, (extract(epoch FROM min(until) - now()) * 1000)::bigint) AS ms "
+    %% NULL when none is pending — GREATEST(0, NULL) is 0, not NULL: that armed the timer at 50 ms forever (spec 063,
+    %% T-063-06: ~40 transactions/s with the system idle). ceil: never a millisecond early.
+    case catch ana_db:one("SELECT CASE WHEN min(until) IS NULL THEN NULL "
+                          "  ELSE GREATEST(0, ceil(extract(epoch FROM min(until) - now()) * 1000))::bigint END AS ms "
                           "FROM technical.parameter_version WHERE until IS NOT NULL AND reverted_at IS NULL", []) of
         {ok, #{<<"ms">> := Ms}} when is_integer(Ms) -> S#{timer := erlang:send_after(min(Ms + 50, 86400000), self(), expire)};
         _ -> S#{timer := undefined}

@@ -117,7 +117,7 @@ def statement_census(since):
         m = re.search(r"LOG:\s+(?:duration: [\d.]+ ms\s+)?(?:statement|execute [^:]*): (.*)", line)
         if m:
             count[normalize(m.group(1))] += 1
-    return [{"statement": k, "count": v} for k, v in count.most_common(25)]
+    return [{"statement": k, "count": v} for k, v in count.most_common(80)]
 
 
 def settle_after_boot(after_boot, after_now):
