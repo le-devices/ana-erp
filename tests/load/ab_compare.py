@@ -25,6 +25,8 @@ METRICS = [
     ("idle", "beam_memory_mb", "memória do BEAM ociosa (MB)", True, 30, 20),
     ("idle", "beam_processes", "processos do BEAM ociosos", True, 50, 100),
     ("idle", "db_tps", "banco ocioso: transações/s", True, 30, 1),
+    # Spec 063 (T-063-06): WAL with nobody using the system; the budget's idle figure is ~224 KB/h.
+    ("idle", "wal_kb_per_hour", "banco ocioso: WAL (KB/h)", True, 50, 100),
     # Shown, not judged: the prewarmed Python processes (memory outside the BEAM) and the runs that waited for one.
     ("idle", "python_target", "Python pré-aquecidos (alvo)", True, 10**9, 10**9),
     ("idle", "python_empty_checkouts", "execuções sem Python pronto", True, 10**9, 10**9),
@@ -55,10 +57,31 @@ def table(rows, before, after):
     return "\n".join(out)
 
 
+def profile(before, after):
+    """Spec 063 (T-063-06): the tables written and the statements run with the system idle, side by side."""
+    pb, pa = before.get("idle_profile") or {}, after.get("idle_profile") or {}
+    if not pb and not pa:
+        return ""
+    out = [f"\n#### Ocioso: tabelas gravadas (linhas em {pa.get('seconds') or pb.get('seconds')} s; antes → depois)\n",
+           "| tabela | inseridas | alteradas | apagadas |", "|---|---:|---:|---:|"]
+    tb = {t["table"]: t for t in pb.get("tables", [])}
+    ta = {t["table"]: t for t in pa.get("tables", [])}
+    zero = {"inserted": 0, "updated": 0, "deleted": 0}
+    for name in sorted(set(tb) | set(ta), key=lambda n: -sum((ta.get(n) or tb.get(n) or zero)[k] for k in zero)):
+        b, a = tb.get(name, zero), ta.get(name, zero)
+        out.append(f"| {name} | " + " | ".join(f"{b[k]} → {a[k]}" for k in ("inserted", "updated", "deleted")) + " |")
+    sb = {s["statement"]: s["count"] for s in pb.get("statements", [])}
+    sa = {s["statement"]: s["count"] for s in pa.get("statements", [])}
+    out += ["\n#### Ocioso: comandos no banco (antes → depois)\n", "| comando | vezes |", "|---|---:|"]
+    for st in sorted(set(sb) | set(sa), key=lambda k: -max(sa.get(k, 0), sb.get(k, 0)))[:30]:
+        out.append(f"| `{st.replace('|', '¦')}` | {sb.get(st, 0)} → {sa.get(st, 0)} |")
+    return "\n".join(out) + "\n"
+
+
 def main():
     before, after = (json.load(open(p, encoding="utf-8")) for p in sys.argv[1:3])
     rows, bad = compare(before, after)
-    text = "### Núcleo: antes × depois (mesma máquina)\n\n" + table(rows, before, after) + "\n"
+    text = "### Núcleo: antes × depois (mesma máquina)\n\n" + table(rows, before, after) + "\n" + profile(before, after)
     print(text)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
