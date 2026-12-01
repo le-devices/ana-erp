@@ -106,27 +106,46 @@ def normalize(stmt):
 
 
 def statement_census(since):
-    """Every statement the database ran since `since` (log_min_duration_statement = 0 during the window), counted
-    by text: who asks what of the database while nobody uses the system."""
+    """Every statement the database ran since `since` (log_statement = 'all' during the window), counted by text:
+    who asks what of the database while nobody uses the system."""
     import collections
     import re
     r = subprocess.run(["docker", "compose", "logs", "--no-log-prefix", "--since", since, "db"],
                        cwd=REPO, capture_output=True, text=True, timeout=60)
     count = collections.Counter()
     for line in (r.stdout + r.stderr).splitlines():
-        m = re.search(r"duration: [\d.]+ ms\s+(?:statement|execute [^:]*): (.*)", line)
+        m = re.search(r"LOG:\s+(?:duration: [\d.]+ ms\s+)?(?:statement|execute [^:]*): (.*)", line)
         if m:
             count[normalize(m.group(1))] += 1
     return [{"statement": k, "count": v} for k, v in count.most_common(25)]
 
 
+def settle_after_boot(after_boot, after_now):
+    """The steady state, not the start: the first runs after boot (inventory at 2 min, advisor and suggestions at
+    1 min) and the per-minute flushes of what the load left in memory are not what an idle system does."""
+    from datetime import datetime, timezone
+    cid = subprocess.run(["docker", "compose", "ps", "-q", "ana"], cwd=REPO, capture_output=True, text=True).stdout.split()
+    started = time.time()
+    if cid:
+        raw = subprocess.run(["docker", "inspect", "-f", "{{.State.StartedAt}}", cid[0]],
+                             capture_output=True, text=True).stdout.strip()
+        try:
+            started = datetime.fromisoformat(raw[:26].rstrip("Z") + "+00:00").astimezone(timezone.utc).timestamp()
+        except ValueError:
+            pass
+    time.sleep(max(after_now, started + after_boot - time.time()))
+
+
 def idle_profile(seconds):
     """Spec 062 (T-062-12) and spec 063 (T-063-06): what the core asks of and writes to the database when nobody
     uses it — transactions/s and WAL/h over a quiet interval (pg_stat_database, pg_stat_wal), the tables written
-    (pg_stat_all_tables) and the statements run (database log, this window only). The measurement itself costs a
+    (pg_stat_all_tables) and the statements run (log_statement = 'all' for this window only). The measurement itself costs a
     few transactions, subtracted."""
+    settle_after_boot(180, 65)
     since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    psql_super("ALTER SYSTEM SET log_min_duration_statement = 0")
+    # log_statement, not log_min_duration_statement: the compose sets the latter on the command line, which wins
+    # over ALTER SYSTEM.
+    psql_super("ALTER SYSTEM SET log_statement = 'all'")
     psql_super("SELECT pg_reload_conf()")
     try:
         xq = "SELECT xact_commit + xact_rollback FROM pg_stat_database WHERE datname = 'ana'"
@@ -137,7 +156,7 @@ def idle_profile(seconds):
         dt = time.time() - t0
         t2, x2, w2 = table_writes(), int(psql_super(xq) or 0), int(float(psql_super(wq) or 0))
     finally:
-        psql_super("ALTER SYSTEM RESET log_min_duration_statement")
+        psql_super("ALTER SYSTEM RESET log_statement")
         psql_super("SELECT pg_reload_conf()")
     tables = []
     for name, (i, u, d) in t2.items():
