@@ -5866,6 +5866,14 @@ class TestUiVariants(Base):
         s, prefs, _ = http("GET", "/api/ui/settings", token=t1b)
         self.assertEqual((prefs["split.ops-nav"], prefs["pin.routine.finance.receivables"]), ({"w": 320, "collapsed": False}, True))
         self.assertEqual(http("GET", "/api/ui/settings", token=t2)[1], {})
+        # Spec 063 (T-063-07, D9): the same value again writes nothing (and is still answered as saved).
+        when = f"SELECT updated_at FROM ana_system.ui_setting WHERE username = '{u1}' AND key = 'split.ops-nav'"
+        before = psql(when)
+        time.sleep(0.05)
+        self.assertEqual(http("PUT", "/api/ui/settings", {"key": "split.ops-nav", "value": {"collapsed": False, "w": 320}}, t1)[0], 200)
+        self.assertEqual(psql(when), before)
+        self.assertEqual(http("PUT", "/api/ui/settings", {"key": "split.ops-nav", "value": {"w": 300, "collapsed": False}}, t1)[0], 200)
+        self.assertNotEqual(psql(when), before)
         http("PUT", "/api/ui/settings", {"key": "pin.routine.finance.receivables", "value": None}, t1)
         self.assertNotIn("pin.routine.finance.receivables", http("GET", "/api/ui/settings", token=t1)[1])
         self.assertEqual(http("PUT", "/api/ui/settings", {"key": "x", "value": "y" * 5000}, t1)[0], 400)

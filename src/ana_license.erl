@@ -357,9 +357,12 @@ install_file() ->
 %% Reads the active license and the state row, keeps the latest date seen, caches the result.
 compute() ->
     try
-        {ok, [St]} = ana_db:rows("UPDATE ana_system.license_state SET last_seen = greatest(last_seen, current_date) "
-                                 "RETURNING first_boot::text, current_date::text AS today, "
-                                 "  (SELECT last_seen FROM ana_system.license_state)::text AS seen_before", []),
+        %% Spec 063 (T-063-07, D9): the row is rewritten once a day, not at every hourly look (the SELECT sees the
+        %% date before the UPDATE, as before).
+        {ok, [St]} = ana_db:rows("WITH up AS (UPDATE ana_system.license_state SET last_seen = current_date "
+                                 "            WHERE last_seen < current_date RETURNING 1) "
+                                 "SELECT first_boot::text, current_date::text AS today, last_seen::text AS seen_before "
+                                 "FROM ana_system.license_state", []),
         {ok, Lic} = ana_db:rows("SELECT text FROM ana_system.license WHERE active", []),
         License = case Lic of
             [#{<<"text">> := T}] -> case verify(T, keys()) of {ok, P, _, _} -> P; _ -> none end;
