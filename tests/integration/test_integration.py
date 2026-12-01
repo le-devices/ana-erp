@@ -11606,12 +11606,13 @@ class TestTechnicalParameters(Base):
         if due != "0":
             self.skipTest("há mudança temporária vencendo agora")
         psql("SELECT pg_notify('ana_setting', 'any')")                     # every node looks again for the next expiry
-        time.sleep(2)
+        time.sleep(11)       # the reads of the tests before (the screen) reach the statistics up to ~10 s late
         q = ("SELECT coalesce(seq_scan, 0) + coalesce(idx_scan, 0) FROM pg_stat_all_tables "
              "WHERE schemaname = 'technical' AND relname = 'parameter_version'")
         a = int(psql(q))
         time.sleep(12)                                                     # statistics reach the view within ~10 s
         b = int(psql(q))
+        # With the timer armed at 50 ms it was ~480 (two reads every 50 ms).
         self.assertLessEqual(b - a, 5, f"{b - a} leituras de technical.parameter_version em 12 s sem nada pendente")
 
     def test_d9_a_value_for_one_node_wins_where_allowed(self):
