@@ -19,7 +19,7 @@ PG_ARGS=${ANA_RESTORE_PG_ARGS:--c max_connections=300 -c max_prepared_transactio
 NAME=ana-restore-test-$$
 [ -n "$VOLUME" ] || { echo "wal_archive volume not found" >&2; exit 1; }
 
-RECOVERY="restore_command = 'cp /archive/wal/%f %p'"
+RECOVERY="restore_command = 'gzip -dc /archive/wal/%f > %p 2>/dev/null || cp /archive/wal/%f %p'"
 [ -n "$TARGET" ] && RECOVERY="$RECOVERY
 recovery_target_time = '$TARGET'
 recovery_target_action = 'promote'"

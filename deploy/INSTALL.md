@@ -72,14 +72,18 @@ nunca desliga proteções do banco (`fsync`, `full_page_writes`). No servidor,
 recomendamos montar o disco com `noatime`, deixar o TRIM periódico ligado
 (`systemctl enable --now fstrim.timer`), guardar as cópias em outro disco e,
 com dois discos, pôr o WAL num volume próprio. Com o arquivo de WAL ligado
-(produção), `archive_timeout` troca de segmento sempre que houve escrita: cada
-troca copia 16 MB. Esse intervalo é a **janela máxima de perda** (RPO) se o
-servidor inteiro se perder, escolhida na instalação com `--archive-minutes N`
-(1 a 60, padrão 5) e trocada depois com `ana-ctl archive-minutes N`, que
-reinicia só o banco (pausa de alguns segundos). Pior caso, com escrita o tempo
-todo: 1 min ≈ 23 GB/dia; 5 min ≈ 4,6 GB/dia; 15 min ≈ 1,5 GB/dia; 60 min ≈
-0,4 GB/dia. A janela só protege se as cópias ficarem fora do servidor; com uma
-réplica em streaming a perda já fica perto de zero e vale usar 15 min ou mais.
+(produção), `archive_timeout` troca de segmento sempre que houve escrita; o
+segmento vai **comprimido** para o arquivo (spec 063, T-063-08): um segmento
+trocado antes de encher tem 16 MB no banco e ~25 KB no arquivo. Esse intervalo
+é a **janela máxima de perda** (RPO) se o servidor inteiro se perder,
+escolhida na instalação com `--archive-minutes N` (1 a 60, padrão 5) e trocada
+depois com `ana-ctl archive-minutes N`, que reinicia só o banco (pausa de
+alguns segundos). Com pouca escrita, cada troca grava ~25 KB no arquivo: 1 min
+≈ 36 MB/dia; 5 min ≈ 7 MB/dia (sem a compressão eram 23 GB e 4,6 GB/dia); com
+muita escrita, o arquivo grava o WAL real, comprimido. A restauração lê os
+segmentos comprimidos e os antigos. A janela só protege se as cópias ficarem
+fora do servidor; com uma réplica em streaming a perda já fica perto de zero e
+vale usar 15 min ou mais.
 
 ## A. Servidor próprio (on-premise)
 

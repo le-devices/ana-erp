@@ -618,6 +618,37 @@ class TestAnalytics(Base):
         self.assertIn("citus", settings["shared_preload_libraries"])
         self.assertIn("pg_prewarm", settings["shared_preload_libraries"])
 
+    def test_t_063_08_the_fact_grows_by_what_was_invoiced(self):
+        """Spec 063 (T-063-08, D9; P15): a periodic refresh appends the orders invoiced since the last one instead of
+        writing the whole invoiced history again; a cancelled invoice makes it rebuild. The fact always matches."""
+        truth = ("SELECT count(*) FROM sales.sales_order o JOIN sales.sales_order_item i ON i.order_id = o.id "
+                 "WHERE o.status = 'INVOICED'")
+
+        def periodic():
+            for _ in range(20):                    # the change reaches the statistics (the signature) within ~1 s
+                if psql("SELECT analytics.refresh(false)") == "refreshed":
+                    return psql("SELECT fact_mode FROM analytics.refresh_state")
+                time.sleep(0.5)
+            self.fail("a atualização periódica não viu a mudança")
+
+        def invoiced():
+            self.client.call("inventory.stock_in", product="CAFE-500", quantity=1, unit_cost="10")
+            o = self.client.call("sales.create_order", customer=3, items=[{"product": "CAFE-500", "quantity": 1}])
+            self.client.call("sales.invoice_order", number=o["number"])
+            return o["number"]
+
+        self.assertEqual(psql("SELECT analytics.refresh(true)"), "refreshed")     # asked by a person: rebuilt
+        self.assertEqual(psql("SELECT fact_mode FROM analytics.refresh_state"), "rebuilt")
+        number = invoiced()
+        self.assertEqual(periodic(), "appended")
+        self.assertEqual(psql("SELECT count(*) FROM analytics.sales_fact"), psql(truth))
+        self.assertEqual(psql(f"SELECT count(*) FROM analytics.sales_fact WHERE order_number = {number}"), "1")
+        # An invoice leaves (cancelled): what is loaded no longer adds up — the fact is written again, still exact.
+        psql(f"UPDATE sales.sales_order SET status = 'OPEN', invoiced_at = NULL WHERE number = {number}")
+        self.assertEqual(periodic(), "rebuilt")
+        self.assertEqual(psql("SELECT count(*) FROM analytics.sales_fact"), psql(truth))
+        self.assertEqual(psql(f"SELECT count(*) FROM analytics.sales_fact WHERE order_number = {number}"), "0")
+
     def test_ca_007_02_concurrent_refresh(self):
         with concurrent.futures.ThreadPoolExecutor(4) as ex:
             r = list(ex.map(lambda _: http("POST", "/api/analytics/refresh", {}, self.token)[1]["result"], range(4)))
@@ -5866,6 +5897,14 @@ class TestUiVariants(Base):
         s, prefs, _ = http("GET", "/api/ui/settings", token=t1b)
         self.assertEqual((prefs["split.ops-nav"], prefs["pin.routine.finance.receivables"]), ({"w": 320, "collapsed": False}, True))
         self.assertEqual(http("GET", "/api/ui/settings", token=t2)[1], {})
+        # Spec 063 (T-063-07, D9): the same value again writes nothing (and is still answered as saved).
+        when = f"SELECT updated_at FROM ana_system.ui_setting WHERE username = '{u1}' AND key = 'split.ops-nav'"
+        before = psql(when)
+        time.sleep(0.05)
+        self.assertEqual(http("PUT", "/api/ui/settings", {"key": "split.ops-nav", "value": {"collapsed": False, "w": 320}}, t1)[0], 200)
+        self.assertEqual(psql(when), before)
+        self.assertEqual(http("PUT", "/api/ui/settings", {"key": "split.ops-nav", "value": {"w": 300, "collapsed": False}}, t1)[0], 200)
+        self.assertNotEqual(psql(when), before)
         http("PUT", "/api/ui/settings", {"key": "pin.routine.finance.receivables", "value": None}, t1)
         self.assertNotIn("pin.routine.finance.receivables", http("GET", "/api/ui/settings", token=t1)[1])
         self.assertEqual(http("PUT", "/api/ui/settings", {"key": "x", "value": "y" * 5000}, t1)[0], 400)
@@ -11597,6 +11636,23 @@ class TestTechnicalParameters(Base):
         s, r = http("POST", f"/api/tech/parameters/versions/{versions[1]['id']}/restore", {"reason": "voltar ao ajuste"}, self.token)[:2]
         self.assertEqual(s, 200, r)
         self.assertEqual(self.param(self.KEY)["value"], before + 7)
+
+    def test_t_063_06_nothing_pending_nothing_polled(self):
+        """Spec 063 (T-063-06), P15: with no temporary change due soon, the timer of the expiries is not armed — the
+        table of versions is not read again and again (GREATEST(0, NULL) armed it at 50 ms: ~40 transactions/s)."""
+        due = psql("SELECT count(*) FROM technical.parameter_version WHERE until IS NOT NULL AND reverted_at IS NULL "
+                   "AND until < now() + interval '1 minute'")
+        if due != "0":
+            self.skipTest("há mudança temporária vencendo agora")
+        psql("SELECT pg_notify('ana_setting', 'any')")                     # every node looks again for the next expiry
+        time.sleep(11)       # the reads of the tests before (the screen) reach the statistics up to ~10 s late
+        q = ("SELECT coalesce(seq_scan, 0) + coalesce(idx_scan, 0) FROM pg_stat_all_tables "
+             "WHERE schemaname = 'technical' AND relname = 'parameter_version'")
+        a = int(psql(q))
+        time.sleep(12)                                                     # statistics reach the view within ~10 s
+        b = int(psql(q))
+        # With the timer armed at 50 ms it was ~480 (two reads every 50 ms).
+        self.assertLessEqual(b - a, 5, f"{b - a} leituras de technical.parameter_version em 12 s sem nada pendente")
 
     def test_d9_a_value_for_one_node_wins_where_allowed(self):
         s, r = self.put(self.KEY, value=321, scope="node", reason="este nó serve os relatórios")

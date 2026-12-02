@@ -63,12 +63,20 @@ put_setting(#{username := Who}, Key, null) when is_binary(Key) ->
     {ok, _} = ana_db:exec("DELETE FROM ana_system.ui_setting WHERE username = $1 AND key = $2", [Who, Key]),
     {ok, #{key => Key}};
 put_setting(#{username := Who}, Key, Value) when is_binary(Key) ->
-    case ana_db:exec("INSERT INTO ana_system.ui_setting (username, key, value) "
+    Json = iolist_to_binary(json:encode(Value)),
+    %% Spec 063 (T-063-07, D9): the same value again (a screen reopened with the same layout) writes nothing.
+    case ana_db:exec("INSERT INTO ana_system.ui_setting AS s (username, key, value) "
                      "SELECT $1, $2, $3 WHERE (SELECT count(*) FROM ana_system.ui_setting WHERE username = $1 AND key <> $2) < $4 "
-                     "ON CONFLICT (username, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
-                     [Who, Key, iolist_to_binary(json:encode(Value)), ?MAX_SETTINGS]) of
+                     "ON CONFLICT (username, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now() "
+                     "WHERE s.value IS DISTINCT FROM EXCLUDED.value",
+                     [Who, Key, Json, ?MAX_SETTINGS]) of
         {ok, 1} -> {ok, #{key => Key}};
-        {ok, 0} -> {error, <<"limite de preferências de tela atingido"/utf8>>};
+        {ok, 0} ->
+            case ana_db:one("SELECT 1 AS same FROM ana_system.ui_setting WHERE username = $1 AND key = $2 "
+                            "AND value = $3::text::jsonb", [Who, Key, Json]) of
+                {ok, #{<<"same">> := 1}} -> {ok, #{key => Key}};
+                _ -> {error, <<"limite de preferências de tela atingido"/utf8>>}
+            end;
         {error, _} -> {error, <<"preferência inválida (chave até 200 letras, valor até 4 KB)"/utf8>>}
     end;
 put_setting(_, _, _) -> {error, <<"informe a chave"/utf8>>}.

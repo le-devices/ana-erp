@@ -11,7 +11,9 @@
 # container at /var/lib/postgresql/archive. In production, copy that volume
 # to another machine or object storage (a backup on the same disk is not a backup).
 # P15: archiving writes every WAL segment once more; it is off by default in
-# development and mandatory in production.
+# development and mandatory in production. Segments are kept compressed under
+# their own names (spec 063, T-063-08): a segment switched early by
+# archive_timeout is 16 MB in pg_wal and ~25 KB here. Restores read both.
 set -eu
 cd "$(dirname "$0")/.."
 COMPOSE=${COMPOSE:-docker compose}
@@ -29,7 +31,7 @@ case "${1:-}" in
     $COMPOSE exec -T -u root db sh -c "mkdir -p $ARCHIVE/wal $ARCHIVE/base && chown -R postgres:postgres $ARCHIVE"
     $COMPOSE exec -T db psql -U postgres -v ON_ERROR_STOP=1 \
       -c "ALTER SYSTEM SET archive_mode = 'on'" \
-      -c "ALTER SYSTEM SET archive_command = 'test ! -f $ARCHIVE/wal/%f && cp %p $ARCHIVE/wal/%f'" \
+      -c "ALTER SYSTEM SET archive_command = 'test ! -f $ARCHIVE/wal/%f && gzip -c %p > $ARCHIVE/wal/%f.part && mv $ARCHIVE/wal/%f.part $ARCHIVE/wal/%f'" \
       -c "ALTER SYSTEM SET archive_timeout = '${ANA_PG_ARCHIVE_TIMEOUT:-300}'"
     $COMPOSE restart db
     echo "WAL archiving enabled; take a base backup now: scripts/backup.sh base"

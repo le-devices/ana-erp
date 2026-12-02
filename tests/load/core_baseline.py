@@ -8,7 +8,8 @@ Measures, on the running stack:
   execution round trip of a trivial program through /api/programs/<name>/run, sequential, p50/p95
   connector one outbound connector call inside a program (ana.http to the core itself), p50/p95
   load      the sizing mix (tests/load/sizing_load.py) at a fixed number of users: actions/s and worst p95
-  idle      BEAM memory and process count after the load (from /metrics); database transactions/s while quiet
+  idle      BEAM memory and process count after the load (from /metrics); database transactions/s and WAL/h while
+            quiet, with the tables written and the statements run (spec 063, T-063-06)
 Everything it creates is named test.* / t…_baseline and removed at the end.
 
     python3 tests/load/core_baseline.py --label antes [--users 60] [--json tests/load/results/<data>-core-<label>.json]
@@ -77,14 +78,95 @@ def outbox_latency(token, tag, n):
     return {"messages": len(ms), "p50_ms": pct(ms, 0.5), "p95_ms": pct(ms, 0.95)}, [out_prog, sender]
 
 
-def idle_tps(seconds):
-    """Spec 062 (T-062-12): what the core asks of the database when nobody uses it — transactions per second over a
-    quiet interval (pg_stat_database; this measurement itself is two of them)."""
-    q = "SELECT xact_commit + xact_rollback FROM pg_stat_database WHERE datname = 'ana'"
-    a = int(psql(q) or 0)
-    time.sleep(seconds)
-    b = int(psql(q) or 0)
-    return round((b - a - 1) / seconds, 2)
+def psql_super(sql):
+    """As the database superuser (socket, trust): settings and statistics the application role cannot change."""
+    r = subprocess.run(["docker", "compose", "exec", "-T", "db", "psql", "-U", "postgres", "-d", "ana", "-At", "-c", sql],
+                       cwd=REPO, capture_output=True, text=True, timeout=60)
+    return r.stdout.strip()
+
+
+TABLE_WRITES = ("SELECT schemaname || '.' || relname, n_tup_ins, n_tup_upd, n_tup_del FROM pg_stat_all_tables "
+                "WHERE schemaname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')")
+
+
+def table_writes():
+    out = {}
+    for line in psql_super(TABLE_WRITES).splitlines():
+        name, ins, upd, dele = line.split("|")
+        out[name] = (int(ins), int(upd), int(dele))
+    return out
+
+
+def normalize(stmt):
+    import re
+    stmt = re.sub(r"\s+", " ", stmt).strip()
+    stmt = re.sub(r"'[^']*'", "'…'", stmt)
+    stmt = re.sub(r"\b\d+\b", "N", stmt)
+    return stmt[:160]
+
+
+def statement_census(since):
+    """Every statement the database ran since `since` (log_statement = 'all' during the window), counted by text:
+    who asks what of the database while nobody uses the system."""
+    import collections
+    import re
+    r = subprocess.run(["docker", "compose", "logs", "--no-log-prefix", "--since", since, "db"],
+                       cwd=REPO, capture_output=True, text=True, timeout=60)
+    count = collections.Counter()
+    for line in (r.stdout + r.stderr).splitlines():
+        m = re.search(r"LOG:\s+(?:duration: [\d.]+ ms\s+)?(?:statement|execute [^:]*): (.*)", line)
+        if m:
+            count[normalize(m.group(1))] += 1
+    return [{"statement": k, "count": v} for k, v in count.most_common(80)]
+
+
+def settle_after_boot(after_boot, after_now):
+    """The steady state, not the start: the first runs after boot (inventory at 2 min, advisor and suggestions at
+    1 min) and the per-minute flushes of what the load left in memory are not what an idle system does."""
+    from datetime import datetime, timezone
+    cid = subprocess.run(["docker", "compose", "ps", "-q", "ana"], cwd=REPO, capture_output=True, text=True).stdout.split()
+    started = time.time()
+    if cid:
+        raw = subprocess.run(["docker", "inspect", "-f", "{{.State.StartedAt}}", cid[0]],
+                             capture_output=True, text=True).stdout.strip()
+        try:
+            started = datetime.fromisoformat(raw[:26].rstrip("Z") + "+00:00").astimezone(timezone.utc).timestamp()
+        except ValueError:
+            pass
+    time.sleep(max(after_now, started + after_boot - time.time()))
+
+
+def idle_profile(seconds):
+    """Spec 062 (T-062-12) and spec 063 (T-063-06): what the core asks of and writes to the database when nobody
+    uses it — transactions/s and WAL/h over a quiet interval (pg_stat_database, pg_stat_wal), the tables written
+    (pg_stat_all_tables) and the statements run (log_statement = 'all' for this window only). The measurement itself costs a
+    few transactions, subtracted."""
+    settle_after_boot(180, 65)
+    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    # log_statement, not log_min_duration_statement: the compose sets the latter on the command line, which wins
+    # over ALTER SYSTEM.
+    psql_super("ALTER SYSTEM SET log_statement = 'all'")
+    psql_super("SELECT pg_reload_conf()")
+    try:
+        xq = "SELECT xact_commit + xact_rollback FROM pg_stat_database WHERE datname = 'ana'"
+        wq = "SELECT wal_bytes FROM pg_stat_wal"
+        t1, x1, w1 = table_writes(), int(psql_super(xq) or 0), int(float(psql_super(wq) or 0))
+        t0 = time.time()
+        time.sleep(seconds)
+        dt = time.time() - t0
+        t2, x2, w2 = table_writes(), int(psql_super(xq) or 0), int(float(psql_super(wq) or 0))
+    finally:
+        psql_super("ALTER SYSTEM RESET log_statement")
+        psql_super("SELECT pg_reload_conf()")
+    tables = []
+    for name, (i, u, d) in t2.items():
+        a = t1.get(name, (0, 0, 0))
+        di, du, dd = i - a[0], u - a[1], d - a[2]
+        if di or du or dd:
+            tables.append({"table": name, "inserted": di, "updated": du, "deleted": dd})
+    tables.sort(key=lambda t: -(t["inserted"] + t["updated"] + t["deleted"]))
+    return ({"db_tps": round((x2 - x1 - 4) / dt, 2), "wal_kb_per_hour": round((w2 - w1) / dt * 3600 / 1024, 1)},
+            {"seconds": round(dt), "tables": tables[:25], "statements": statement_census(since)})
 
 
 def connector_latency(token, tag, n):
@@ -145,7 +227,8 @@ def main():
                           "worst_interactive_p95_ms": step["worst_interactive_p95_ms"]}
         time.sleep(5)
         result["idle"] = metrics(token)
-        result["idle"]["db_tps"] = idle_tps(20)
+        rates, result["idle_profile"] = idle_profile(int(os.environ.get("ANA_IDLE_SECONDS", "120")))
+        result["idle"].update(rates)
     finally:
         S.http("PUT", "/api/admin/quotas/admin", {"max_concurrent": None, "runs_per_minute": None}, token)
         for prog in created:
