@@ -167,7 +167,7 @@ case "$CMD" in
     docker run -d --name "$name" -v "$vol":/archive:ro -e POSTGRES_PASSWORD=restore --entrypoint sh citusdata/citus:12.1 -c "
       set -e; base=\$(ls -1d /archive/base/base-* | tail -1); mkdir -p /tmp/pg
       tar -xzf \$base/base.tar.gz -C /tmp/pg; chown -R postgres /tmp/pg && chmod 700 /tmp/pg
-      echo \"restore_command = 'cp /archive/wal/%f %p'\" >> /tmp/pg/postgresql.auto.conf; su postgres -c 'touch /tmp/pg/recovery.signal'
+      echo \"restore_command = 'gzip -dc /archive/wal/%f > %p 2>/dev/null || cp /archive/wal/%f %p'\" >> /tmp/pg/postgresql.auto.conf; su postgres -c 'touch /tmp/pg/recovery.signal'
       exec su postgres -c 'postgres -D /tmp/pg -c archive_mode=off -c shared_preload_libraries=citus,pg_prewarm -c max_connections=300'" >/dev/null
     trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
     for _ in $(seq 1 120); do

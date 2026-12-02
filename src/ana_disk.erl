@@ -366,7 +366,7 @@ suggestions(Ck) ->
         || maps:get(<<"log_temp_files">>, Ck) =:= <<"-1">>]
     ++ [<<"Compressão do WAL desligada: use wal_compression = lz4."/utf8>> || maps:get(<<"wal_compression">>, Ck) =:= <<"off">>]
     ++ [<<"O arquivo de WAL troca de segmento a cada "/utf8, (maps:get(<<"archive_timeout">>, Ck))/binary,
-          " quando houve qualquer escrita: cada troca copia um segmento inteiro (16 MB). Um intervalo maior grava menos, "
+          " quando houve qualquer escrita; o segmento vai comprimido para o arquivo (um quase vazio ocupa ~25 KB). Um intervalo maior grava um pouco menos, "
           "ao custo de uma janela maior de perda se o servidor inteiro se perder (as transações confirmadas continuam no disco). "
           "A janela é escolhida na instalação (--archive-minutes, padrão 5) e muda com ana-ctl archive-minutes N (1 a 60)."/utf8>>
         || maps:get(<<"archive_mode">>, Ck) =/= <<"off">>, archive_short(maps:get(<<"archive_timeout">>, Ck))]
