@@ -618,6 +618,37 @@ class TestAnalytics(Base):
         self.assertIn("citus", settings["shared_preload_libraries"])
         self.assertIn("pg_prewarm", settings["shared_preload_libraries"])
 
+    def test_t_063_08_the_fact_grows_by_what_was_invoiced(self):
+        """Spec 063 (T-063-08, D9; P15): a periodic refresh appends the orders invoiced since the last one instead of
+        writing the whole invoiced history again; a cancelled invoice makes it rebuild. The fact always matches."""
+        truth = ("SELECT count(*) FROM sales.sales_order o JOIN sales.sales_order_item i ON i.order_id = o.id "
+                 "WHERE o.status = 'INVOICED'")
+
+        def periodic():
+            for _ in range(20):                    # the change reaches the statistics (the signature) within ~1 s
+                if psql("SELECT analytics.refresh(false)") == "refreshed":
+                    return psql("SELECT fact_mode FROM analytics.refresh_state")
+                time.sleep(0.5)
+            self.fail("a atualização periódica não viu a mudança")
+
+        def invoiced():
+            self.client.call("inventory.stock_in", product="CAFE-500", quantity=1, unit_cost="10")
+            o = self.client.call("sales.create_order", customer=3, items=[{"product": "CAFE-500", "quantity": 1}])
+            self.client.call("sales.invoice_order", number=o["number"])
+            return o["number"]
+
+        self.assertEqual(psql("SELECT analytics.refresh(true)"), "refreshed")     # asked by a person: rebuilt
+        self.assertEqual(psql("SELECT fact_mode FROM analytics.refresh_state"), "rebuilt")
+        number = invoiced()
+        self.assertEqual(periodic(), "appended")
+        self.assertEqual(psql("SELECT count(*) FROM analytics.sales_fact"), psql(truth))
+        self.assertEqual(psql(f"SELECT count(*) FROM analytics.sales_fact WHERE order_number = {number}"), "1")
+        # An invoice leaves (cancelled): what is loaded no longer adds up — the fact is written again, still exact.
+        psql(f"UPDATE sales.sales_order SET status = 'OPEN', invoiced_at = NULL WHERE number = {number}")
+        self.assertEqual(periodic(), "rebuilt")
+        self.assertEqual(psql("SELECT count(*) FROM analytics.sales_fact"), psql(truth))
+        self.assertEqual(psql(f"SELECT count(*) FROM analytics.sales_fact WHERE order_number = {number}"), "0")
+
     def test_ca_007_02_concurrent_refresh(self):
         with concurrent.futures.ThreadPoolExecutor(4) as ex:
             r = list(ex.map(lambda _: http("POST", "/api/analytics/refresh", {}, self.token)[1]["result"], range(4)))
