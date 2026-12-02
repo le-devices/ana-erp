@@ -8,9 +8,9 @@ Fase 1 — medir, vigiar e impedir regressão
 - [x] T-063-05 Saúde do disco pelo ana-ctl e sugestões de configuração do servidor (RF-063-04, D5)
 
 Fase 2 — revisão de tudo o que já existe (D9, RF-063-06, CA-063-05)
-- [ ] T-063-06 Ciclos ociosos: saúde, alertas, verificações, agendamento, processos e esteiras, integração, estatísticas de SQL
-- [ ] T-063-07 Operação: execuções, API pública, sessões e preferências de tela, painéis, e-mail, arquivos e uploads
-- [ ] T-063-08 Dados e manutenção: analítico, retenção e expurgos, índices pouco usados, cópias e arquivo de WAL
+- [x] T-063-06 Ciclos ociosos: saúde, alertas, verificações, agendamento, processos e esteiras, integração, estatísticas de SQL
+- [x] T-063-07 Operação: execuções, API pública, sessões e preferências de tela, painéis, e-mail, arquivos e uploads
+- [x] T-063-08 Dados e manutenção: analítico, retenção e expurgos, índices pouco usados, cópias e arquivo de WAL
 
 ## Fase 1 — o que foi medido (7/11/2026)
 - Orçamento versionado em `priv/disk_budget.json` (bytes de WAL): ocioso ~229 KB/h; rotina curta ~5 KB;
@@ -54,3 +54,8 @@ Escrita medida antes e depois em cada um (CA-063-05):
   `test_b2_rf_063_05_archive_window_is_an_installation_parameter` (suíte de instalação).
 - De passagem: os testes de cluster e caos aceitam portas pelo ambiente (`ANA_PORT`, `ANA2_PORT`, `ANA_LB_PORT`),
   para rodar quando outro serviço da máquina ocupa 8080/8081/8090.
+
+## Fase 2 — o que foi feito (2/12/2026)
+Relatório em `review.md` (CA-063-05): voltas automáticas dos parâmetros técnicos sem polling (banco ocioso
+42,8 → 3,8 transações/s), preferência de tela e licença sem regravar o que não mudou, fato de vendas acrescentado
+em vez de refeito (migração 098) e arquivo de WAL comprimido (16 MB → ~25 KB por segmento trocado antes de encher).
