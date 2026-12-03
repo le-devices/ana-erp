@@ -73,7 +73,7 @@ Tarefas adiadas já concluídas (ordem acordada em out/2026): T-017-05b ✓, T-0
 18d. ✓ 078 — formação de preço, fase 1 (venda: T-078-01..06, 29/11/2026) (`specs/078-pricing`; plan.md primeiro, reaproveitando o mecanismo da spec 049); fase 2 (compra, T-078-07) e fase 3 (campanhas e integrações, T-078-08..10) em seguida — pedido do dono do produto em 27/11/2026
 19. ✓ 062 fase 3 — revisão de todos os subsistemas já implementados com o critério P20 (T-062-10..13)
 20. ✓ 063 fase 2 — revisão de escrita desnecessária em todas as funcionalidades já implementadas (T-063-06..08)
-21. 049 fase 2 — ICMS (ST, DIFAL, FCP), IPI, PIS/COFINS, Simples (T-049-08)
+21. ✓ 049 fase 2 — ICMS (ST, DIFAL, FCP), IPI, PIS/COFINS, Simples (T-049-08) — implementada em 3/12/2026; o pagamento dividido segue na T-049-09c
 21a. 070 — legislação vigiada (`specs/070-legislation-watch`), depois da 049 fase 2
 21b. 071 — fornecedores certificados (fase 1) e carbono (fase 2) (`specs/071-carbon-and-certifications`)
 21c. 072 — canal com os órgãos de governo (`specs/072-government-channel`): certificado A1 (perguntar ao dono por um certificado de teste), assinatura, transmissão, simulador local dos serviços do governo para o CI

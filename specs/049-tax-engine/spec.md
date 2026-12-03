@@ -1,6 +1,6 @@
 # 049 — Motor de impostos
 
-Situação: fases 1 e 3 implementadas (19/11/2026): Simples Nacional (D10), modelo genérico (D11, P21) e reforma tributária como pacote de regras; falta a fase 2 (ICMS, ST, DIFAL, IPI).
+Situação: fases 1, 2 e 3 implementadas — fases 1 e 3 em 19/11/2026: Simples Nacional (D10), modelo genérico (D11, P21) e reforma tributária como pacote de regras; fase 2 em 3/12/2026: ICMS (próprio, ST, DIFAL, FCP), IPI, PIS/COFINS e Simples sobre mercadorias como pacote de regras (br_goods), com vendas, compras, notas de fornecedor e devoluções pelo motor. Falta o pagamento dividido (T-049-09c).
 
 ## Problema
 Hoje só a fatura de projeto calcula imposto (ISS, com alíquota e retenção no
