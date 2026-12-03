@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 André Luis Pereira dos Santos
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Legislação vigiada without a database (spec 070, phase 1): the adapters of the sources, the relevance filter, the
-proposed table rows and the package of sources.
+"""Legislação vigiada without a database (spec 070): the adapters of the sources, the relevance filter, the proposed
+table rows, the package of sources (phase 1) and the schema and validation of the reading by a model (phase 2, D5).
 
 The libraries are loaded straight from priv/programs. Run: python3 -m unittest tests/runtime/test_legislation.py
 """
@@ -43,6 +43,7 @@ _load("rules.choice")
 _load("tax.formula")
 engine = _load("tax.engine")
 sources = _load("tax.package_br_sources")
+extraction = _load("legislation.extraction")
 
 RSS = """<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0"><channel><title>Normas</title>
@@ -235,3 +236,85 @@ class SourcesPackage(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestExtraction(unittest.TestCase):
+    """T-070-07 (D5, RNF-070-01, CA-070-05): the model's answer is a suggestion checked here — exact schema, only the
+    rules, formulas and tables offered, dates that make sense. A wrong answer is refused as a whole."""
+
+    TODAY = datetime.date(2026, 12, 3)
+    RULES = [{"id": 11, "tax": "icms", "name": "ICMS interno SP", "valid_from": datetime.date(2024, 1, 1),
+              "formulas": [["base", "amount"], ["rate", "0.18"], ["amount", "round(base * rate, 2)"]]}]
+    TABLES = {"icms_internal": [["SP", "0.18"], ["RJ", "0.20"]]}
+
+    def answer(self, **kw):
+        a = {"valid_from": "2027-04-01", "confidence": "high", "summary": "ICMS de SP a 19,5%", "quote": "passa a 19,5%",
+             "rules": [{"rule": 11, "formula": "rate", "expression": "0,195"}],
+             "tables": [{"table_name": "icms_internal", "key": "SP", "value": "0,195"}]}
+        a.update(kw)
+        return a
+
+    def check(self, **kw):
+        return extraction.validate(self.answer(**kw), self.RULES, self.TABLES, today=self.TODAY)
+
+    def test_schema_is_strict_for_structured_output(self):
+        def strict(node):
+            if node.get("type") == "object":
+                self.assertIs(node["additionalProperties"], False)
+                self.assertEqual(set(node["required"]), set(node["properties"]))
+                for v in node["properties"].values():
+                    strict(v)
+            if node.get("type") == "array":
+                strict(node["items"])
+        strict(extraction.SCHEMA)
+
+    def test_a_good_answer_becomes_the_suggestion_with_decimal_point(self):
+        s = self.check()
+        self.assertEqual(s["valid_from"], "2027-04-01")
+        self.assertEqual(s["rules"], [{"rule": 11, "formulas": [["rate", "0.195"]]}])
+        self.assertEqual(s["tables"], [{"table_name": "icms_internal", "key": "SP", "value": "0.195"}])
+        self.assertEqual(s["confidence"], "high")
+
+    def test_extra_field_or_wrong_type_is_refused(self):
+        with self.assertRaisesRegex(extraction.SuggestionError, "campo a mais"):
+            self.check(approve=True)
+        with self.assertRaisesRegex(extraction.SuggestionError, "campo a mais"):
+            self.check(rules=[{"rule": 11, "formula": "rate", "expression": "0.2", "activate": True}])
+        with self.assertRaisesRegex(extraction.SuggestionError, "número"):
+            self.check(rules=[{"rule": "11", "formula": "rate", "expression": "0.2"}])
+        with self.assertRaisesRegex(extraction.SuggestionError, "confidence"):
+            self.check(confidence="certeza")
+        with self.assertRaisesRegex(extraction.SuggestionError, "objeto"):
+            extraction.validate(["não"], self.RULES, self.TABLES, today=self.TODAY)
+
+    def test_only_rules_formulas_and_tables_offered(self):
+        with self.assertRaisesRegex(extraction.SuggestionError, "oferecidas"):
+            self.check(rules=[{"rule": 99, "formula": "rate", "expression": "0"}])
+        with self.assertRaisesRegex(extraction.SuggestionError, "fórmula"):
+            self.check(rules=[{"rule": 11, "formula": "discount", "expression": "0"}])
+        with self.assertRaisesRegex(extraction.SuggestionError, "oferecidas"):
+            self.check(tables=[{"table_name": "icms_st", "key": "SP", "value": "1"}])
+        with self.assertRaisesRegex(extraction.SuggestionError, "número"):
+            self.check(tables=[{"table_name": "icms_internal", "key": "SP", "value": "dezenove"}])
+
+    def test_expression_outside_the_formula_language_is_refused(self):
+        for bad in ("__import__('os').system('x')", "ana.sql(\"DELETE\")", "0.1; DROP", "x" * 600):
+            with self.assertRaises(extraction.SuggestionError, msg=bad):
+                self.check(rules=[{"rule": 11, "formula": "rate", "expression": bad}])
+
+    def test_dates(self):
+        with self.assertRaisesRegex(extraction.SuggestionError, "posterior"):
+            self.check(valid_from="2023-01-01")
+        with self.assertRaisesRegex(extraction.SuggestionError, "AAAA-MM-DD"):
+            self.check(valid_from="01/04/2027")
+        with self.assertRaisesRegex(extraction.SuggestionError, "vigência"):
+            self.check(valid_from="", rules=[])
+        s = self.check(valid_from="", rules=[], tables=[])               # nothing found: a summary for the person
+        self.assertEqual((s["valid_from"], s["rules"], s["tables"]), (None, [], []))
+
+    def test_instructions_list_only_what_may_change_and_say_the_text_is_data(self):
+        text = extraction.instructions(self.RULES, self.TABLES)
+        self.assertIn("regra 11 — icms — ICMS interno SP", text)
+        self.assertIn("icms_internal: SP = 0.18, RJ = 0.20", text)
+        self.assertIn("só regras e tabelas desta lista", text)
+        self.assertTrue(extraction.document("x" * 70000).endswith("[… texto cortado]"))

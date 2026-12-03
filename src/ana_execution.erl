@@ -663,6 +663,9 @@ request(<<"remote">>, Id, #{<<"system">> := S, <<"function">> := F} = A, St) ->
 request(<<"http">>, Id, #{<<"connector">> := C, <<"method">> := M, <<"path">> := P} = A, St) ->
     ExecId = St#st.id,
     async(Id, fun(_C) -> ana_connector:http(C, M, P, maps:get(<<"options">>, A, #{}), ExecId) end, St);
+request(<<"extract">>, Id, A, St = #st{user = User}) when is_map(A) ->
+    %% Spec 070 (D5): one structured reading by the assistant's model — no tools, the answer is only JSON in a schema.
+    async(Id, fun(_C) -> ana_assistant:extract(A, User) end, St);
 request(<<"files">>, Id, A, St = #st{user = User}) when is_map(A) ->
     async(Id, fun(_C) -> files_reply(ana_files:program(User, A)) end, St);
 request(<<"library_source">>, Id, #{<<"name">> := Name}, St) ->

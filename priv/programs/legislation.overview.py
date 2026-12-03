@@ -12,18 +12,20 @@ import json
 from ana_lib.legislation import watch
 
 ME = "legislation.overview"
-VIEWS = [("proposals", "Propostas"), ("publications", "Publicações"), ("sources", "Fontes"), ("profile", "Perfil fiscal")]
+VIEWS = [("proposals", "Propostas"), ("upcoming", "A vigorar"), ("publications", "Publicações"), ("sources", "Fontes"),
+         ("profile", "Perfil fiscal")]
 STATUS = {"draft": "em preparo", "submitted": "aguarda decisão", "approved": "aprovada", "rejected": "recusada"}
 
 PARAMS = {"view": {"type": "str", "default": "proposals", "label": "aba",
-                   "choices": [["proposals", "Propostas"], ["publications", "Publicações"], ["sources", "Fontes"],
+                   "choices": [["proposals", "Propostas"], ["upcoming", "A vigorar"], ["publications", "Publicações"],
+                               ["sources", "Fontes"],
                                ["profile", "Perfil fiscal"]]},
           "discarded": {"type": "bool", "default": False, "label": "mostrar também as descartadas"}}
 
 
 def main(view="proposals", discarded=False):
     ana.tabs([{"label": label, "program": ME, "params": {"view": v}, "open": True} for v, label in VIEWS], current=view)
-    return {"proposals": proposals, "publications": lambda: publications(discarded), "sources": sources,
+    return {"proposals": proposals, "upcoming": upcoming, "publications": lambda: publications(discarded), "sources": sources,
             "profile": profile}.get(view, proposals)()
 
 
@@ -52,6 +54,32 @@ def proposals():
     ana.actions([{"label": "Registrar uma norma à mão", "program": "legislation.new_proposal", "open": True},
                  {"label": "Coletar agora", "program": "legislation.collect", "open": True}], title="Próximos passos")
     return {"open": len(open_), "soon": len(soon)}
+
+
+def upcoming():
+    """D7: the changes coming into force in 90 days — approved or still open — with the impact of each, and the
+    reconciliations with the official package waiting for a decision."""
+    rows = ana.sql("SELECT id, title, status, valid_from, impact, escalated_at FROM legislation.proposal "
+                   "WHERE status IN ('draft', 'submitted', 'approved') AND valid_from BETWEEN current_date AND current_date + 90 "
+                   "ORDER BY valid_from, id LIMIT 200")
+    ana.table([{"vigência": r["valid_from"], "norma": r["title"], "situação": STATUS[r["status"]]
+                + (" — escalada" if r["escalated_at"] and r["status"] != "approved" else ""),
+                "impacto por mês": _money((json.loads(r["impact"]) if isinstance(r["impact"], str) else r["impact"])["monthly_avg"])
+                if r["impact"] else "a medir",
+                "_actions": [{"label": "Abrir", "program": "legislation.proposal", "params": {"proposal": r["id"]}, "open": True}]}
+               for r in rows], title="Mudanças a vigorar nos próximos 90 dias",
+              empty="Nenhuma mudança de legislação a vigorar em 90 dias.", empty_good=True)
+    rec = ana.sql("SELECT r.id, r.proposal, r.package, r.version, r.item_key, r.differences, p.title FROM legislation.reconciliation r "
+                  "JOIN legislation.proposal p ON p.id = r.proposal WHERE r.outcome = 'different' ORDER BY r.id LIMIT 100")
+    if rec:
+        ana.table([{"pacote": f"{r['package']} {r['version']}", "item": r["item_key"], "proposta": r["title"],
+                    "casos que mudam": len(json.loads(r["differences"]) if isinstance(r["differences"], str) else r["differences"]),
+                    "_actions": [{"label": "Adotar a do pacote", "program": "legislation.reconcile",
+                                  "params": {"reconciliation": r["id"], "adopt": True}, "open": True},
+                                 {"label": "Manter a nossa", "program": "legislation.reconcile",
+                                  "params": {"reconciliation": r["id"], "adopt": False}, "open": True}]} for r in rec],
+                  title="Pacote oficial diferente da regra aprovada aqui")
+    return {"upcoming": len(rows), "reconciliations": len(rec)}
 
 
 def publications(discarded):

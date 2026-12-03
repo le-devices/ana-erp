@@ -162,6 +162,9 @@ hold(<<"set_value">>, #{<<"name">> := N} = Req) ->
 hold(<<"simulation_start">>, Req) ->
     %% Spec 067: a usage simulation runs in the background, outside this transaction — rehearsed, it only says so.
     {hold, #{kind => <<"simulation">>, days => maps:get(<<"days">>, Req, null), per_day => maps:get(<<"per_day">>, Req, null)}};
+hold(<<"extract">>, _) ->
+    %% Spec 070 (D5): a reading by the language model costs tokens and leaves the installation — rehearsed, it is held.
+    {hold, #{kind => <<"model">>}};
 hold(_, _) -> pass.
 
 %% What the program receives for a held request: an answer saying it was held, in the shape it expects.
