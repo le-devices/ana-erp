@@ -8823,8 +8823,13 @@ class TestLegislationWatch(Base):
         self.assertTrue([x for x in n if x["task_id"] == t and x["kind"] == "escalated"], n)  # to admin, the default target
         r = self.client.call("legislation.collect", source=self.source)
         self.assertIn(pid, r["escalated"])
-        ind = self.client.call("legislation.indicator_upcoming")
-        self.assertEqual(ind["status"], "critical", ind)
+        # The panel (spec 048): the "Fiscal" space of the tax group shows the block, red while one is escalated.
+        s, spaces, _ = http("GET", "/api/home/spaces", token=self.fiscal.token)
+        self.assertEqual(s, 200, spaces)
+        [block] = [b for sp in spaces if sp["name"] == "Fiscal" for b in sp["blocks"]
+                   if b["indicator"] == "legislation.indicator_upcoming"]
+        s, ind, _ = http("GET", f"/api/home/blocks/{block['id']}/indicator?fresh=1", token=self.fiscal.token)
+        self.assertEqual((s, ind.get("status")), (200, "critical"), ind)
 
     def test_ca_070_06_t_070_08_official_package_same_replaces_different_becomes_a_task(self):
         c = self.client
