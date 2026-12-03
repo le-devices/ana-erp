@@ -11,6 +11,7 @@ concurrent invoicing never drives a balance negative. Services skip stock.
 import datetime
 
 from ana_lib.finance import invoice_pdf, terms
+from ana_lib.tax import documents as tax_documents
 from ana_lib.util import validation as v
 from ana_lib.sales import fulfillment
 from ana_lib.util.format import money, status_text
@@ -45,7 +46,7 @@ def main(number, payment_days=30):
     ana.extend("before_invoice_order", {"number": number, "customer_id": order["customer_id"], "total": order["total"]})   # spec 009
 
     items = ana.sql(
-        "SELECT i.product_id, p.code, p.kind, sum(i.quantity) AS quantity "
+        "SELECT i.product_id, p.code, p.kind, sum(i.quantity) AS quantity, sum(i.amount) AS amount "
         "FROM sales.sales_order_item i JOIN base.product p ON p.id = i.product_id "
         "WHERE i.order_id = $1 GROUP BY i.product_id, p.code, p.kind ORDER BY i.product_id", order["id"])
     v.require(items, "EMPTY_ORDER", f"pedido {number} não tem itens")
@@ -58,6 +59,7 @@ def main(number, payment_days=30):
         "WHERE s.sales_order_id = $1 AND s.stock_moved AND s.status NOT IN ('returned', 'cancelled') GROUP BY 1", order["id"])}
     freight = ana.sql_value("SELECT COALESCE(sum(freight_charged), 0) FROM logistics.shipment WHERE sales_order_id = $1 "
                             "AND status NOT IN ('returned', 'cancelled')", order["id"])
+    ordered = items
     items = [{**i, "quantity": i["quantity"] - shipped.get(i["product_id"], 0)} for i in items]
     goods = [i for i in items if i["kind"] == "goods" and i["quantity"] > 0]
     if goods:
@@ -85,6 +87,16 @@ def main(number, payment_days=30):
         [[i["product_id"], order["warehouse_id"], -i["quantity"], document, ana.context.user] for i in goods])
     term0 = terms.term_for(order["customer_id"], order["payment_term"])
     gross = terms.adjusted(order["total"] + freight, term0) if term0 else order["total"] + freight
+    # Spec 049 (T-049-08): taxes by the engine — goods as a sale, services as a service sale; the freight of the
+    # shipments and the term's surcharge enter the bases as costs of the document.
+    calc = tax_documents.calculate(
+        [{"operation": "sale", "freight": freight,
+          "items": [tax_documents.item(i["code"], i["quantity"], i["amount"]) for i in ordered if i["kind"] != "service"]},
+         {"operation": "service_sale",
+          "items": [tax_documents.item(i["code"], i["quantity"], i["amount"]) for i in ordered if i["kind"] == "service"]}],
+        order["customer_id"], datetime.date.today(), other_costs=gross - order["total"] - freight, label=f"pedido {number}")
+    due_total = tax_documents.receivable(gross, calc)                   # plus charged on top, minus withheld
+    v.require(due_total > 0, "NET_NOT_POSITIVE", f"pedido {number}: as retenções consomem a fatura inteira")
     entry = ana.sql_value(
         "INSERT INTO finance.journal_entry (memo, document, created_by) VALUES ($1, $2, $3) RETURNING id",
         f"Venda pedido {number}", document, ana.context.user)
@@ -92,16 +104,17 @@ def main(number, payment_days=30):
         "INSERT INTO finance.journal_line (entry_id, account, debit, credit) "
         "VALUES ($1, finance.account_for($2), $3, $4)",
         # Spec 038: the freight charged to the customer has its own revenue account.
-        [l for l in [[entry, "customers", gross, 0], [entry, "sales_revenue", 0, gross - freight],
+        [l for l in [[entry, "customers", due_total, 0], [entry, "sales_revenue", 0, gross - freight],
                      [entry, "freight_revenue", 0, freight]] if l[2] or l[3]])
+    tax_documents.post(entry, calc)
 
     # Spec 031: one bill per installment of the order's term (else the customer's / the policy's,
     # else a single bill due in payment_days); a gateway connector on the term issues the charges.
     term = term0
     if term:
-        sched = terms.schedule(gross, term)
+        sched = terms.schedule(due_total, term)
     else:
-        sched = [(1, datetime.date.today() + datetime.timedelta(days=payment_days), gross)]
+        sched = [(1, datetime.date.today() + datetime.timedelta(days=payment_days), due_total)]
     n = len(sched)
     bills = ana.sql(
         "INSERT INTO finance.bill (kind, party_id, document, due_date, amount, entry_id, installment, installments, payment_method, payment_term) "
@@ -120,9 +133,12 @@ def main(number, payment_days=30):
 
     ana.sql_exec("UPDATE sales.sales_order SET status = 'INVOICED', invoiced_at = now() WHERE id = $1",
                  order["id"])
+    tax_documents.save(calc, "sales_invoice", document)                    # RF-049-11
     ana.log(f"pedido {number} faturado: {money(order['total'])}, vencimento {due}")
     pdf = invoice_pdf.store(document)          # spec 035: the invoice PDF in the customer's folder (portal sees it)
     result = {"number": number, "total": gross, "freight": freight, "bill": bill, "bills": [b["id"] for b in bills],
-              "installments": n, "entry": entry, "due_date": due, "charges": charges, "pdf": pdf}
+              "installments": n, "entry": entry, "due_date": due, "charges": charges, "pdf": pdf,
+              "receivable": due_total, "taxes": tax_documents.summary(calc), "charged": calc["totals"]["charged"],
+              "withheld": calc["totals"]["withheld"]}
     ana.extend("after_invoice_order", result)
     return result

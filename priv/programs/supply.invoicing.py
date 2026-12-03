@@ -6,7 +6,7 @@ import datetime
 
 import ana
 from ana_lib.finance import banking
-from ana_lib.tax import engine as tax_engine
+from ana_lib.tax import documents as tax_documents
 
 
 def accept(inv, user):
@@ -22,17 +22,17 @@ def accept(inv, user):
         lines.append([entry, "@purchase_price_variance", 0, -i["difference"]])
     lines.append([entry, "@suppliers", 0, i["amount"]])
     ana.sql_batch("INSERT INTO finance.journal_line (entry_id, account, debit, credit) VALUES ($1, finance.account_for(substr($2, 2)), $3, $4)", lines)
-    # Spec 049 (D7, phase 3): credits of the taxes paid on the purchase, by the rules in force (none → nothing posted).
-    try:
-        calc = tax_engine.calculate({"operation": "purchase", "date": datetime.date.today(), "recipient": i["supplier_id"],
-                                     "items": [{"description": f"nota {i['number']}", "amount": i["amount"]}]})
-    except tax_engine.TaxError as e:
-        raise ana.Error(e.code, f"impostos da nota {i['number']}: {e.message}") from None
-    if calc["postings"]:
-        ana.sql_batch("INSERT INTO finance.journal_line (entry_id, account, debit, credit) VALUES ($1, $2, $3, $4)",
-                      [[entry, tax_engine.account(x["account"]), x["debit"], x["credit"]] for x in calc["postings"]])
-    if calc["taxes"]:
-        tax_engine.save(calc, "supplier_invoice", str(inv))
+    # Spec 049 (D7; T-049-08): taxes of the purchase by the rules in force — credits, and the DIFAL of what is for use
+    # and consumption — on the items received, scaled to the invoice (none → nothing posted).
+    received = ana.sql("SELECT p.code, p.kind, rl.quantity, round(rl.quantity * rl.price, 2) AS amount, "
+                       "  rl.stock_movement_id IS NOT NULL AS stock FROM supply.receipt_line rl "
+                       "JOIN supply.purchase_order_line l ON l.order_id = $2 AND l.line = rl.order_line "
+                       "JOIN base.product p ON p.id = l.product_id WHERE rl.receipt_id = ANY($1) ORDER BY rl.receipt_id, rl.order_line",
+                       i["receipts"], i["order_id"])
+    calc = tax_documents.calculate(tax_documents.purchase_parts(received, total=i["amount"]), i["supplier_id"],
+                                   datetime.date.today(), label=f"nota {i['number']}")
+    tax_documents.post(entry, calc)
+    tax_documents.save(calc, "supplier_invoice", str(inv))
     bill = ana.sql_value("INSERT INTO finance.bill (kind, party_id, document, due_date, amount, entry_id, account) "
                          "VALUES ('payable', $1, $2, $3, $4, $5, finance.account_for('suppliers')) RETURNING id",
                          i["supplier_id"], doc, i["due_date"], i["amount"], entry)

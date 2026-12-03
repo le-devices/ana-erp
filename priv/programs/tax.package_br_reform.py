@@ -113,7 +113,8 @@ def _rules(key):
          "formulas": _sale(key, [["charged", "round(base * rate, 2)"]])},
         {"key": f"{key}-credit", "tax": key, "valid_from": "2027-01-01",
          "name": f"Crédito de {name} na compra de fornecedor do regime regular",
-         "criteria": {"doc.operation": ["purchase", "purchase_return"], "emitter.regime": _REGULAR},
+         "criteria": {"doc.operation": ["purchase", "purchase_return", "service_purchase", "service_purchase_return"],
+                      "emitter.regime": _REGULAR},
          "formulas": [
              ["regular_supplier", "recipient.regime in ('presumed', 'real', 'simples_excess', 'nonprofit') "
                                   "or recipient.reform_option == 'regular'"],

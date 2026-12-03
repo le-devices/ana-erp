@@ -5,6 +5,8 @@ installments, kept in the customer's folder "Faturas" (shared with the customer'
 accounts, spec 016). store() never undoes the invoice when the repository fails."""
 
 import datetime
+import json
+from decimal import Decimal
 
 from ana_lib.docs import common as docs
 from ana_lib.util.format import compact, money
@@ -64,6 +66,9 @@ def build(document):
     if items:
         y = pdf.table(50, y, ["Descrição", "Qtd", "Unitário", "Valor"], items, widths=[300, 50, 80, 80])
         y -= 18
+    for label, rows in taxes(doc_base):                     # spec 049: charged on top of the price and withheld
+        y = pdf.table(50, y, [label, "Valor"], rows, widths=[430, 80])
+        y -= 18
     total = sum(b["amount"] for b in bills)
     pdf.text(50, y, "Parcelas" + (f" — {bills[0]['term']}" if bills[0]["term"] else ""), size=11, bold=True)
     y = pdf.table(50, y - 12, ["Parcela", "Vencimento", "Valor", "Situação"],
@@ -81,6 +86,27 @@ def build(document):
             y -= 12
     pdf.text(50, 50, f"Gerado pelo ANA ERP em {datetime.datetime.now():%d/%m/%Y %H:%M}", size=7)
     return party, pdf.build()
+
+
+def taxes(doc_base):
+    """[(title, rows)] of the taxes charged on top of the price and withheld, from the last calculation recorded for
+    the invoice (the parts of one invoice share its transaction time)."""
+    rows = ana.sql("SELECT result::text AS r FROM tax.calculation WHERE doc_kind = ANY($2) AND doc_ref = $1 "
+                   "  AND created_at = (SELECT max(created_at) FROM tax.calculation WHERE doc_kind = ANY($2) AND doc_ref = $1)",
+                   doc_base, ["sales_invoice", "field_invoice"])
+    sums = {}
+    for r in rows:
+        for t in json.loads(r["r"])["taxes"]:
+            for field in ("charged", "withheld"):
+                if t.get(field) and Decimal(str(t[field])):
+                    key = (field, t["name"])
+                    sums[key] = sums.get(key, Decimal(0)) + Decimal(str(t[field]))
+    out = []
+    for field, title in (("charged", "Tributos cobrados além do preço"), ("withheld", "Tributos retidos pelo cliente")):
+        lines = [[name, money(v)] for (f, name), v in sorted(sums.items()) if f == field]
+        if lines:
+            out.append((title, lines))
+    return out
 
 
 def store(document):

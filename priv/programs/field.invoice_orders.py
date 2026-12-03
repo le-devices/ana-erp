@@ -13,6 +13,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from ana_lib.logistics import common as lc
 from ana_lib.docs.common import link as doc_link
 from ana_lib.finance import invoice_pdf
+from ana_lib.tax import documents as tax_documents
 
 PARAMS = {
     "orders": {"type": "list", "label": "OS (vazio = todas as concluídas)"},
@@ -56,6 +57,7 @@ def main(orders=None, payment_days=30):
         for x in pts:
             lines.append(("parts", f"{x['code']} — {x['description']}", x["q"], x["unit_price"]))
         lines = [(k, d, Decimal(q), Decimal(p), money(Decimal(q) * Decimal(p))) for k, d, q, p in lines]
+        codes = [x["code"] for x in pts]                     # the parts' product codes, in the order of their lines
         doc = f"OS-{r['number']}"
         if r["project_id"]:
             entries = [x for x in w if x["kind"] == "work"]
@@ -81,16 +83,28 @@ def main(orders=None, payment_days=30):
             total = services + goods
             if total <= 0:
                 raise ana.Error("NOTHING_TO_INVOICE", f"OS {r['number']} sem valores a faturar")
+            # Spec 049 (T-049-08): taxes by the engine — work and travel as a service sale, parts as a sale.
+            calc = tax_documents.calculate(
+                [{"operation": "service_sale",
+                  "items": [{"description": l[1], "quantity": l[2], "unit_price": l[3], "amount": l[4]} for l in lines if l[0] != "parts"]},
+                 {"operation": "sale",
+                  "items": [tax_documents.item(c, l[2], l[4], l[1]) for c, l in zip(codes, [l for l in lines if l[0] == "parts"])]}],
+                r["customer_id"], datetime.date.today(), label=f"OS {r['number']}")
+            due_total = tax_documents.receivable(total, calc)
+            if due_total <= 0:
+                raise ana.Error("NET_NOT_POSITIVE", f"OS {r['number']}: as retenções consomem a fatura inteira")
             # ana:lint-ok sql_in_loop — one entry and one bill per order (each is its own document)
             entry = ana.sql_value("INSERT INTO finance.journal_entry (memo, document, created_by) VALUES ($1, $2, $3) RETURNING id",
                                   f"Ordem de serviço {r['number']}", doc, ana.context.user)
             ana.sql_batch("INSERT INTO finance.journal_line (entry_id, account, debit, credit) VALUES ($1, finance.account_for($2), $3, $4)",
-                          [l for l in [[entry, "customers", total, 0], [entry, "service_revenue", 0, services],
+                          [l for l in [[entry, "customers", due_total, 0], [entry, "service_revenue", 0, services],
                                        [entry, "sales_revenue", 0, goods]] if l[2] or l[3]])
+            tax_documents.post(entry, calc)
+            tax_documents.save(calc, "field_invoice", doc)                                    # RF-049-11
             # ana:lint-ok sql_in_loop — one bill per order
             bill = ana.sql_value("INSERT INTO finance.bill (kind, party_id, document, due_date, amount, entry_id) "
                                  "VALUES ('receivable', $1, $2, $3, $4, $5) RETURNING id", r["customer_id"], doc,
-                                 datetime.date.today() + datetime.timedelta(days=payment_days), total, entry)
+                                 datetime.date.today() + datetime.timedelta(days=payment_days), due_total, entry)
         if lines:
             # ana:lint-ok sql_in_loop — one batch per order
             ana.sql_batch("INSERT INTO field.invoice_line (order_id, line, kind, description, quantity, unit_price, amount) "

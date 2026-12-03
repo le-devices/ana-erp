@@ -16,6 +16,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from ana_lib.finance import currency
 from ana_lib.sales import fulfillment
+from ana_lib.tax import documents as tax_documents
 
 PARAMS = {
     "order": {"type": "int", "required": True, "label": "ordem de compra", "order": 1,
@@ -145,6 +146,13 @@ def main(order, line=None, quantity=None, price=None, document=None, note=None, 
                       "VALUES ($1, finance.account_for($2), $3, $4, $5)",
                       [[entry, k, v, 0, cc] for (k, cc), v in sorted(journal.items(), key=lambda kv: (kv[0][0], kv[0][1] or ""))]
                       + [[entry, "suppliers", 0, total, None]])
+        # Spec 049 (T-049-08): the bill is born here, so the taxes of the purchase are posted here too.
+        calc = tax_documents.calculate(
+            tax_documents.purchase_parts([{"code": l["code"], "kind": l["kind"], "quantity": qty, "amount": amount,
+                                           "stock": dest == "stock"} for _, l, qty, _, amount, dest, _ in todo]),
+            o["supplier_id"], datetime.date.today(), label=f"recebimento {doc}")
+        tax_documents.post(entry, calc)
+        tax_documents.save(calc, "purchase_receipt", doc)
         bill = ana.sql_value("INSERT INTO finance.bill (kind, party_id, document, due_date, amount, entry_id) "
                              "VALUES ('payable', $1, $2, $3, $4, $5) RETURNING id", o["supplier_id"], doc,
                              datetime.date.today() + datetime.timedelta(days=o["payment_days"]), total, entry)

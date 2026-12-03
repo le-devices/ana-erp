@@ -328,6 +328,37 @@ def _plain(v):
     return v
 
 
+def merge(results):
+    """One result from the calculations of the parts of a document (goods and services, for instance): taxes
+    summed by code, totals and net summed, postings and explanations side by side."""
+    if len(results) == 1:
+        return results[0]
+    taxes, order = {}, []
+    for r in results:
+        for t in r["taxes"]:
+            if t["tax"] not in taxes:
+                order.append(t["tax"])
+                taxes[t["tax"]] = {"tax": t["tax"], "name": t["name"], "rules": []}
+            acc = taxes[t["tax"]]
+            for k in MONEY:
+                if k in t:
+                    acc[k] = acc.get(k, Decimal(0)) + t[k]
+            if "rate" in t:
+                acc.setdefault("rate", t["rate"])
+            for rid in t.get("rules") or ([t["rule_id"]] if t.get("rule_id") else []):
+                if rid not in acc["rules"]:
+                    acc["rules"].append(rid)
+    out = {"date": results[0]["date"], "taxes": [taxes[c] for c in order],
+           "total": money(sum((r["total"] for r in results), Decimal(0))),
+           "totals": {k: money(sum((r["totals"][k] for r in results), Decimal(0))) for k in ("amount", "withheld", "credit", "charged")},
+           "net": money(sum((r["net"] for r in results), Decimal(0))),
+           "explanation": [e for r in results for e in r["explanation"]],
+           "parts": results}
+    if all("postings" in r for r in results):
+        out["postings"] = [p for r in results for p in r["postings"]]
+    return out
+
+
 def postings(result, data):
     """Journal lines by accounting role (generic): [(role_target, debit, credit, tax)]. The caller posts the
     receivable for the net (total − withheld + charged) and the revenue for the total."""
