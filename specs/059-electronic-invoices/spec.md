@@ -1,7 +1,7 @@
 # 059 — Documentos fiscais eletrônicos: NF-e, NFC-e e NFS-e, homologados
 
 Situação: especificada (nov/2026); revisada em 26/11/2026 com homologação, contingência, NFC-e e documentos de
-entrada. Depende da spec 072 (canal com os órgãos de governo) e da spec 049 (motor de impostos; a fase 2 para ICMS
+entrada; revisada em 3/12/2026 com o acompanhamento do painel "Notas" (D11). Depende da spec 072 (canal com os órgãos de governo) e da spec 049 (motor de impostos; a fase 2 para ICMS
 e IPI).
 
 ## Problema
@@ -135,6 +135,24 @@ digitação. Hoje alguém confere item a item.
     pelo mesmo motivo.
   - **Assistente (spec 052).** Pode explicar uma rejeição e ensaiar a
     correção.
+  - **Acompanhamento no painel "Notas" (revisão de 3/12/2026).**
+    - *Duas situações por documento:* a resposta do órgão (autorizada,
+      rejeitada, denegada, cancelada) e a da comunicação (enviada, aguardando
+      retorno, sem resposta, em contingência), lado a lado.
+    - *Linha do tempo do documento:* cada passo com hora, quem fez, código e
+      descrição do retorno, ligada à trilha da execução.
+    - *Documento parado sem resposta:* a consulta do recibo roda sozinha depois
+      de N minutos (valor da empresa); só se continuar parado vira tarefa de
+      exceção (spec 051).
+    - *Rejeição ligada à origem:* uma rejeição de regra fiscal (por exemplo,
+      alíquota do IBS da UF inválida) aponta para a regra da spec 049 e para a
+      proposta da spec 070 que a produziu. Muitas rejeições com o mesmo código
+      viram um único alerta com correção em lote.
+    - *Partes da chave de acesso como filtro:* UF, ano e mês, CNPJ do emitente,
+      modelo, série e número, derivados da chave e não digitados.
+    - *Saídas manuais raras:* anular uma situação ou acertar um número exige
+      quatro olhos e fica registrado. Reenviar o e-mail, registrar evento e
+      baixar o XML são ações do painel, uma a uma ou em lote.
 
 ## O que a pessoa deixa de fazer (P19)
 - Redigitar a fatura em outro emissor.
