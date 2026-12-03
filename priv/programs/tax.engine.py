@@ -25,6 +25,7 @@ from ana_lib.rules import choice as rc
 from ana_lib.tax import formula as fx
 
 CENT = Decimal("0.01")
+ACCESSORY = ("freight", "insurance", "other_costs")        # costs of the document, prorated by the items (D1)
 MONEY = ("base", "amount", "withheld", "credit", "charged")   # charged: added to the price ("por fora")
 ENTITIES = ("company", "party", "item", "contract")
 REGISTRY_FIELDS = {          # registry columns every document carries (not tax law: identity and address)
@@ -123,6 +124,9 @@ class Data:
             raise fx.FormulaError(f"tabela {name} sem a chave {key} em {day:%d/%m/%Y}")
         return _field(rows[0], field)
 
+    def has_row(self, name, key, day):
+        return any(t["table_name"] == name and str(t["key"]) == str(key) and valid_on(t, day) for t in self.tables)
+
     def bracket(self, name, group, value, field, day):
         value = fx.dec(value)
         rows = sorted((t for t in self.tables if t["table_name"] == name and str(t["key"]).split("/")[0] == str(group)
@@ -166,8 +170,8 @@ def attributes_of(data, entity, ident, registry_row, day, explicit=None):
     for v in data.values:
         if v["entity"] == entity and str(v["entity_id"]) == str(ident) and valid_on(v, day):
             out[v["attribute"]] = _typed(data, entity, v["attribute"], v["value"])
-    for k, v in (explicit or {}).items():
-        out[k] = v
+    for k, v in (explicit or {}).items():          # typed like a stored value when the attribute is declared
+        out[k] = _typed(data, entity, k, v)
     if out.get("city") is not None:
         out["city"] = norm_text(out["city"])
     if out.get("uf") is not None:
@@ -208,6 +212,9 @@ def compute(doc, data, indicator=None, company_value=None):
     total = sum((fx.dec(i["amount"]) for i in items), Decimal(0))
     base_env["doc.total"] = total
     base_env["total"] = total
+    accessory = {k: sum((fx.dec(i.get(k) or 0) for i in items), Decimal(0)) for k in ACCESSORY}
+    for k, v in accessory.items():
+        base_env[f"doc.{k}"] = v
 
     memo = {}
 
@@ -241,6 +248,7 @@ def compute(doc, data, indicator=None, company_value=None):
         funcs = {
             "company_value": cvalue,
             "table": lambda name, key, field=None: data.table(name, key, day, field),
+            "has_row": lambda name, key: data.has_row(name, key, day),
             "bracket": lambda name, group, value, field: data.bracket(name, group, value, field, day),
             "indicator": ind,
             "tax": tax_value,
@@ -272,6 +280,7 @@ def compute(doc, data, indicator=None, company_value=None):
         if t.get("scope", "item") == "document":
             env = dict(base_env)
             env.update({"amount": total, "quantity": Decimal(1), "unit_price": total, "discount": Decimal(0)})
+            env.update({k: accessory[k] for k in ACCESSORY})
             rule = choose(rules, env, day)
             if rule:
                 res = run_rule(rule, env, None)
@@ -281,7 +290,7 @@ def compute(doc, data, indicator=None, company_value=None):
         for i, it in enumerate(items):
             env = dict(base_env)
             env.update(_env("item", it.get("attributes", {})))
-            for k in ("amount", "quantity", "unit_price", "discount"):
+            for k in ("amount", "quantity", "unit_price", "discount") + ACCESSORY:
                 v = fx.dec(it.get(k) or 0)
                 env[k] = v
                 env[f"item.{k}"] = v
@@ -317,6 +326,37 @@ def compute(doc, data, indicator=None, company_value=None):
 
 def _plain(v):
     return v
+
+
+def merge(results):
+    """One result from the calculations of the parts of a document (goods and services, for instance): taxes
+    summed by code, totals and net summed, postings and explanations side by side."""
+    if len(results) == 1:
+        return results[0]
+    taxes, order = {}, []
+    for r in results:
+        for t in r["taxes"]:
+            if t["tax"] not in taxes:
+                order.append(t["tax"])
+                taxes[t["tax"]] = {"tax": t["tax"], "name": t["name"], "rules": []}
+            acc = taxes[t["tax"]]
+            for k in MONEY:
+                if k in t:
+                    acc[k] = acc.get(k, Decimal(0)) + t[k]
+            if "rate" in t:
+                acc.setdefault("rate", t["rate"])
+            for rid in t.get("rules") or ([t["rule_id"]] if t.get("rule_id") else []):
+                if rid not in acc["rules"]:
+                    acc["rules"].append(rid)
+    out = {"date": results[0]["date"], "taxes": [taxes[c] for c in order],
+           "total": money(sum((r["total"] for r in results), Decimal(0))),
+           "totals": {k: money(sum((r["totals"][k] for r in results), Decimal(0))) for k in ("amount", "withheld", "credit", "charged")},
+           "net": money(sum((r["net"] for r in results), Decimal(0))),
+           "explanation": [e for r in results for e in r["explanation"]],
+           "parts": results}
+    if all("postings" in r for r in results):
+        out["postings"] = [p for r in results for p in r["postings"]]
+    return out
 
 
 def postings(result, data):
@@ -413,17 +453,25 @@ def normalize(document, data):
     if rec_row is None and con_row and con_row.get("customer_id"):
         rec_row = _row("party", con_row["customer_id"])
     items = []
+    codes = sorted({str(it.get("code") or it.get("product")) for it in document.get("items") or []
+                    if it.get("code") or it.get("product")})
+    products = {r["code"]: json.loads(r["j"]) for r in ana.sql(
+        "SELECT code, row_to_json(p)::text AS j FROM base.product p WHERE code = ANY($1)", codes)} if codes else {}
     for it in document.get("items") or []:
         q = fx.dec(it.get("quantity", 1))
         price = fx.dec(it.get("unit_price", 0))
         disc = fx.dec(it.get("discount", 0))
         amount = fx.dec(it["amount"]) if it.get("amount") is not None else money(q * price - disc)
         code = it.get("code") or it.get("product")
-        prow = _row("item", code) if code else None
+        prow = products.get(str(code)) if code else None              # one read for all the items
         items.append({"amount": amount, "quantity": q, "unit_price": price, "discount": disc,
+                      **{k: fx.dec(it[k]) for k in ACCESSORY if it.get(k) is not None},
                       "attributes": attributes_of(data, "item", code, prow, day, it.get("attributes"))})
     if not items:
         raise TaxError("TAX_DOCUMENT", "documento sem itens")
+    for k in ACCESSORY:
+        if document.get(k):
+            prorate(items, k, document[k])
     return {
         "date": day.isoformat(),
         "doc": {"operation": document.get("operation"), **(document.get("attributes") or {})},
@@ -432,6 +480,22 @@ def normalize(document, data):
         "contract": attributes_of(data, "contract", contract_code, con_row, day, None) if contract_code else {},
         "items": items,
     }
+
+
+def prorate(items, key, value):
+    """Spreads a cost of the document (freight, insurance, other costs) over the items in proportion to their
+    amounts; the last item takes the rounding remainder, so the parts always add up to the value."""
+    value = money(value)
+    total = sum((fx.dec(i["amount"]) for i in items), Decimal(0))
+    left = value
+    for n, it in enumerate(items):
+        if n == len(items) - 1:
+            part = left
+        else:
+            part = money(value * fx.dec(it["amount"]) / total) if total else money(value / len(items))
+        it[key] = fx.dec(it.get(key) or 0) + part
+        left -= part
+    return items
 
 
 def _first_of_month(d):

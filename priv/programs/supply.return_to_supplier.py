@@ -4,9 +4,11 @@
 """Spec 038 (RF-038-10). The database posts D supplier credits / C inventory at the purchase price; the credit
 (receivable bill, account supplier credits) is offset against the supplier's open bills when the policy says so."""
 
+import datetime
 from decimal import Decimal
 
 from ana_lib.finance import banking
+from ana_lib.tax import documents as tax_documents
 from ana_lib.util import validation as v
 
 PARAMS = {"order": {"type": "int", "required": True, "label": "ordem de compra", "lookup": {"program": "supply.lookup", "params": {"kind": "orders"}}},
@@ -39,6 +41,13 @@ def main(order, line, quantity, reason):
     bill = ana.sql_value("INSERT INTO finance.bill (kind, party_id, document, due_date, amount, entry_id, account) "
                          "VALUES ('receivable', $1, $2, current_date + 30, $3, $4, finance.account_for('supplier_credits')) RETURNING id",
                          o["supplier_id"], doc, credit, mv["entry_id"])
+    # Spec 049 (T-049-08): the credits taken on the purchase are reversed for what goes back.
+    calc = tax_documents.calculate(
+        tax_documents.purchase_parts([{"code": o["code"], "kind": o["kind"], "quantity": q, "amount": credit, "stock": True}],
+                                     returning=True), o["supplier_id"], datetime.date.today(), label=f"devolução {doc}")
+    if mv["entry_id"]:
+        tax_documents.post(mv["entry_id"], calc, reverse=True)
+    tax_documents.save(calc, "supplier_return", doc)
     offsets = banking.offset(o["supplier_id"], ana.context.user) if banking.policy()["auto_offset"] else []
     ana.log(f"{doc}: {q} {o['code']} devolvido(s) ao fornecedor — {reason.strip()}")
-    return {"document": doc, "credit": credit, "bill": bill, "offsets": len(offsets)}
+    return {"document": doc, "credit": credit, "bill": bill, "offsets": len(offsets), "taxes": tax_documents.summary(calc)}

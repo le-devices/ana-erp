@@ -8433,6 +8433,96 @@ class TestTaxEngine(Base):
             self.client.call("supply.settings", supplier_invoice=before)
 
 
+    # ------------------------------------------------------------ phase 2 (T-049-08): goods through the engine
+    def test_ca_049_06_goods_package_applies_with_the_others_and_its_cases_confer(self):
+        for pkg in ("br_services", "br_reform", "br_goods"):
+            r = self.client.call("tax.apply_package", package=pkg, reason="mercadorias (spec 049, fase 2)", confirm=True)
+            self.assertTrue(r["applied"], r)
+            self.assertEqual(r["case_failures"], [], r)
+        self.assertEqual(self.count("tax.rule", "package = 'br_goods' AND status = 'active' AND tax = 'icms_difal'"), 2)
+        self.assertEqual(self.scalar("SELECT finance.account_for('icms_payable')"), "2.1.8")
+        doc = {"operation": "sale", "date": "2026-11-19", "emitter": {"regime": "presumed", "uf": "SP", "icms_taxpayer": "taxpayer"},
+               "recipient": {"uf": "RJ", "icms_taxpayer": "non_taxpayer", "person_kind": "individual"},
+               "items": [{"description": "Placa", "amount": "1000.00"}], "freight": "100.00"}
+        r = self.client.call("tax.calculate", document=doc)
+        self.assertEqual((self.amount(r, "icms"), self.amount(r, "icms_difal"), self.amount(r, "fcp")),
+                         ("132.00", "88.00", "22.00"))                                  # CA-049-06, freight in the base
+
+    def goods_taxes(self, customer):
+        """A tax in the price and one charged on top, only for this customer's sales and returns."""
+        inside = self.new_tax(expense="tax_on_revenue", payable="revenue_tax_payable")
+        on_top = self.new_tax(payable="revenue_tax_payable")
+        crit = {"doc.operation": ["sale", "sale_return"], "recipient.id": customer}
+        self.rule(inside, crit, [["base", "amount + freight + other_costs"], ["rate", "0.1"], ["amount", "round(base * rate, 2)"]])
+        self.rule(on_top, crit, [["base", "amount"], ["rate", "0.05"], ["charged", "round(base * rate, 2)"]])
+        return inside, on_top
+
+    def lines_of(self, doc, account):
+        return self.scalar("SELECT COALESCE(sum(l.credit - l.debit), 0)::text FROM finance.journal_line l "
+                           f"JOIN finance.journal_entry e ON e.id = l.entry_id WHERE e.document LIKE '{doc}%' AND l.account = '{account}'")
+
+    def test_t_049_08_order_invoice_cancel_and_return_through_the_engine(self):
+        cust = self.client.call("base.save_party", name=f"Cliente de mercadorias {SUFFIX}")["id"]
+        inside, on_top = self.goods_taxes(cust)
+        prod = f"MG{SUFFIX}"
+        self.client.call("base.save_product", code=prod, description=f"Controlador {SUFFIX}", price="100")
+        self.client.call("inventory.stock_in", product=prod, quantity=20, unit_cost="40", document=f"TEST-{SUFFIX}")
+        o = self.client.call("sales.create_order", customer=cust, items=[{"product": prod, "quantity": 10, "price": "100"}])
+        inv = self.client.call("sales.invoice_order", number=o["number"])
+        doc = f"ORD-{o['number']}"
+        self.assertEqual((inv["total"], inv["charged"], inv["receivable"]), ("1000.00", "50.00", "1050.00"))
+        self.assertEqual({t["tax"]: t.get("amount") or t.get("charged") for t in inv["taxes"]}, {inside: "100.00", on_top: "50.00"})
+        self.assertEqual(self.scalar(f"SELECT sum(amount)::text FROM finance.bill WHERE document LIKE '{doc}%' AND kind = 'receivable'"),
+                         "1050.00")
+        self.assertEqual(self.lines_of(doc, "2.1.7"), "150.00")                       # 100 in the price + 50 on top
+        self.assertEqual(self.lines_of(doc, "4.9.1"), "-100.00")                      # deduction of the revenue
+        self.assertEqual(self.count("tax.calculation", f"doc_kind = 'sales_invoice' AND doc_ref = '{doc}'"), 1)
+        self.assertTrue(self.run_program("finance.trial_balance")[1]["result"]["balanced"])
+        # Cancelling reverses the taxes with the rest of the entry.
+        self.client.call("sales.cancel_invoice", number=o["number"], reason="teste da fase 2 da spec 049")
+        self.assertEqual(self.lines_of(doc, "2.1.7"), "0.00")
+        # Invoiced again and partly returned: the return takes the taxes back and credits what was charged on top.
+        self.client.call("sales.invoice_order", number=o["number"])
+        r = self.client.call("logistics.register_return", customer=cust, order=o["number"], reason="duas unidades com defeito",
+                             items=[{"product": prod, "quantity": 2, "price": "100"}])
+        self.assertEqual((r["total"], r["credit"]), ("200.00", "210.00"))
+        self.assertEqual(self.lines_of(f"DEV-{r['return']}", "2.1.7"), "-30.00")       # 20 in the price + 10 on top come back
+        self.assertEqual(self.scalar(f"SELECT amount::text FROM finance.bill WHERE id = {r['credit_bill']}"), "210.00")
+        self.assertEqual(self.count("tax.calculation", f"doc_kind = 'customer_return' AND doc_ref = 'DEV-{r['return']}'"), 1)
+        self.assertTrue(self.run_program("finance.trial_balance")[1]["result"]["balanced"])
+
+    def test_t_049_08_order_without_taxes_is_as_before(self):
+        cust = self.client.call("base.save_party", name=f"Cliente sem tributos {SUFFIX}")["id"]
+        self.client.call("inventory.stock_in", product="ACUCAR-1", quantity=2, document=f"TEST-{SUFFIX}")
+        o = self.client.call("sales.create_order", customer=cust, items=[{"product": "ACUCAR-1", "quantity": 2}])
+        inv = self.client.call("sales.invoice_order", number=o["number"])
+        self.assertEqual((inv["receivable"], inv["taxes"]), (inv["total"], []))
+        self.assertEqual(self.count("tax.calculation", f"doc_ref = 'ORD-{o['number']}'"), 0)    # nothing written (P15)
+
+    def test_t_049_08_supplier_return_reverses_the_credit(self):
+        sup = self.client.call("base.save_party", kind="supplier", name=f"Fornecedor de crédito {SUFFIX}")["id"]
+        tax = self.new_tax(credit="tax_recoverable", credit_offset="5.1.5")
+        self.rule(tax, {"doc.operation": ["purchase", "purchase_return"], "recipient.id": sup},
+                  [["base", "amount"], ["rate", "0.1"], ["credit", "round(base * rate, 2)"]])
+        prod = f"RC{SUFFIX}"
+        self.client.call("base.save_product", code=prod, description=f"Componente com crédito {SUFFIX}", price="30")
+        self.client.call("supply.save_supplier_item", product=prod, supplier=sup, price="10.00", preferred=True)
+        before = self.scalar("SELECT supplier_invoice FROM supply.policy WHERE id = 1")
+        self.client.call("supply.settings", supplier_invoice="receipt")
+        try:
+            _, rt = new_user("user")
+            q = Ana(URL, token=rt).call("supply.request_purchase", reason="crédito", product=prod, quantity=10)
+            self.client.call("supply.approve_request", request=q["number"])
+            order = self.client.call("supply.create_orders", requests=[q["number"]])["orders"][0]
+            rec = self.client.call("supply.receive", order=order, line=1, quantity=10, price="10")
+            self.assertEqual(self.lines_of(rec["document"], "1.1.10"), "-10.00")            # credit at the receipt (bill now)
+            self.assertEqual(self.count("tax.calculation", f"doc_kind = 'purchase_receipt' AND doc_ref = '{rec['document']}'"), 1)
+            r = self.client.call("supply.return_to_supplier", order=order, line=1, quantity=4, reason="lote com defeito")
+            self.assertEqual(self.lines_of(r["document"], "1.1.10"), "4.00")               # 10% of 40 reversed
+            self.assertTrue(self.run_program("finance.trial_balance")[1]["result"]["balanced"])
+        finally:
+            self.client.call("supply.settings", supplier_invoice=before)
+
 # ---------------------------------------------------------------- spec 064
 class TestQualityGate(Base):
     """Quality gate of programs, phase 1: inspection while typing, exemptions with four eyes, gate in the package."""
