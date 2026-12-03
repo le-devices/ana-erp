@@ -163,10 +163,10 @@ def _ended(key, tax, name, criteria, valid_from, output="amount"):
             "formulas": [["applies", "False"], [output, "0"]]}
 
 
-_ICMS_SALE_CRIT = {"doc.operation": _SALE, "emitter.regime": _REGULAR}
-_DIFAL_CRIT = {"doc.operation": _SALE, "emitter.regime": _REGULAR}
+_ICMS_SALE_CRIT = {"doc.operation": _SALE, "emitter.regime": _REGULAR, "emitter.icms_taxpayer": "taxpayer"}
+_DIFAL_CRIT = {"doc.operation": _SALE, "emitter.regime": _REGULAR, "emitter.icms_taxpayer": "taxpayer"}
 _IPI_SALE_CRIT = {"doc.operation": _SALE, "emitter.regime": _REGULAR, "emitter.ipi_taxpayer": True}
-_ST_CRIT = {"doc.operation": _SALE, "recipient.icms_taxpayer": "taxpayer"}
+_ST_CRIT = {"doc.operation": _SALE, "emitter.icms_taxpayer": "taxpayer", "recipient.icms_taxpayer": "taxpayer"}
 _ICMS_BUY_CRIT = {"doc.operation": _PURCHASE, "emitter.regime": _REGULAR, "emitter.icms_taxpayer": "taxpayer"}
 _IPI_BUY_CRIT = {"doc.operation": _PURCHASE, "emitter.regime": _REGULAR, "emitter.ipi_taxpayer": True}
 _DIFAL_IN_CRIT = {"doc.operation": _PURCHASE, "emitter.icms_taxpayer": "taxpayer"}

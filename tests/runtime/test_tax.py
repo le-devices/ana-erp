@@ -388,6 +388,10 @@ class Goods(unittest.TestCase):
             for case in pkg.CASES:
                 with self.subTest(case=case["key"]):
                     self.check(case, run(case["document"], all_packages()))
+                # In a database the company has its UF: a company that is not an ICMS taxpayer charges no ICMS.
+                doc = {**case["document"], "emitter": {**case["document"].get("emitter", {}), "uf": "SP"}}
+                with self.subTest(case=case["key"], emitter_uf="SP"):
+                    self.check(case, run(doc, all_packages()))
 
     def test_ca_049_06_difal_and_fcp_by_the_destination_tables(self):
         doc = {**self.SALE, "recipient": {"uf": "RJ", "person_kind": "individual"}}
