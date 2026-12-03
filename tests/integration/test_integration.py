@@ -8556,6 +8556,9 @@ class TestLegislationWatch(Base):
         s_, folder, _ = http("POST", "/api/files/folders", {"parent": None, "name": f"Legislação teste {SUFFIX}"}, cls.token)
         assert s_ == 200, folder
         cls.folder = folder["id"]
+        # Share links exist only for folders made for partners (spec 037): this one plays the public official page.
+        s_, c_, _ = http("PUT", f"/api/files/folders/{cls.folder}/external", {"external": True}, cls.token)
+        assert s_ == 200, c_
         cls.norm = (f"Decreto nº 1/{SUFFIX}. Art. 1º A alíquota do {cls.tax_name} passa a 7% nas operações em SP. "
                     "Art. 2º Este decreto entra em vigor na data indicada.").encode()
         norm_path = cls.shared("norma.txt", cls.norm)
