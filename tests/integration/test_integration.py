@@ -8802,9 +8802,10 @@ class TestLegislationWatch(Base):
             self.assistant(enabled=True)
 
     def test_ca_070_07_t_070_09_task_with_deadline_by_the_norm_escalated_when_stalled(self):
-        sp = self.proposal_row(self.pubs()["sp"][5])
-        task = self.scalar(f"SELECT group_name || '/' || program || '/' || (due_at > now()) FROM bpm.task WHERE id = {sp['task']}")
-        self.assertEqual(task, "tax/legislation.proposal/true")                    # no date yet: due in fiscal.legislacao_prazo_dias
+        inj = self.proposal_row(self.pubs()["inj"][5])                             # never filled: no date of the norm
+        task = self.scalar(f"SELECT group_name || '/' || program || '/' || (due_at > now() + interval '10 days') "
+                           f"FROM bpm.task WHERE id = {inj['task']}")
+        self.assertEqual(task, "tax/legislation.proposal/true")                    # due in fiscal.legislacao_prazo_dias (15)
         self.assertEqual(psql(f"SELECT legislation.escalation_target('{self.filler}')"), self.filler)
         self.assertEqual(psql("SELECT legislation.escalation_target('')"), "admin")
         pid = self.client.call("legislation.new_proposal", title=f"Norma perto da vigência {SUFFIX}")["proposal"]
