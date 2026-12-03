@@ -1,6 +1,6 @@
 # 070 — Legislação vigiada: mudança detectada, regra proposta, impacto medido
 
-Situação: especificada (nov/2026). Depende da fase 2 da spec 049 (ICMS, ST, DIFAL, IPI).
+Situação: fase 1 implementada (3/12/2026): fontes oficiais como dado (pacote `br_sources` e fontes da empresa), coleta incremental sem escrita quando não há novidade, filtragem pelo perfil fiscal com o motivo do descarte, prova com SHA-256, proposta sobre rascunhos da spec 049 com casos de teste na data da norma e impacto pela projeção da spec 069, quatro olhos e vigência na data da norma, rastreabilidade. Falta a fase 2 (T-070-07..09): leitura por modelo, conciliação com o pacote oficial, tarefas e painel.
 
 ## Problema
 No Brasil, as regras fiscais mudam o tempo todo: alíquotas, convênios do
