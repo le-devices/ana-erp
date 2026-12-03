@@ -66,7 +66,10 @@ routines() ->
       #{<<"create">> => true}, <<"30 5 * * 1-5">>,
       <<"Reposição de estoque: abaixo do ponto de pedido vira solicitação de compra (segue a alçada de aprovação)."/utf8>>},
      {<<"impostos.vigilancia">>, <<"tax.watch">>, #{}, <<"0 6 * * 1-5">>,
-      <<"Vigilância fiscal (spec 049): pacote de regras não aplicado, vigência terminando sem regra seguinte, indicador perto do limite (fator R) e regras em conflito."/utf8>>}].
+      <<"Vigilância fiscal (spec 049): pacote de regras não aplicado, vigência terminando sem regra seguinte, indicador perto do limite (fator R) e regras em conflito."/utf8>>},
+     %% Spec 070 (D8): only the sources due by their own frequency are read; a read with nothing new writes nothing.
+     {<<"legislacao.coleta">>, <<"legislation.collect">>, #{}, <<"*/15 * * * *">>,
+      <<"Legislação vigiada (spec 070): lê as fontes oficiais do catálogo no prazo de cada uma, descarta o que não afeta a empresa e transforma o resto em propostas de regra para o fiscal revisar."/utf8>>}].
 
 ensure_routines() ->
     case ana_db:one("SELECT username FROM ana_system.app_user WHERE role = 'admin' AND active AND kind <> 'robot' "

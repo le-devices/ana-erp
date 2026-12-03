@@ -23,6 +23,9 @@ def main(rule=None, tax=None, name=None, valid_from=None, valid_to=None, criteri
         cur = admin.get_rule(rule, lock=True)
         if cur["status"] != "draft":
             raise ana.Error("TAX_RULE_ACTIVE", f"regra {rule} já está {cur['status']}: use Nova vigência para mudá-la")
+        if cur.get("proposal"):            # spec 070: what was reviewed (cases, impact) is what gets approved
+            raise ana.Error("LEGISLATION_STATE", f"a regra {rule} é rascunho da proposta de legislação {cur['proposal']}: "
+                                                 "mude-a pela proposta (Preencher)")
         new = {"tax": tax or cur["tax"], "name": name or cur["name"], "valid_from": valid_from or cur["valid_from"],
                "valid_to": valid_to if valid_to is not None else cur["valid_to"],
                "criteria": criteria if criteria is not None else cur["criteria"],

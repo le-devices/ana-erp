@@ -24,7 +24,7 @@
     <<"dependencies">> => [<<"vulnerable_component">>, <<"vulnerability_feed">>, <<"vulnerability_feed_failed">>],
     <<"integrity">> => [<<"shipped_files">>, <<"ledger_reconciliation">>, <<"master_quality">>],
     <<"robustness">> => [<<"wal_archiving">>, <<"base_backup">>, <<"restore_test">>, <<"dead_letters">>,
-                         <<"open_breaker">>, <<"error_rate">>, <<"files_disk">>],
+                         <<"open_breaker">>, <<"error_rate">>, <<"files_disk">>, <<"legislation_source">>],
     <<"performance">> => [<<"probe_regression">>, <<"ui_slow_screen">>]}).
 -define(TRIVIAL, [<<"admin">>, <<"password">>, <<"123456">>, <<"12345678">>, <<"ana">>, <<"senha">>]).
 -define(TECHNICAL, [<<"EXCEPTION">>, <<"CPU_LIMIT">>, <<"MEMORY">>, <<"SYNTAX">>, <<"SQL">>, <<"INTERNAL">>, <<"TIMEOUT">>,
@@ -234,7 +234,7 @@ rules(<<"dependencies">>) -> [fun feed/0, fun inventory/0, fun ana_osv:findings/
 rules(<<"integrity">>) -> [fun shipped_files/0, fun ledger_reconciliation/0, fun master_quality/0];
 rules(<<"robustness">>) ->
     [fun wal_archiving/0, fun base_backup/0, fun restore_test/0, fun dead_letters/0, fun open_breaker/0,
-     fun error_rate/0, fun files_disk/0];
+     fun error_rate/0, fun files_disk/0, fun legislation_source/0];
 rules(<<"performance">>) -> [fun probe_regression/0, fun ui_slow_screen/0].
 
 %% ---------------------------------------------------------------- security (RF-033-03)
@@ -486,6 +486,16 @@ dead_letters() ->
       <<"Mensagens que esgotaram as tentativas não chegam ao destino até alguém reenviar ou descartar."/utf8>>,
       <<"Corrija a causa (Administração → Integrações → Mensagens) e reenvie."/utf8>>, #{connector => C, count => N}}
      || #{<<"connector">> := C, <<"n">> := N} <- Rows].
+
+%% Spec 070 (RNF-070-03): an official source that failed three reads in a row (down, or its page changed format).
+legislation_source() ->
+    {ok, Rows} = ana_db:rows("SELECT code, name, failures, COALESCE(last_error, '') AS last_error FROM legislation.source "
+                             "WHERE active AND failures >= 3 ORDER BY code", []),
+    [{<<"legislation_source">>, C, <<"warning">>, fmt("Fonte de legislação sem leitura: ~ts (~b falhas seguidas)", [N, F]),
+      <<"Normas publicadas nessa fonte não chegam às propostas do fiscal enquanto ela falhar."/utf8>>,
+      fmt("Último erro: ~ts. Se a página mudou de formato, atualize o pacote de fontes; a coleta tenta de novo sozinha.", [E]),
+      #{source => C, failures => F}}
+     || #{<<"code">> := C, <<"name">> := N, <<"failures">> := F, <<"last_error">> := E} <- Rows].
 
 open_breaker() ->
     [{<<"open_breaker">>, fmt("~p", [K]), <<"warning">>, fmt("Disjuntor aberto: ~p", [K]),

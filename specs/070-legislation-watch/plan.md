@@ -26,9 +26,11 @@ passa pelos **conectores da spec 017**. Nada calcula imposto por fora do motor, 
   - `scope`: `federal`, `state` ou `city`, com `uf` e `city` quando for o caso;
   - `every_minutes`, `topics` (os tributos que essa fonte costuma tratar) e `domains` (os domínios oficiais aceitos);
   - `package`, `active`;
-  - o estado da coleta: `last_seen` (marcador incremental), `last_run`, `last_error` e `failures`.
+  - o estado da coleta: `last_seen` (marcador incremental), `last_run`, `last_ok`, `last_error` e `failures`.
 
-  A fonte só é gravada quando o estado muda: coleta sem novidade não grava nada (RNF-070-02).
+  A fonte só é gravada quando o estado muda: coleta sem novidade não grava nada (RNF-070-02). Por isso o prazo de
+  cada fonte não depende de "última leitura" gravada: uma fonte de N minutos está no prazo quando os minutos desde a
+  época, módulo N, ficam abaixo do intervalo do agendamento (15 min).
 - **`legislation.publication`** — uma linha por publicação nova:
   - `source`, `external_id` (único por fonte), `published_on`, `title`, `link`;
   - `relevant` e `reason` (o motivo do descarte ou do que casou);
@@ -49,7 +51,9 @@ passa pelos **conectores da spec 017**. Nada calcula imposto por fora do motor, 
 
 ## Fontes e adaptadores (D1)
 
-Fontes são dado: entram pelo pacote `legislation.sources_br` (`SOURCES = [...]`), aplicado como os pacotes fiscais.
+Fontes são dado: entram pelo pacote fiscal `br_sources` (`SOURCES` e `TERMS` em `tax.package_br_sources`), aplicado
+como os outros pacotes, e o hash dos pacotes sem fontes não muda. A empresa cadastra as suas (o diário oficial da sua
+UF ou do município) em `legislation.save_source`, com as mesmas regras; uma fonte de pacote só liga ou desliga.
 Os adaptadores são três formatos genéricos, sem nome de órgão no código:
 
 | Adaptador | Lê | Identificador incremental |
@@ -87,7 +91,7 @@ Coleta (D8, RNF-070-02, RNF-070-03):
 O perfil é calculado na hora, sem gravar nada (`legislation.profile`):
 - o regime da empresa e a UF e o município dela;
 - as UFs onde ela opera: a da empresa mais as UFs dos clientes e fornecedores com documento nos últimos 12 meses;
-- os NCMs dos itens vendidos e comprados em 12 meses (atributo `ncm`);
+- os NCMs dos itens (atributo `ncm` do motor de impostos);
 - os tributos que ela recolhe: os que aparecem nos cálculos gravados de 12 meses e, sem cálculo, os das regras em
   vigor que se aplicam ao regime dela.
 
@@ -177,6 +181,17 @@ sem acento e em minúsculas, e decide nesta ordem; o primeiro motivo que se apli
   - RNF-070-02: a segunda coleta sem novidade não muda nenhuma linha.
   - RNF-070-03: a fonte fora do ar aumenta as falhas e vira apontamento; as outras fontes seguem.
   - RNF-070-04: a regra ativada aponta para a proposta, a publicação e a prova.
+
+## Achados durante a implementação
+
+- **Operação de mercadorias nas estimativas.** A projeção (spec 069) e a formação de preço (spec 078) pediam ao motor a
+  carga de uma venda de mercadorias com a operação `goods_sale`, que nenhuma regra usa (as regras usam `sale`): o
+  imposto de mercadorias saía zero nas duas. Corrigido para `sale` — sem isso o impacto de uma norma de ICMS seria
+  sempre zero.
+- **Páginas que não são UTF-8.** Muitas páginas oficiais estão em ISO-8859-1; o conector entrega o corpo que não é
+  UTF-8 em base64. A coleta reconhece (HTML e XML sempre têm `<`, que base64 não tem) e lê como Latin-1.
+- **Casos na data da norma.** Os casos de teste têm data; uma norma futura não mudaria nenhum. A proposta roda cada
+  caso na data da norma quando ele é anterior — o mesmo documento, no dia em que a mudança vale.
 
 ## Riscos
 

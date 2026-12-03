@@ -19,10 +19,19 @@ def main(rule):
     ana.table([{"quando": h["at"], "quem": h["username"], "o quê": h["kind"], "motivo": h["reason"], "casos": h["cases_run"]}
                for h in hist] or [{"quando": "", "quem": "", "o quê": "sem ativações registradas", "motivo": "", "casos": ""}],
               title="Histórico")
+    if r.get("proposal"):                                  # spec 070 (RNF-070-04): where this rule came from
+        t = ana.sql_one("SELECT p.id, p.title, p.status, p.valid_from, p.submitted_by, p.decided_by, p.decided_at, "
+                        "pub.source, pub.link, pub.sha256, pub.collected_at FROM legislation.proposal p "
+                        "LEFT JOIN legislation.publication pub ON pub.id = p.publication WHERE p.id = $1", r["proposal"])
+        ana.table([{"proposta": t["id"], "norma": t["title"], "vigência": t["valid_from"], "enviada por": t["submitted_by"],
+                    "aprovada por": t["decided_by"] or "—", "fonte": t["source"] or "informada à mão",
+                    "link": t["link"] or "—", "prova (SHA-256)": t["sha256"] or "—",
+                    "_actions": [{"label": "Abrir a proposta", "program": "legislation.proposal",
+                                  "params": {"proposal": t["id"]}, "open": True}]}], title="Origem: legislação vigiada")
     acts = []
     if r["status"] == "active":
         acts.append({"label": "Nova vigência a partir de uma data", "program": "tax.copy_rule", "params": {"rule": r["id"]}, "open": True})
-    if r["status"] == "draft":
+    if r["status"] == "draft" and not r.get("proposal"):
         acts += [{"label": "Editar", "program": "tax.save_rule", "params": {"rule": r["id"]}, "open": True},
                  {"label": "Ativar (roda os casos de teste)", "program": "tax.activate_rule", "params": {"rule": r["id"]}, "open": True}]
     if r["status"] != "retired":
