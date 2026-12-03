@@ -34,6 +34,7 @@ def known_paths(data):
     paths = {f"{p}.{f}" for p, ent in (("emitter", "company"), ("recipient", "party"), ("contract", "contract"),
                                          ("item", "item")) for f in engine.REGISTRY_FIELDS[ent]}
     paths |= {"emitter.uf", "recipient.uf", "item.amount", "item.quantity", "item.unit_price", "item.discount"}
+    paths |= {f"item.{k}" for k in engine.ACCESSORY}
     prefix = {"company": "emitter", "party": "recipient", "contract": "contract", "item": "item"}
     for a in data.attributes:
         paths.add(f"{prefix[a['entity']]}.{a['code']}")

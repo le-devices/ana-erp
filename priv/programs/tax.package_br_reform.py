@@ -19,7 +19,7 @@ ISS and ICMS during the transition; reduced-rate classes (cClassTrib) are added 
 """
 
 NAME = "br_reform"
-VERSION = "2026.11.1"
+VERSION = "2026.12.1"
 TITLE = "Reforma tributária: CBS e IBS na transição (2026–2033), créditos nas compras"
 NOTICE = ("Pacote de exemplo do produto — conferir com o contador. Alíquotas de referência a partir de 2027 são "
           "estimadas até a resolução do Senado.")
@@ -81,7 +81,7 @@ TAXES = [
                "credit_offset": "purchase_tax_credits"}},
 ]
 
-_SALES = ["service_sale", "sale"]
+_SALES = ["service_sale", "sale", "service_sale_return", "sale_return"]   # a return uses its origin's rules
 _REGULAR = ["presumed", "real", "simples_excess", "nonprofit"]
 
 
@@ -113,7 +113,7 @@ def _rules(key):
          "formulas": _sale(key, [["charged", "round(base * rate, 2)"]])},
         {"key": f"{key}-credit", "tax": key, "valid_from": "2027-01-01",
          "name": f"Crédito de {name} na compra de fornecedor do regime regular",
-         "criteria": {"doc.operation": "purchase", "emitter.regime": _REGULAR},
+         "criteria": {"doc.operation": ["purchase", "purchase_return"], "emitter.regime": _REGULAR},
          "formulas": [
              ["regular_supplier", "recipient.regime in ('presumed', 'real', 'simples_excess', 'nonprofit') "
                                   "or recipient.reform_option == 'regular'"],

@@ -17,11 +17,11 @@ from decimal import Decimal, ROUND_HALF_UP, ROUND_FLOOR, ROUND_CEILING, InvalidO
 
 ROOTS = ("doc", "emitter", "recipient", "contract", "item")
 # Short names for the current item (or the document, for document-scope taxes).
-SHORT = ("amount", "quantity", "unit_price", "discount", "total")
+SHORT = ("amount", "quantity", "unit_price", "discount", "total", "freight", "insurance", "other_costs")
 # name: (min args, max args)
 FUNCTIONS = {
     "round": (1, 2), "floor": (1, 2), "ceil": (1, 2), "min": (2, 20), "max": (2, 20), "abs": (1, 1),
-    "has": (1, 1), "table": (2, 3), "bracket": (4, 4), "indicator": (1, 1), "tax": (2, 2),
+    "has": (1, 1), "table": (2, 3), "has_row": (2, 2), "bracket": (4, 4), "indicator": (1, 1), "tax": (2, 2),
     "company_value": (1, 1),              # spec 065: a company value on the date of the fact, company_value('financeiro.x')
 }
 OUTPUTS = ("base", "rate", "amount", "withheld", "credit", "charged")
@@ -369,7 +369,8 @@ class _Eval:
 
 
 def evaluate(compiled, env, functions):
-    """Evaluates [(name, compiled)] in order; each result becomes visible to the next ones. Returns {name: value}."""
+    """Evaluates [(name, compiled)] in order; each result becomes visible to the next ones. Returns {name: value}.
+    A formula named `applies` that is false ends the evaluation: what follows may need data the case lacks."""
     out = {}
     scope = dict(env)
     for name, c in compiled:
@@ -382,4 +383,6 @@ def evaluate(compiled, env, functions):
             raise FormulaError(f"cálculo inválido ({type(e).__name__})", formula=name) from None
         out[name] = v
         scope[name] = v
+        if name == "applies" and not v:      # the rule does not apply: the rest is neither needed nor calculated
+            break
     return out

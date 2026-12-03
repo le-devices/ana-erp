@@ -16,6 +16,11 @@ Pendências menores da fase 1 (fim da fila):
 
 Fase 2 — tributos sobre mercadorias (depois da fase 3, D10)
 - [ ] T-049-08 ICMS (próprio, ST, DIFAL, FCP), IPI, PIS/COFINS; vendas, compras, notas de fornecedor e devoluções (RF-049-07, 09, CA-049-06)
+  - [x] T-049-08a Motor: despesas acessórias rateadas pelos itens e `has_row` (genéricos)
+  - [x] T-049-08b Pacote `br_goods`: ICMS, ST, DIFAL, FCP, IPI, PIS/COFINS, Simples anexos I e II, créditos, casos (CA-049-06); `br_reform` com as devoluções
+  - [ ] T-049-08c Fatura de pedido e ordem de serviço em campo pelo motor; PDF com o cobrado além do preço
+  - [ ] T-049-08d Compras: nota do fornecedor e recebimento com título pelos itens, com destino; créditos e DIFAL de uso e consumo
+  - [ ] T-049-08e Devoluções de cliente e ao fornecedor estornando os tributos
 
 Fase 3 — reforma tributária (logo após a fase 1, D10) — entrou como o pacote `br_reform`, sem migração (P21)
 - [x] T-049-09 CBS, IBS e Imposto Seletivo na transição, alíquotas por ano e créditos (RF-049-10, CA-049-07)
