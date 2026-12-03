@@ -1,8 +1,14 @@
 # 070 — Tarefas
 
-Antes do código: plan.md com o formato de cada fonte inicial (DOU, Confaz, Receita, portais da NF-e e da NFS-e), o perfil fiscal usado na filtragem e o esquema da proposta sobre as regras da spec 049.
+Antes do código: plan.md com o formato de cada fonte inicial (DOU, Confaz, Receita, portais da NF-e e da NFS-e), o perfil fiscal usado na filtragem e o esquema da proposta sobre as regras da spec 049. — feito (`plan.md`, 3/12/2026).
+
+**Fase 1** (T-070-01..06 e 10; proposta manual): coleta, filtragem, prova, proposta, impacto, quatro olhos, rastreabilidade.
+**Fase 2** (T-070-07..09): extração por modelo, conciliação com o pacote oficial, tarefas e painel.
 
 - [ ] T-070-01 Catálogo de fontes como dado, conectores e coleta incremental (RF-070-01, D1, D8, RNF-070-02, RNF-070-03)
+  - [ ] T-070-01a Migração 099: esquema `legislation` (fonte, publicação, proposta), `tax.rule.proposal`, `tax.change` tipo `proposal`
+  - [ ] T-070-01b Adaptadores `rss`, `json` e `html_links` (biblioteca `legislation.adapters`), coleta incremental `legislation.collect` agendada, domínios e https
+  - [ ] T-070-01c Pacote de fontes `legislation.sources_br` e aplicação de pacote de fontes; verificação `legislation_source` (spec 033)
 - [ ] T-070-02 Perfil fiscal da empresa e filtragem por relevância com descarte registrado (RF-070-02, D2, CA-070-02)
 - [ ] T-070-03 Prova da fonte no repositório de arquivos com resumo criptográfico (RF-070-07, D6)
 - [ ] T-070-04 Proposta como rascunho de regra com casos de teste afetados (RF-070-03, D3, CA-070-01)
