@@ -147,6 +147,11 @@ class Relevance(unittest.TestCase):
         self.assertFalse(ok)
         self.assertTrue(why.startswith("no_tax"), why)
 
+    def test_only_numbers_written_as_ncm_count_as_ncm(self):
+        self.assertEqual(relevance.ncms_cited("NCM 85423190 e 2203.00.00"), {"85423190", "22030000"})
+        self.assertEqual(relevance.ncms_cited("Processo 12345678, publicado em 20261201"), set())
+        self.assertTrue(self.decide("Altera o ICMS em SP: processo 12345678")[0])
+
     def test_ncm_of_other_items_is_discarded_and_of_the_company_is_kept(self):
         self.assertTrue(self.decide("ICMS-ST: inclui o NCM 2203.00.00")[1].startswith("other_ncm"))
         ok, why = self.decide("ICMS-ST: inclui o NCM 8542.31.90")

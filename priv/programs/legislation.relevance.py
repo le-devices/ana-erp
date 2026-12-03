@@ -50,7 +50,12 @@ def ufs_cited(text):
 
 
 def ncms_cited(text):
-    return {re.sub(r"\D", "", m) for m in re.findall(r"(?<!\d)(\d{4}\.?\d{2}\.?\d{2})(?!\d)", str(text or ""))}
+    """NCMs written as such: dotted (8542.31.90) or 8 digits right after "NCM". A bare number of 8 digits is too often
+    something else (a process, a date, a code) to discard a publication for it."""
+    t = str(text or "")
+    found = set(re.findall(r"(?<![\d.])(\d{4}\.\d{2}\.\d{2})(?![\d.])", t))
+    found |= set(re.findall(r"(?i)\bNCMs?\s*(?:n[º°o.]\s*)?(?:[:\-]\s*)?(\d{8})(?!\d)", t))
+    return {re.sub(r"\D", "", m) for m in found}
 
 
 def taxes_cited(text, terms, taxes):
