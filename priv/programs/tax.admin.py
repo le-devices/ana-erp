@@ -140,20 +140,23 @@ def with_changes(data, add_rules=(), close=None, retire=(), taxes=None, tables=N
 # --------------------------------------------------------------------------- rules
 
 def get_rule(rule_id, lock=False):
-    r = ana.sql_one("SELECT id, tax, name, valid_from, valid_to, criteria, formulas, status, version, copied_from, package "
-                    "FROM tax.rule WHERE id = $1" + (" FOR UPDATE" if lock else ""), int(rule_id))
+    r = ana.sql_one("SELECT id, tax, name, valid_from, valid_to, criteria, formulas, status, version, copied_from, package, "
+                    "proposal FROM tax.rule WHERE id = $1" + (" FOR UPDATE" if lock else ""), int(rule_id))
     if not r:
         raise ana.Error("TAX_RULE_NOT_FOUND", f"regra {rule_id} não encontrada")
     r["criteria"], r["formulas"] = _j(r["criteria"]), _j(r["formulas"])
     return r
 
 
-def activate(rule_id, reason, confirm=False):
+def activate(rule_id, reason, confirm=False, by_proposal=False):
     """Validates, refuses conflicts (CA-049-03), runs the cases (CA-049-04) and activates."""
     require_tax()
     rule = get_rule(rule_id, lock=True)
     if rule["status"] != "draft":
         raise ana.Error("TAX_RULE_STATE", f"regra {rule_id} não é rascunho ({rule['status']})")
+    if rule.get("proposal") and not by_proposal:          # spec 070: four eyes, through the proposal only
+        raise ana.Error("LEGISLATION_FOUR_EYES", f"a regra {rule_id} é rascunho da proposta de legislação {rule['proposal']}: "
+                                                 "ela entra em vigor quando outra pessoa aprova a proposta")
     data = engine.load()
     check_rule(rule, data)
     close = {}
@@ -214,6 +217,9 @@ def load_package(name):
 def package_content(pkg):
     keys = ("ACCOUNTS", "ATTRIBUTES", "INDICATORS", "TAXES", "TABLES", "RULES", "CASES", "CODES")
     content = {k.lower(): getattr(pkg, k, []) for k in keys}
+    for k in ("SOURCES", "TERMS"):              # spec 070: only when the package has them (the hash of the others stays)
+        if getattr(pkg, k, None):
+            content[k.lower()] = getattr(pkg, k)
     content["version"] = getattr(pkg, "VERSION", "")
     return content
 
@@ -258,7 +264,7 @@ def apply_package(name, reason, confirm=False):
         add.append({**r, "id": tmp_id, "status": "active", "version": 1, "criteria": r.get("criteria", {})})
         tmp_id -= 1
     retire += [r["id"] for k, r in existing.items() if r["id"] not in keep and r["id"] not in retire]
-    tables = [t for t in data.tables if t.get("package") != pname] + [dict(t) for t in content["tables"]]
+    tables = [t for t in data.tables if t.get("package") != pname] + [dict(t) for t in clipped_by_proposals(content["tables"])]
     attrs = {(a["entity"], a["code"]): a for a in data.attributes}
     for a in content["attributes"]:
         attrs[(a["entity"], a["code"])] = a
@@ -321,11 +327,13 @@ def _write_package(pname, content, add, retire, reason):
                      i["code"], i["kind"], engine.canonical(i["definition"]), i.get("description", ""), pname)
     ana.sql_exec("DELETE FROM tax.table_row WHERE package = $1", pname)
     if content["tables"]:
+        rows = clipped_by_proposals(content["tables"])
         ana.sql_batch("INSERT INTO tax.table_row (table_name, key, valid_from, valid_to, value, data, package, updated_by) "
                       "VALUES ($1, $2, $3, $4, $5, $6::text::jsonb, $7, $8)",
                       [[t["table_name"], str(t["key"]), _date(t.get("valid_from")), _date(t.get("valid_to")),
                         None if t.get("value") is None else Decimal(str(t["value"])), engine.canonical(t.get("data", {})),
-                        pname, user] for t in content["tables"]])
+                        pname, user] for t in rows])
+    write_sources(pname, content)
     for c in content.get("codes", []):
         ana.sql_exec("INSERT INTO tax.code (list, code, description, valid_from, valid_to, package) VALUES ($1, $2, $3, $4, $5, $6) "
                      "ON CONFLICT (list, code) DO UPDATE SET description = EXCLUDED.description, valid_from = EXCLUDED.valid_from, "
@@ -350,6 +358,59 @@ def _write_package(pname, content, add, retire, reason):
     ana.sql_exec("INSERT INTO tax.package (name, version, hash, applied_by) VALUES ($1, $2, $3, $4) "
                  "ON CONFLICT (name) DO UPDATE SET version = EXCLUDED.version, hash = EXCLUDED.hash, applied_at = now(), "
                  "applied_by = EXCLUDED.applied_by", pname, content["version"], package_hash(content), user)
+
+
+def clipped_by_proposals(rows):
+    """Spec 070 (D4, phase 1): a table row approved from a legislation proposal stays — the package's row of the same
+    table and key ends on the eve of it (or is left out if it would start after). The reconciliation of phase 2 decides
+    when the official package brings the same change."""
+    local = {}
+    for r in ana.sql("SELECT table_name, key, valid_from, valid_to FROM tax.table_row WHERE proposal IS NOT NULL"):
+        local.setdefault((r["table_name"], r["key"]), []).append(r)
+    if not local:
+        return rows
+    out = []
+    for t in rows:
+        t = dict(t)
+        for r in local.get((t["table_name"], str(t["key"])), []):
+            start, end = _date(t.get("valid_from")), _date(t.get("valid_to"))
+            lf, lt = engine.as_date(r["valid_from"]), _date(r["valid_to"])
+            if (start is None or start < lf) and (end is None or end >= lf):
+                t["valid_to"] = lf - datetime.timedelta(days=1)
+            elif start is not None and start >= lf and (lt is None or start <= lt):
+                t = None
+                break
+        if t is not None:
+            out.append(t)
+    return out
+
+
+def write_sources(pname, content):
+    """Spec 070 (D1): the package's sources and tax terms. A source's connector is created when missing (official
+    domains only, no credentials); the collection state of a source that already exists is kept."""
+    if "sources" not in content and "terms" not in content:
+        return
+    user = ana.context.user
+    for s in content.get("sources", []):
+        ana.sql_value("SELECT legislation.ensure_connector($1, $2, $3, $4)", s["connector"], s["base_url"],
+                      list(s["domains"]), user)
+        ana.sql_exec(
+            "INSERT INTO legislation.source (code, name, connector, path, adapter, adapter_config, scope, uf, city, topics, "
+            "domains, every_minutes, max_items, package) VALUES ($1, $2, $3, $4, $5, $6::text::jsonb, $7, $8, $9, $10, $11, "
+            "$12, $13, $14) ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, connector = EXCLUDED.connector, "
+            "path = EXCLUDED.path, adapter = EXCLUDED.adapter, adapter_config = EXCLUDED.adapter_config, scope = EXCLUDED.scope, "
+            "uf = EXCLUDED.uf, city = EXCLUDED.city, topics = EXCLUDED.topics, domains = EXCLUDED.domains, "
+            "every_minutes = EXCLUDED.every_minutes, max_items = EXCLUDED.max_items, package = EXCLUDED.package",
+            s["code"], s["name"], s["connector"], s.get("path", ""), s["adapter"], engine.canonical(s.get("adapter_config", {})),
+            s["scope"], s.get("uf"), s.get("city"), list(s.get("topics", [])), list(s["domains"]),
+            int(s.get("every_minutes", 360)), int(s.get("max_items", 50)), pname)
+    ana.sql_exec("UPDATE legislation.source SET active = false WHERE package = $1 AND NOT (code = ANY($2))",
+                 pname, [s["code"] for s in content.get("sources", [])])
+    ana.sql_exec("DELETE FROM legislation.term WHERE package = $1", pname)
+    for tax, words in content.get("terms", {}).items():
+        for w in words:
+            ana.sql_exec("INSERT INTO legislation.term (tax, term, package) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+                         tax, w, pname)
 
 
 def _date(v):
@@ -410,6 +471,15 @@ def alerts(today=None):
                 seen.add(pair)
                 out.append({"kind": "conflict", "severity": "serious", "target": f"rules:{pair[0]}-{pair[1]}",
                             "text": f"regras {pair[0]} e {pair[1]} igualmente específicas para o mesmo caso"})
+    # Spec 070 (D7, phase 1): open legislation proposals, the nearest validity first; phase 2 makes them tasks.
+    for p in ana.sql("SELECT id, title, status, valid_from FROM legislation.proposal WHERE status IN ('draft', 'submitted') "
+                     "ORDER BY valid_from NULLS FIRST, id LIMIT 20"):
+        when = f", vigência {engine.as_date(p['valid_from']):%d/%m/%Y}" if p["valid_from"] else ""
+        near = p["valid_from"] and engine.as_date(p["valid_from"]) <= today + datetime.timedelta(days=5)
+        what = "aguarda a decisão de outra pessoa" if p["status"] == "submitted" else "aguarda preenchimento"
+        out.append({"kind": "legislation", "severity": "serious" if near else "warning", "target": f"proposal:{p['id']}",
+                    "text": f"proposta de legislação {p['id']} \"{p['title'][:80]}\" {what}{when}",
+                    "action": {"program": "legislation.proposal", "params": {"proposal": p["id"]}}})
     return out
 
 

@@ -33,6 +33,7 @@ FIELD = {
     "group": lambda p: {"type": "str"},
     "resource": lambda p: {"type": "str", "lookup": {"program": "production.lookup", "params": {"kind": "resources"}}},
     "tax_rule": lambda p: {"type": "int"},
+    "tax_proposal": lambda p: {"type": "int"},
     "value_name": lambda p: {"type": "str"},
     "value": lambda p: {"type": "str"},
     "choice": lambda p: {"type": "str", "choices": p.get("choices", [])},

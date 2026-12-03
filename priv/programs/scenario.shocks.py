@@ -73,7 +73,7 @@ def validate(shocks):
         fail(None, f"no máximo {MAX_SHOCKS} choques por cenário")
     kinds = {k["code"]: k for k in catalog()}
     out = []
-    refs = {"party": set(), "item": set(), "group": set(), "resource": set(), "tax_rule": set()}
+    refs = {"party": set(), "item": set(), "group": set(), "resource": set(), "tax_rule": set(), "tax_proposal": set()}
     for n, s in enumerate(shocks, 1):
         if not isinstance(s, dict) or not isinstance(s.get("params", {}), dict):
             fail(n, "cada choque é {kind, params}")
@@ -145,6 +145,10 @@ def typed(n, kname, p, v, refs):
             i = int(v)
             refs["tax_rule"].add(i)
             return i
+        if t == "tax_proposal":
+            i = int(v)
+            refs["tax_proposal"].add(i)
+            return i
         if t == "value_name":
             name = str(v).strip()
             try:
@@ -166,7 +170,7 @@ def typed(n, kname, p, v, refs):
 
 def resolve(refs):
     """One query per kind of reference: names for the sentences, and what does not exist."""
-    names = {"party": {}, "item": {}, "group": set(), "resource": {}, "tax_rule": {}}
+    names = {"party": {}, "item": {}, "group": set(), "resource": {}, "tax_rule": {}, "tax_proposal": {}}
     if refs["party"]:
         names["party"] = {r["id"]: r for r in ana.sql("SELECT id, name, kind FROM base.party WHERE id = ANY($1)",
                                                       sorted(refs["party"]))}
@@ -184,6 +188,10 @@ def resolve(refs):
     if refs["tax_rule"]:
         names["tax_rule"] = {r["id"]: r for r in ana.sql("SELECT id, name, status, tax FROM tax.rule WHERE id = ANY($1)",
                                                          sorted(refs["tax_rule"]))}
+    if refs["tax_proposal"]:
+        names["tax_proposal"] = {r["id"]: r for r in ana.sql(
+            "SELECT id, title, status, valid_from, changes FROM legislation.proposal WHERE id = ANY($1)",
+            sorted(refs["tax_proposal"]))}
     return names
 
 
@@ -213,6 +221,14 @@ def check_kind(n, k, p, names):
             fail(n, f"{name}: regra {p['rule']} não existe")
         if r["status"] != "draft":
             fail(n, f"{name}: a regra {p['rule']} não está em rascunho (só um rascunho entra num cenário)")
+    if "proposal" in p:
+        r = names["tax_proposal"].get(p["proposal"])
+        if not r:
+            fail(n, f"{name}: proposta {p['proposal']} não existe")
+        if r["status"] not in ("draft", "submitted"):
+            fail(n, f"{name}: a proposta {p['proposal']} já foi decidida")
+        if not r["valid_from"]:
+            fail(n, f"{name}: a proposta {p['proposal']} ainda não tem a vigência da norma")
     targets = [x for x in ("item", "group", "customer") if x in p]
     if k["code"] == "purchase_price" and len([x for x in targets if x != "customer"]) != 1:
         fail(n, f"{name}: informe um item ou um grupo (um dos dois)")
@@ -259,6 +275,9 @@ def label(k, p, names):
         return f"{r} {stop}{start} até {br(as_date(p['until']))}"
     if code == "tax_rule":
         return f"regra de imposto {names['tax_rule'][p['rule']]['name']} em vigor{since}"
+    if code == "tax_proposal":
+        r = names["tax_proposal"][p["proposal"]]
+        return f"proposta de legislação \"{r['title']}\" em vigor de {br(as_date(r['valid_from']))}"
     if code == "company_value":
         return f"{p['name']} = {p['value']}{since}"
     return k["name"]
@@ -279,6 +298,7 @@ class Effects:
         self.volume = []                    # [(item code, group, customer, factor)]
         self.capacity = []                  # [(resource, pct, from, until)]
         self.drafts = []                    # [(rule id, from)]
+        self.draft_tables = []              # proposed table rows (spec 070)
         self.original = None                # ana.value without the scenario, while applied
 
     def since(self, p):
@@ -325,6 +345,14 @@ def _tax_rule(e, p):
     e.drafts.append((p["rule"], as_date(p.get("from")) or e.today))
 
 
+def _tax_proposal(e, p):
+    """Spec 070 (T-070-05): the draft rules and the table rows of a proposal, from the date of the norm."""
+    r = ana.sql_one("SELECT valid_from, changes FROM legislation.proposal WHERE id = $1", int(p["proposal"]))
+    ch = json.loads(r["changes"]) if isinstance(r["changes"], str) else r["changes"]
+    e.drafts.extend((int(i), as_date(r["valid_from"])) for i in ch.get("rules", []))
+    e.draft_tables.extend({**t, "valid_from": t.get("valid_from") or str(r["valid_from"])} for t in ch.get("tables", []))
+
+
 def _company_value(e, p):
     e.values.setdefault(p["name"], []).append((e.since(p), p["value"]))
 
@@ -332,6 +360,7 @@ def _company_value(e, p):
 REGISTRY = {"currency": _currency, "purchase_price": _purchase_price, "supplier_delay": _supplier_delay,
             "supplier_stops": _supplier_stops, "customer_delay": _customer_delay, "customer_stops": _customer_stops,
             "payment_terms": _payment_terms, "sales_volume": _sales_volume, "capacity": _capacity, "tax_rule": _tax_rule,
+            "tax_proposal": _tax_proposal,
             "company_value": _company_value}
 
 
@@ -486,9 +515,9 @@ def hooks(e):
     if e.capacity:
         h["work_orders"] = work_orders(e)
 
-    if e.drafts:
+    if e.drafts or e.draft_tables:
         from ana_lib.tax import engine
-        h["tax_data"] = engine.with_drafts(e.drafts)
+        h["tax_data"] = engine.with_drafts(e.drafts, e.draft_tables)
     return h
 
 

@@ -364,7 +364,7 @@ def give(supplies, demands, ready, never):
 def tax_share(cache, customer, service, g, month, data=None):
     """The share of the revenue paid in taxes for this customer in the month of the invoice (spec 049, the engine's
     rules in force on that date — or a scenario's, `data`; never a typed rate)."""
-    op = "service_sale" if service else "goods_sale"
+    op = "service_sale" if service else "sale"
     key = (op, customer, month)
     if key not in cache:
         from ana_lib.tax import engine

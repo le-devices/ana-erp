@@ -350,7 +350,7 @@ def sales_document(customer, items, date=None, payment_term=None, channel=None, 
     from ana_lib.tax import engine as tax
     service = any(products[str(i["product"]).strip().upper()]["kind"] == "service" for i in items)
     try:
-        tax_rate = tax.burden_rate({"operation": "service_sale" if service else "goods_sale", "recipient": customer,
+        tax_rate = tax.burden_rate({"operation": "service_sale" if service else "sale", "recipient": customer,
                                     "date": date})
     except (tax.TaxError, ana.Error):     # no tax rules for this case: the line says the taxes were not estimated
         tax_rate = ZERO

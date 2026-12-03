@@ -584,13 +584,18 @@ def burden_rate(document, sample=Decimal("10000.00"), data=None):
     return (r["totals"]["amount"] / sample).quantize(Decimal("0.000001"))
 
 
-def with_drafts(drafts):
+def with_drafts(drafts, tables=()):
     """The rules in force plus draft rules as if active from a date — only in memory, for a scenario (spec 069, D2).
     `drafts`: [(rule id, from date)]. A draft takes the place of the active rules of the same tax and the same
-    criteria from that date on; with other criteria it sits beside them (the most specific wins, as always)."""
+    criteria from that date on; with other criteria it sits beside them (the most specific wins, as always).
+    `tables`: proposed table rows (spec 070) — each closes the row of the same table and key on the eve of its date."""
     base = load()
-    if not drafts:
+    if not drafts and not tables:
         return base
+    if not drafts:
+        return Data(taxes=base.taxes, rules=base.rules, tables=table_rows_with(base.tables, tables), attributes=base.attributes,
+                    values=base.values, indicators=list(base.indicators.values()),
+                    version=("scenario", base.version, (), canonical(list(tables))))
     ids = [int(i) for i, _ in drafts]
     rows = {r["id"]: r for r in ana.sql("SELECT id, tax, name, valid_from, valid_to, criteria, formulas, status, version "
                                         "FROM tax.rule WHERE id = ANY($1) AND status = 'draft'", ids)}
@@ -611,8 +616,28 @@ def with_drafts(drafts):
                     and (r.get("valid_to") is None or as_date(r["valid_to"]) > until):
                 r["valid_to"] = until
         rules.append(d)
-    return Data(taxes=base.taxes, rules=rules, tables=base.tables, attributes=base.attributes, values=base.values,
-                indicators=list(base.indicators.values()), version=("scenario", base.version, tuple(sorted(drafts, key=str))))
+    return Data(taxes=base.taxes, rules=rules, tables=table_rows_with(base.tables, tables), attributes=base.attributes,
+                values=base.values, indicators=list(base.indicators.values()),
+                version=("scenario", base.version, tuple(sorted(drafts, key=str)), canonical(list(tables))))
+
+
+def table_rows_with(current, proposed):
+    """Table rows with proposed ones (spec 070): a proposed row starts at its date and the row of the same table and
+    key that would still be valid then ends on the eve — the same thing the approval writes."""
+    if not proposed:
+        return current
+    rows = [dict(t) for t in current]
+    for p in proposed:
+        start = as_date(p["valid_from"])
+        for r in rows:
+            if r["table_name"] == p["table_name"] and str(r["key"]) == str(p["key"]) \
+                    and (r.get("valid_from") is None or as_date(r["valid_from"]) < start) \
+                    and (r.get("valid_to") is None or as_date(r["valid_to"]) >= start):
+                r["valid_to"] = start - datetime.timedelta(days=1)
+        rows.append({"table_name": p["table_name"], "key": str(p["key"]), "valid_from": start,
+                     "valid_to": as_date(p["valid_to"]) if p.get("valid_to") else None,
+                     "value": None if p.get("value") is None else Decimal(str(p["value"])), "data": dict(p.get("data") or {})})
+    return rows
 
 
 def account(role_target):
