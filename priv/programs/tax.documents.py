@@ -32,7 +32,7 @@ def calculate(parts, recipient, day, other_costs=None, label="documento"):
     or discount of the whole document) is spread over the parts by their totals. Returns the merged result, with the
     result of each part in `parts` (to be recorded)."""
     parts = [dict(p) for p in parts if p.get("items")]
-    if not parts:
+    if not parts or not engine.load().rules:          # no rule in force: nothing to calculate (one cached read)
         return {"taxes": [], "totals": {k: Decimal(0) for k in ("amount", "withheld", "credit", "charged")},
                 "net": Decimal(0), "postings": [], "parts": [], "explanation": []}
     if other_costs:

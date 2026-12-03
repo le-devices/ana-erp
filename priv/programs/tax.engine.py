@@ -453,13 +453,17 @@ def normalize(document, data):
     if rec_row is None and con_row and con_row.get("customer_id"):
         rec_row = _row("party", con_row["customer_id"])
     items = []
+    codes = sorted({str(it.get("code") or it.get("product")) for it in document.get("items") or []
+                    if it.get("code") or it.get("product")})
+    products = {r["code"]: json.loads(r["j"]) for r in ana.sql(
+        "SELECT code, row_to_json(p)::text AS j FROM base.product p WHERE code = ANY($1)", codes)} if codes else {}
     for it in document.get("items") or []:
         q = fx.dec(it.get("quantity", 1))
         price = fx.dec(it.get("unit_price", 0))
         disc = fx.dec(it.get("discount", 0))
         amount = fx.dec(it["amount"]) if it.get("amount") is not None else money(q * price - disc)
         code = it.get("code") or it.get("product")
-        prow = _row("item", code) if code else None
+        prow = products.get(str(code)) if code else None              # one read for all the items
         items.append({"amount": amount, "quantity": q, "unit_price": price, "discount": disc,
                       **{k: fx.dec(it[k]) for k in ACCESSORY if it.get(k) is not None},
                       "attributes": attributes_of(data, "item", code, prow, day, it.get("attributes"))})
