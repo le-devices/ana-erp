@@ -1,12 +1,16 @@
 # ana:description Legislação vigiada: perfil fiscal, coleta das fontes, prova, propostas, impacto e quatro olhos
 # ana:kind library
-"""Spec 070 (phase 1: T-070-01..06, 10). What the programs of the area share:
+"""Spec 070 (phase 1: T-070-01..06, 10; phase 2: T-070-07..09). What the programs of the area share:
 
 - profile(): the company's fiscal profile, computed (nothing is written, D2);
 - collect(source): reads one source by its connector, records what is new — a discarded publication keeps only its id
   and reason (D8) — and turns a relevant one into a proposal with its proof (D6);
 - fill / impact / submit / decide: the proposal over draft rules of spec 049 (D3). The calculation never changes before
-  a second person approves (RNF-070-01), and then only from the date of the norm (CA-070-03).
+  a second person approves (RNF-070-01), and then only from the date of the norm (CA-070-03);
+- suggest / apply_suggestion: the language model of the assistant reads the norm and suggests the proposal (D5) — a
+  person applies it; without a model the proposal stays manual;
+- open_task / sync_task: the review task of the tax group, due some days before the date of the norm and escalated to
+  the person who answers for taxes (D7).
 
 The text collected is untrusted data: it is stored and shown, never followed (D5). Nothing here executes what a
 publication says.
@@ -22,6 +26,7 @@ import re
 from decimal import Decimal
 
 from ana_lib.legislation import adapters
+from ana_lib.legislation import extraction
 from ana_lib.legislation import relevance
 from ana_lib.tax import admin
 from ana_lib.tax import engine
@@ -29,6 +34,9 @@ from ana_lib.tax import engine
 FOLDER = "/Fiscal/Legislação"
 EXCERPT_MAX = 4000
 FAILURES_FINDING = 3
+TAX_GROUP = "tax"
+READS_PER_RUN = 5                    # model readings in one collection (each one is a call that costs tokens)
+_reads = {"n": 0}
 
 
 def _j(v):
@@ -228,20 +236,27 @@ def propose(pid, source, item, base, words, prof):
     ana.sql_exec("UPDATE legislation.publication SET file_id = $2, sha256 = $3 WHERE id = $1", pid, int(f["file"]), sha)
     text = _plain(raw)
     passage = excerpt(text, words, sorted(prof["taxes"])) or item.get("summary") or ""
-    return ana.sql_value(
+    new = ana.sql_value(
         "INSERT INTO legislation.proposal (publication, title, excerpt, link, created_by) VALUES ($1, $2, $3, $4, $5) "
         "ON CONFLICT (publication) WHERE publication IS NOT NULL DO NOTHING RETURNING id",
         pid, item["title"][:300], passage, item.get("link"), ana.context.user)
+    if new:
+        open_task(new)
+        if _reads["n"] < READS_PER_RUN:
+            _reads["n"] += 1
+            suggest(new, text, prof)
+    return new
 
 
 # ---------------------------------------------------------------- proposals (D3)
 def get(proposal_id, lock=False):
     p = ana.sql_one("SELECT id, publication, title, excerpt, link, valid_from, confidence, extracted_by, status, changes, "
-                    "cases, impact, created_by, filled_by, submitted_by, decided_by, decided_at, decision_reason "
-                    "FROM legislation.proposal WHERE id = $1" + (" FOR UPDATE" if lock else ""), int(proposal_id))
+                    "cases, impact, created_at, created_by, filled_by, submitted_by, decided_by, decided_at, decision_reason, "
+                    "suggestion, task, escalated_at FROM legislation.proposal WHERE id = $1" + (" FOR UPDATE" if lock else ""), int(proposal_id))
     if not p:
         raise ana.Error("NOT_FOUND", f"proposta {proposal_id} não existe")
     p["changes"] = _j(p["changes"])
+    p["suggestion"] = _j(p["suggestion"]) if p["suggestion"] is not None else None
     return p
 
 
@@ -273,7 +288,7 @@ def _check_table(t):
     return {"table_name": name, "key": str(t["key"]).strip(), "value": value, "data": data}
 
 
-def fill(proposal_id, valid_from, rules=(), tables=(), title=None):
+def fill(proposal_id, valid_from, rules=(), tables=(), title=None, confidence="manual", extracted_by="manual"):
     """The person states what changes and from when (phase 1: manual; phase 2: suggested by a model, reviewed the same
     way). Rules become drafts copied from the rule in force (spec 049) with the date of the norm; tables, proposed rows.
     The test cases run at once (CA-070-01)."""
@@ -303,9 +318,10 @@ def fill(proposal_id, valid_from, rules=(), tables=(), title=None):
     changes = {"rules": ids, "tables": rows}
     cases = run_cases(ids, rows, day)
     ana.sql_exec("UPDATE legislation.proposal SET valid_from = $2, changes = $3::text::jsonb, cases = $4::text::jsonb, "
-                 "impact = NULL, filled_by = $5, title = COALESCE($6, title), confidence = 'manual', extracted_by = 'manual' "
+                 "impact = NULL, filled_by = $5, title = COALESCE($6, title), confidence = $7, extracted_by = $8 "
                  "WHERE id = $1", p["id"], day, engine.canonical(changes), engine.canonical(cases), ana.context.user,
-                 (title or "").strip()[:300] or None)
+                 (title or "").strip()[:300] or None, confidence, str(extracted_by)[:80])
+    sync_task(p["id"])
     return {"proposal": p["id"], "rules": ids, "tables": rows, "cases": cases}
 
 
@@ -383,6 +399,7 @@ def submit(proposal_id):
         raise ana.Error("LEGISLATION_STATE", "preencha a vigência e o que muda antes de enviar")
     ana.sql_exec("UPDATE legislation.proposal SET status = 'submitted', submitted_at = now(), submitted_by = $2 WHERE id = $1",
                  p["id"], ana.context.user)
+    sync_task(p["id"])
     return {"proposal": p["id"], "status": "submitted"}
 
 
@@ -393,6 +410,7 @@ def back_to_draft(proposal_id):
     _state(p, "submitted")
     ana.sql_exec("UPDATE legislation.proposal SET status = 'draft', submitted_at = NULL, submitted_by = NULL WHERE id = $1",
                  p["id"])
+    sync_task(p["id"])
     return {"proposal": p["id"], "status": "draft"}
 
 
@@ -413,6 +431,7 @@ def decide(proposal_id, approve, reason):
         _drop_drafts(p)
         ana.sql_exec("UPDATE legislation.proposal SET status = 'rejected', decided_at = now(), decided_by = $2, "
                      "decision_reason = $3 WHERE id = $1", p["id"], user, reason)
+        close_task(p["id"], "rejected", reason)
         return {"proposal": p["id"], "status": "rejected"}
     why = f"legislação vigiada, proposta {p['id']} ({p['title'][:120]}): {reason}"
     activated = []
@@ -436,6 +455,7 @@ def decide(proposal_id, approve, reason):
                  engine.canonical(_j(p["cases"]).get("changed", []) if p.get("cases") else []), user)
     ana.sql_exec("UPDATE legislation.proposal SET status = 'approved', decided_at = now(), decided_by = $2, "
                  "decision_reason = $3 WHERE id = $1", p["id"], user, reason)
+    close_task(p["id"], "approved", reason)
     return {"proposal": p["id"], "status": "approved", "rules": activated, "tables": len(p["changes"].get("tables", [])),
             "valid_from": p["valid_from"]}
 
@@ -449,9 +469,11 @@ def new_proposal(title, link=None, excerpt_text="", publication=None):
         raise ana.Error("INVALID_PARAMETER", "informe o título da norma")
     if link and not re.match(r"^https://", link):
         raise ana.Error("INVALID_PARAMETER", "o link da norma é um endereço https")
-    return ana.sql_value("INSERT INTO legislation.proposal (publication, title, excerpt, link, created_by) "
-                         "VALUES ($1, $2, $3, $4, $5) RETURNING id", publication, title[:300], (excerpt_text or "")[:EXCERPT_MAX],
-                         link, ana.context.user)
+    pid = ana.sql_value("INSERT INTO legislation.proposal (publication, title, excerpt, link, created_by) "
+                        "VALUES ($1, $2, $3, $4, $5) RETURNING id", publication, title[:300], (excerpt_text or "")[:EXCERPT_MAX],
+                        link, ana.context.user)
+    open_task(pid)
+    return pid
 
 
 def promote(publication_id):
@@ -477,3 +499,165 @@ def trace(rule_id):
         "p.cases, pub.id AS publication, pub.source, pub.link, pub.file_id, pub.sha256, pub.collected_at "
         "FROM tax.rule r JOIN legislation.proposal p ON p.id = r.proposal "
         "LEFT JOIN legislation.publication pub ON pub.id = p.publication WHERE r.id = $1", int(rule_id))
+
+
+# ---------------------------------------------------------------- reading by a language model (D5, T-070-07)
+def _value(name, default):
+    try:
+        v = ana.value(name)
+    except ana.Error:
+        return default
+    return default if v is None or v == "" else v
+
+
+def candidates(prof=None, text=""):
+    """What a reading may change: the rules in force of the taxes the company pays that the norm cites (all of the
+    company's when it cites none by name), and the rows in force of the tables those taxes use (named after them). Only
+    these are offered to the model, and only these pass validation."""
+    paid = (prof or profile())["taxes"]
+    taxes = relevance.taxes_cited(text, terms(), paid) or sorted(paid)
+    rules = [{"id": r["id"], "tax": r["tax"], "name": r["name"], "valid_from": r["valid_from"],
+              "formulas": [list(f) for f in _j(r["formulas"])]}
+             for r in ana.sql("SELECT id, tax, name, valid_from, formulas FROM tax.rule WHERE status = 'active' "
+                              "AND tax = ANY($1) AND valid_from <= current_date AND (valid_to IS NULL OR valid_to >= current_date) "
+                              "ORDER BY tax, id LIMIT 60", taxes)]
+    tables = {}
+    for t in ana.sql("SELECT table_name, key, value FROM tax.table_row WHERE (valid_from IS NULL OR valid_from <= current_date) "
+                     "AND (valid_to IS NULL OR valid_to >= current_date) AND split_part(table_name, '_', 1) = ANY($1) "
+                     "ORDER BY table_name, key LIMIT 400", sorted({x.split("_")[0] for x in taxes})):
+        tables.setdefault(t["table_name"], []).append([t["key"], t["value"]])
+    return rules, tables
+
+
+def _norm_text(p):
+    pub = ana.sql_one("SELECT file_id FROM legislation.publication WHERE id = $1", p["publication"]) if p["publication"] else None
+    if pub and pub["file_id"]:
+        try:
+            return _plain(ana.files.get(int(pub["file_id"]))["data"])
+        except ana.Error as e:
+            ana.log(f"prova da proposta {p['id']} ilegível ({e.message}): a leitura usa o trecho guardado")
+    return f"{p['title']}\n\n{p['excerpt']}"
+
+
+def suggest(proposal_id, text=None, prof=None):
+    """The model reads the norm and suggests the proposal (D5). The answer is validated against the schema and against
+    the rules and tables the company has; whatever it says is kept as a suggestion for a person — nothing changes. Off
+    (no model, or the company value turned off): None, and the proposal stays manual."""
+    p = get(proposal_id)
+    _state(p, "draft")
+    if _value("fiscal.legislacao_leitura_modelo", True) is False:
+        return None
+    text = text if text is not None else _norm_text(p)
+    rules, tables = candidates(prof, text)
+    now = datetime.datetime.now().isoformat(timespec="seconds")
+    try:
+        r = ana.extract(extraction.document(text),
+                        extraction.instructions(rules, tables), extraction.SCHEMA)
+    except ana.Error as e:
+        out = {"error": f"a leitura não respondeu: {e.message}", "at": now}
+    else:
+        if r is None:
+            return None
+        out = {"model": r.get("model"), "tokens_in": r.get("tokens_in"), "tokens_out": r.get("tokens_out"), "at": now}
+        try:
+            sug = extraction.validate(r.get("data"), rules, tables)
+            by_id = {x["id"]: x for x in rules}
+            for c in sug["rules"]:                     # the formulas of spec 049 parse, with the rest of the rule
+                cur = by_id[c["rule"]]
+                new = dict(c["formulas"])
+                admin.check_rule({"tax": cur["tax"], "name": cur["name"], "criteria": {},
+                                  "formulas": [[n, new.get(n, e)] for n, e in cur["formulas"]]})
+            out.update(sug)
+        except (extraction.SuggestionError, ana.Error) as e:
+            out["error"] = f"a leitura não foi aceita: {getattr(e, 'message', None) or e}"
+    ana.sql_exec("UPDATE legislation.proposal SET suggestion = $2::text::jsonb WHERE id = $1", p["id"], engine.canonical(out))
+    return out
+
+
+def apply_suggestion(proposal_id, title=None):
+    """A person takes the model's suggestion as the proposal (and becomes who filled it: another person approves)."""
+    p = get(proposal_id)
+    s = p["suggestion"]
+    if not s or s.get("error"):
+        raise ana.Error("LEGISLATION_STATE", "esta proposta não tem sugestão da leitura para aplicar")
+    if not s.get("valid_from") or not (s.get("rules") or s.get("tables")):
+        raise ana.Error("LEGISLATION_STATE", "a leitura não achou a vigência ou o que muda: preencha à mão")
+    return fill(p["id"], s["valid_from"], s.get("rules") or [], s.get("tables") or [], title,
+                confidence=s["confidence"], extracted_by=s.get("model") or "modelo")
+
+
+# ---------------------------------------------------------------- review task (D7, T-070-09)
+def deadline(valid_from, created=None, today=None):
+    """(due, warn): escalated N days before the date of the norm (fiscal.legislacao_escalar_dias), warned five days
+    before that; without a date yet, due in fiscal.legislacao_prazo_dias from the creation."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    if valid_from:
+        days = int(_value("fiscal.legislacao_escalar_dias", 5))
+        due = datetime.datetime.combine(engine.as_date(valid_from) - datetime.timedelta(days=days), datetime.time(9),
+                                        tzinfo=now.tzinfo)
+    else:
+        due = (created or now) + datetime.timedelta(days=int(_value("fiscal.legislacao_prazo_dias", 15)))
+    warn = due - datetime.timedelta(days=5)
+    return due, (warn if warn > now else None)
+
+
+def _task_text(p):
+    if p["status"] == "submitted":
+        return (f"Decidir a proposta de legislação {p['id']}: {p['title'][:120]}",
+                f"Enviada por {p['submitted_by']}. Outra pessoa do fiscal confere o trecho, os casos e o impacto e aprova "
+                "ou recusa (quatro olhos).")
+    return (f"Revisar a norma {p['id']}: {p['title'][:120]}",
+            "Leia o trecho e a prova, confira a sugestão da leitura (se houver), preencha a vigência e o que muda e envie "
+            "para outra pessoa aprovar.")
+
+
+def open_task(proposal_id):
+    p = get(proposal_id)
+    name, instructions = _task_text(p)
+    task = ana.sql_value(
+        "SELECT automation.create_task($1, 'human', 'legislation_proposal', $2, NULL, NULL, $3, $4, 'legislation.proposal', "
+        "$5::jsonb, $6::jsonb, $7::jsonb, NULL, 2, $8)",
+        name, str(p["id"]), TAX_GROUP, instructions, json.dumps({"proposal": p["id"]}),
+        json.dumps({"title": p["title"], "link": p["link"]}),
+        json.dumps([{"label": "Abrir a proposta", "program": "legislation.proposal", "params": {"proposal": p["id"]}}]),
+        ana.context.user)
+    ana.sql_exec("UPDATE legislation.proposal SET task = $2 WHERE id = $1", p["id"], task)
+    _set_deadline(task, p)
+    return task
+
+
+def _set_deadline(task, p):
+    due, warn = deadline(p["valid_from"], p.get("created_at"))
+    target = ana.sql_value("SELECT legislation.escalation_target($1)", str(_value("fiscal.responsavel", "")))
+    ana.sql_exec("UPDATE bpm.task SET due_at = $2, warn_at = $3, warned = false, escalated = false, "
+                 "escalate = $4::jsonb WHERE id = $1 AND status IN ('ready', 'waiting')", task, due, warn,
+                 json.dumps({"mode": "notify", "to": target} if target else {"mode": "notify"}))
+
+
+def sync_task(proposal_id):
+    """The task follows the proposal: its name and instructions by the state, its deadline by the date of the norm."""
+    p = ana.sql_one("SELECT id, title, status, valid_from, submitted_by, created_at, task FROM legislation.proposal "
+                    "WHERE id = $1", int(proposal_id))
+    if not p or not p["task"]:
+        return
+    name, instructions = _task_text(p)
+    ana.sql_exec("UPDATE bpm.task SET name = $2, instructions = $3 WHERE id = $1 AND status IN ('ready', 'waiting') "
+                 "AND (name <> $2 OR instructions <> $3)", p["task"], name, instructions)
+    cur = ana.sql_one("SELECT due_at FROM bpm.task WHERE id = $1 AND status IN ('ready', 'waiting')", p["task"])
+    if cur:
+        due, _ = deadline(p["valid_from"], p["created_at"])
+        if cur["due_at"] != due:
+            _set_deadline(p["task"], p)
+
+
+def close_task(proposal_id, outcome, comment):
+    ana.sql_exec("UPDATE bpm.task t SET status = 'done', how = 'manual', done_by = $2, outcome = $3, comment = $4, "
+                 "assignee = COALESCE(t.assignee, $2), finished_at = now() FROM legislation.proposal p "
+                 "WHERE p.id = $1 AND t.id = p.task AND t.status IN ('ready', 'waiting')",
+                 int(proposal_id), ana.context.user, outcome, (comment or "")[:1000] or None)
+
+
+def mark_escalated():
+    """The proposals whose task the engine escalated (it writes only when one was)."""
+    return ana.sql("UPDATE legislation.proposal p SET escalated_at = now() FROM bpm.task t WHERE t.id = p.task "
+                   "AND t.escalated AND p.escalated_at IS NULL AND p.status IN ('draft', 'submitted') RETURNING p.id")

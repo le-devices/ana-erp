@@ -239,10 +239,16 @@ def package_status(name):
 
 def apply_package(name, reason, confirm=False):
     """Compares the package with what is active, runs the cases with both and applies (CA-049-04)."""
-    require_tax()
     pkg = load_package(name)
-    content = package_content(pkg)
-    pname = pkg.NAME
+    return apply_content(pkg.NAME, package_content(pkg), reason, confirm)
+
+
+def apply_content(pname, content, reason, confirm=False):
+    """The application itself, for a package's content (the official package of spec 066 arrives as content too)."""
+    require_tax()
+    content = {**{k: [] for k in ("accounts", "attributes", "indicators", "taxes", "tables", "rules", "cases", "codes")},
+               **content}
+    content.setdefault("version", "")
     data = engine.load()
     existing = {(r["package_key"], str(r["valid_from"])): r for r in
                 ana.sql("SELECT id, package_key, valid_from, criteria, formulas, name, status FROM tax.rule "
@@ -264,7 +270,15 @@ def apply_package(name, reason, confirm=False):
         add.append({**r, "id": tmp_id, "status": "active", "version": 1, "criteria": r.get("criteria", {})})
         tmp_id -= 1
     retire += [r["id"] for k, r in existing.items() if r["id"] not in keep and r["id"] not in retire]
-    tables = [t for t in data.tables if t.get("package") != pname] + [dict(t) for t in clipped_by_proposals(content["tables"])]
+    # Spec 070 (D4, T-070-08): the changes approved here from a norm that the package brings again — the same one is
+    # replaced by the package's; a different one keeps ours in force (the package's is held) and becomes a task.
+    from ana_lib.legislation import official
+    rec = official.plan(pname, content, add, data)
+    add = [r for r in add if r["id"] not in rec["hold"]]
+    retire += rec["retire"]
+    tables = ([t for t in data.tables if t.get("package") != pname
+               and (t["table_name"], str(t["key"]), str(t.get("valid_from"))) not in rec["adopt_rows"]]
+              + [dict(t) for t in clipped_by_proposals(content["tables"], rec["adopt_rows"])])
     attrs = {(a["entity"], a["code"]): a for a in data.attributes}
     for a in content["attributes"]:
         attrs[(a["entity"], a["code"])] = a
@@ -283,8 +297,9 @@ def apply_package(name, reason, confirm=False):
     diffs = compare(before, after)
     if diffs and not confirm:
         return {"applied": False, "needs_confirmation": True, "differences": diffs, "cases": len(before),
-                "rules_new": len(add), "rules_retired": len(retire)}
-    _write_package(pname, content, add, retire, reason)
+                "rules_new": len(add), "rules_retired": len(retire), "reconciliation": official.summary(rec)}
+    _write_package(pname, content, add, [r for r in retire if r not in rec["retire"]], reason, rec["adopt_rows"])
+    official.record(pname, content["version"], rec, reason)
     case_results = []
     after_cases = run_all(engine.load())
     for cid, (case, got) in after_cases.items():
@@ -295,10 +310,11 @@ def apply_package(name, reason, confirm=False):
                  "VALUES ('package', $1, $2, $3, $4::text::jsonb, $5)",
                  f"package:{pname}@{content['version']}", reason, len(after_cases), engine.canonical(diffs), ana.context.user)
     return {"applied": True, "package": pname, "version": content["version"], "rules_new": len(add),
-            "rules_retired": len(retire), "differences": diffs, "cases": len(after_cases), "case_failures": case_results}
+            "rules_retired": len(retire), "differences": diffs, "cases": len(after_cases), "case_failures": case_results,
+            "reconciliation": official.summary(rec)}
 
 
-def _write_package(pname, content, add, retire, reason):
+def _write_package(pname, content, add, retire, reason, adopt_rows=frozenset()):
     user = ana.context.user
     for a in content.get("accounts", []):      # accounts the package needs; the company's choices are never overwritten
         ana.sql_exec("INSERT INTO finance.account (code, description, nature, postable, cost_center_policy) "
@@ -327,7 +343,7 @@ def _write_package(pname, content, add, retire, reason):
                      i["code"], i["kind"], engine.canonical(i["definition"]), i.get("description", ""), pname)
     ana.sql_exec("DELETE FROM tax.table_row WHERE package = $1", pname)
     if content["tables"]:
-        rows = clipped_by_proposals(content["tables"])
+        rows = clipped_by_proposals(content["tables"], adopt_rows)
         ana.sql_batch("INSERT INTO tax.table_row (table_name, key, valid_from, valid_to, value, data, package, updated_by) "
                       "VALUES ($1, $2, $3, $4, $5, $6::text::jsonb, $7, $8)",
                       [[t["table_name"], str(t["key"]), _date(t.get("valid_from")), _date(t.get("valid_to")),
@@ -360,13 +376,14 @@ def _write_package(pname, content, add, retire, reason):
                  "applied_by = EXCLUDED.applied_by", pname, content["version"], package_hash(content), user)
 
 
-def clipped_by_proposals(rows):
-    """Spec 070 (D4, phase 1): a table row approved from a legislation proposal stays — the package's row of the same
-    table and key ends on the eve of it (or is left out if it would start after). The reconciliation of phase 2 decides
-    when the official package brings the same change."""
+def clipped_by_proposals(rows, adopted=frozenset()):
+    """Spec 070 (D4): a table row approved from a legislation proposal stays — the package's row of the same table and
+    key ends on the eve of it (or is left out if it would start after). `adopted`: (table, key, date) of the local rows
+    the package replaces (the same change, or adopted by the tax area — legislation.official): those do not clip."""
     local = {}
     for r in ana.sql("SELECT table_name, key, valid_from, valid_to FROM tax.table_row WHERE proposal IS NOT NULL"):
-        local.setdefault((r["table_name"], r["key"]), []).append(r)
+        if (r["table_name"], r["key"], str(r["valid_from"])) not in adopted:
+            local.setdefault((r["table_name"], r["key"]), []).append(r)
     if not local:
         return rows
     out = []

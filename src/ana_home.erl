@@ -295,15 +295,29 @@ join(Bs) -> iolist_to_binary(lists:join(<<", ">>, Bs)).
 %% The product's blocks of "Visão geral", added once — never again if the company removes them.
 -spec ensure_product_blocks() -> {ok, binary()}.
 ensure_product_blocks() ->
-    case ana_db:one("SELECT id FROM ana_system.home_space WHERE name = $1 AND NOT product_blocks", [<<"Visão geral"/utf8>>]) of
+    %% Each product space gets its blocks once (never again, if the company removes them). Spec 070 (D7): the "Fiscal"
+    %% space, for the tax group, with the changes of legislation coming into force in 90 days.
+    Spaces = [{<<"Visão geral"/utf8>>,
+               [{1, <<"Pedidos com falta">>, <<"sales.shortages">>, #{}, <<"sales.indicator_shortages">>, <<"medium">>},
+                {2, <<"Títulos vencidos"/utf8>>, <<"finance.credit_report">>, #{}, <<"finance.indicator_overdue">>, <<"medium">>},
+                {3, <<"Compras a aprovar">>, <<"supply.workbench">>, #{}, <<"supply.indicator_approvals">>, <<"medium">>}]},
+              {<<"Fiscal">>,
+               [{1, <<"Mudanças a vigorar em 90 dias"/utf8>>, <<"legislation.overview">>, #{<<"view">> => <<"upcoming">>},
+                 <<"legislation.indicator_upcoming">>, <<"wide">>}]}],
+    N = lists:sum([product_blocks(Name, Blocks) || {Name, Blocks} <- Spaces]),
+    case N of
+        0 -> {ok, <<"nada a fazer">>};
+        _ -> {ok, unicode:characters_to_binary(io_lib:format("~b bloco(s) do produto no painel", [N]))}
+    end.
+
+product_blocks(Name, Blocks) ->
+    case ana_db:one("SELECT id FROM ana_system.home_space WHERE name = $1 AND NOT product_blocks", [Name]) of
         {ok, #{<<"id">> := Space}} ->
-            Blocks = [{1, <<"Pedidos com falta">>, <<"sales.shortages">>, <<"sales.indicator_shortages">>},
-                      {2, <<"Títulos vencidos"/utf8>>, <<"finance.credit_report">>, <<"finance.indicator_overdue">>},
-                      {3, <<"Compras a aprovar">>, <<"supply.workbench">>, <<"supply.indicator_approvals">>}],
-            N = length([ok || {Pos, Title, Prog, Ind} <- Blocks, routine(Prog), is_indicator(Ind),
+            N = length([ok || {Pos, Title, Prog, Params, Ind, Size} <- Blocks, routine(Prog), is_indicator(Ind),
                               {ok, 1} =:= ana_db:exec("INSERT INTO ana_system.home_block (space_id, position, title, program, "
-                                                      "indicator) VALUES ($1, $2, $3, $4, $5)", [Space, Pos, Title, Prog, Ind])]),
+                                                      "params, indicator, size) VALUES ($1, $2, $3, $4, $5::text::jsonb, $6, $7)",
+                                                      [Space, Pos, Title, Prog, iolist_to_binary(json:encode(Params)), Ind, Size])]),
             _ = ana_db:exec("UPDATE ana_system.home_space SET product_blocks = true WHERE id = $1", [Space]),
-            {ok, unicode:characters_to_binary(io_lib:format("~b bloco(s) do produto no painel", [N]))};
-        _ -> {ok, <<"nada a fazer">>}
+            N;
+        _ -> 0
     end.

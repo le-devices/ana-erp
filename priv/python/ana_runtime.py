@@ -613,6 +613,16 @@ def make_ana_module(channel, output, context):
         """True when the user of this execution may run `program` (role, groups, license) — spec 050."""
         return channel.request("can_run", {"program": str(program)}) is True
 
+    def extract(document, instructions, schema):
+        """One structured reading of `document` by the assistant's language model (spec 052/070, D5): no tools, the
+        answer is only a JSON object in `schema` — {data, model, tokens_in, tokens_out}. The document is sent as data,
+        never as instruction; validate `data` again before using it. None when the assistant is off or in a rehearsal."""
+        r = channel.request("extract", {"document": str(document or ""), "instructions": str(instructions or ""),
+                                        "schema": dict(schema)})
+        if not isinstance(r, dict) or r.get("off") or r.get("held"):
+            return None
+        return r
+
     def remote(system, function, **params):
         """Call an exposed program on a registered remote system (RF-003-08)."""
         return channel.request("remote", {"system": system, "function": function, "params": params})
@@ -1002,6 +1012,7 @@ def make_ana_module(channel, output, context):
     m.Selection = Selection
     m.remote = remote
     m.http = http
+    m.extract = extract
     m.send = send
     m.send_email = send_email
     m.files = Files()
