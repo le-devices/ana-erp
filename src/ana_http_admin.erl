@@ -212,6 +212,23 @@ route(<<"PUT">>, [<<"connectors">>, Name, <<"secrets">>, Key], U, Req) ->
     with_body(Req, fun(B, R) -> reply(ana_connectors:put_secret(Name, Key, B, U), R) end);
 route(<<"DELETE">>, [<<"connectors">>, Name, <<"secrets">>, Key], U, Req) ->
     reply(ana_connectors:delete_secret(Name, Key, U), Req);
+%% --- Government channel (spec 072): A1 certificates, services, transmissions ------------
+route(<<"GET">>, [<<"gov">>, <<"certificates">>], _U, Req) ->
+    reply(ana_gov_admin:certificates(), Req);
+route(<<"POST">>, [<<"gov">>, <<"certificates">>], U, Req) ->
+    with_body(Req, fun(B, R) -> reply(ana_gov_admin:load_certificate(B, U), R) end);
+route(<<"POST">>, [<<"gov">>, <<"certificates">>, Id, <<"test">>], U, Req) ->
+    with_id(Id, Req, fun(N) -> reply(ana_gov_admin:test_certificate(N, U), Req) end);
+route(<<"POST">>, [<<"gov">>, <<"certificates">>, Id, <<"revoke">>], U, Req) ->
+    with_id(Id, Req, fun(N) -> with_body(Req, fun(B, R) -> reply(ana_gov_admin:revoke_certificate(N, B, U), R) end) end);
+route(<<"GET">>, [<<"gov">>, <<"services">>], _U, Req) ->
+    reply(ana_gov_admin:services(), Req);
+route(<<"PUT">>, [<<"gov">>, <<"services">>, Code], U, Req) ->
+    with_body(Req, fun(B, R) -> reply(ana_gov_admin:save_service(Code, B, U), R) end);
+route(<<"GET">>, [<<"gov">>, <<"transmissions">>], _U, Req) ->
+    reply(ana_gov_admin:transmissions(ana_http:qs_map(Req)), Req);
+route(<<"GET">>, [<<"gov">>, <<"states">>], _U, Req) ->
+    reply({ok, ana_gov:states()}, Req);
 route(<<"GET">>, [<<"integrations">>, <<"stats">>], _U, Req) ->
     reply(ana_integration:stats(), Req);
 route(<<"GET">>, [<<"integrations">>, <<"messages">>], _U, Req) ->

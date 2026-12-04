@@ -46,6 +46,9 @@ init([]) ->
             worker(ana_call_log, []),     % spec 062 (T-062-11): connector calls written in batches
             #{id => ana_connector_sup, start => {ana_connector_sup, start_link, []}, type => supervisor},
             worker(ana_integration, []),
+            #{id => ana_gov_cert_sup, start => {ana_gov_cert_sup, start_link, []}, type => supervisor},
+            #{id => ana_gov_worker_sup, start => {ana_gov_worker_sup, start_link, []}, type => supervisor},
+            worker(ana_gov, []),
             worker(ana_analytics, []),
             worker(ana_retention, []),
             worker(ana_params, [])],      % spec 077: temporary parameter changes go back by themselves

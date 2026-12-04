@@ -79,7 +79,10 @@ routines() ->
       <<"Fornecedores certificados (spec 071): consulta as listas públicas restritivas no prazo de cada uma e bloqueia quem aparece nelas até a revisão de uma pessoa."/utf8>>},
      %% Spec 071 (D5): the monthly totals of emissions grow by the new facts; nothing new, nothing written.
      {<<"carbono.totais">>, <<"carbon.refresh">>, #{}, <<"*/15 * * * *">>,
-      <<"Emissões (spec 071): atualiza os totais por mês, escopo e item com os recebimentos, apontamentos e expedições novos."/utf8>>}].
+      <<"Emissões (spec 071): atualiza os totais por mês, escopo e item com os recebimentos, apontamentos e expedições novos."/utf8>>},
+     %% Spec 072 (T-072-02): steps of 60/30/15/7 days before the A1 certificate expires, each once.
+     {<<"governo.certificado">>, <<"gov.cert_watch">>, #{}, <<"20 6 * * *">>,
+      <<"Governo (spec 072): avisa o vencimento do certificado digital A1 aos 60, 30, 15 e 7 dias, com uma tarefa para o grupo Governo."/utf8>>}].
 
 ensure_routines() ->
     case ana_db:one("SELECT username FROM ana_system.app_user WHERE role = 'admin' AND active AND kind <> 'robot' "

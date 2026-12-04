@@ -29,7 +29,7 @@ PKCS#12 sozinho (`ana_pkcs12`):
 
 - DER do `PFX` → `AuthenticatedSafe` → `SafeContents` → `SafeBag`, com um decodificador DER mínimo (as estruturas são
   poucas e fixas);
-- **cifras aceitas**:
+- **cifras aceitas** (`ana_pkcs12`, conferido com arquivos do OpenSSL 3 e com os vetores da RFC 7292):
   - PBES2 (PBKDF2-HMAC-SHA1/SHA256 + AES-128/256-CBC), padrão do OpenSSL 3 e das ACs atuais;
   - PBE do PKCS#12 (RFC 7292, apêndice B) com 3DES e RC2-40, comuns em arquivos de ACs brasileiras e de navegadores
     antigos. O `crypto` do OTP 27 tem `des_ede3_cbc` e `rc2_cbc`;
@@ -44,8 +44,12 @@ PKCS#12 sozinho (`ana_pkcs12`):
   ou com o procurador informado;
 - a cadeia vai junto, guardada.
 
+**Carga.** O administrador envia o arquivo e a senha pela API de administração (`POST /api/admin/gov/certificates`), como
+os segredos dos conectores: o arquivo vai direto ao núcleo e nunca passa pelo repositório de arquivos nem por um programa.
+
 **Guarda.** Tabela `gov.certificate`:
-- o arquivo e a senha cifrados pelo `ana_vault`, com dado autenticado `gov-cert:<id>`;
+- o arquivo e a senha cifrados pelo `ana_vault`, cada um com o seu dado autenticado (`gov-cert:<id>:file` e
+  `gov-cert:<id>:password`): um valor trocado de linha ou de coluna não abre;
 - metadados abertos: titular, documento, emissor, série, validade, obrigações que cobre e situação (`testing`,
   `active`, `replaced`, `revoked`).
 
@@ -53,9 +57,10 @@ Nenhuma função SQL nem programa lê o arquivo ou a senha. `ana.gov` só pede a
 tentativa de um programa de ler o certificado (`ana.files`, SQL nas colunas cifradas, `ana.gov.certificate_file`) é
 recusada e auditada (CA-072-05). As colunas cifradas não têm `GRANT` para `ana_exec`/`ana_read`.
 
-**Em memória.** A chave decifrada fica no estado de um processo do núcleo por certificado (`ana_gov_cert`), carregada
-na primeira assinatura e descartada depois de 10 minutos sem uso. Ela nunca é passada a outro processo, porque a
-assinatura é feita dentro dele.
+**Em memória.** A chave decifrada fica no estado de um processo do núcleo por certificado e nó (`ana_gov_cert`),
+carregada no primeiro uso e descartada depois de 10 minutos sem uso (ou na hora, em todos os nós, quando o certificado é
+substituído ou revogado). A assinatura é feita dentro dele; o único outro detentor é a conexão TLS que o núcleo abre
+com ela até o serviço do governo.
 
 ## Vigilância (T-072-02)
 
@@ -71,32 +76,38 @@ Arquivo inválido (senha errada, CNPJ diferente, vencido) nem é gravado (CA-072
 ## Assinatura XML e conexão (T-072-03)
 
 `ana_xmldsig` assina XML envelopado com:
-- canonicalização C14N 1.0 (inclusiva, sem comentários), escrita sobre a árvore do `xmerl`: namespaces declarados no
-  elemento em que aparecem, atributos em ordem, texto e atributos escapados como a norma pede;
+- canonicalização C14N 1.0 (inclusiva, sem comentários) sobre um leitor de XML próprio e estrito (`ana_xml`: sem DTD,
+  só as entidades da norma), que guarda a posição de cada elemento para inserir a assinatura no texto original. Os
+  exemplos da própria recomendação do W3C estão nos testes;
 - transformações `enveloped-signature` + `c14n`;
 - `SignatureMethod` RSA-SHA1 (NF-e/NFS-e) ou RSA-SHA256 (eSocial, EFD-Reinf), conforme o pacote do serviço, e
   `X509Data` com o certificado.
 
-A conferência é independente: os testes verificam a assinatura em Python com `cryptography` e a canonicalização da
-biblioteca padrão (`xml.etree.ElementTree.canonicalize`), outra implementação.
+A conferência é independente: os testes verificam a assinatura em Python com a canonicalização C14N 1.0 da libxml2
+(`lxml`) e o RSA da `cryptography` (`tests/integration/xmldsig_verify.py`). A `ElementTree.canonicalize` da biblioteca
+padrão não serve, porque é C14N 2.0.
+
+A conexão é HTTPS com uma requisição por conexão (`ana_gov_http`), para separar as duas falhas que importam: "não saiu"
+(conexão, aperto de mão, escrita), que pode ser reenviado, e "saiu sem resposta", que é consultado antes.
 
 A conexão é HTTPS com o certificado do cliente (`ssl`, chave em memória) e a cadeia do servidor validada contra as raízes do
 serviço: ICP-Brasil nos pacotes da fase 2, ou a raiz do simulador nos testes. Raiz própria só é aceita em serviço de
 ambiente de teste.
 
-**Medida (RNF-072-03).** A bateria `baseline` assina um documento de 50 itens 200 vezes e exige p95 < 150 ms.
+**Medida (RNF-072-03).** O EUnit assina um documento de 50 itens 50 vezes e exige p95 < 150 ms.
 
 ## Transmissão confiável (T-072-06)
 
 Tabela `gov.transmission`, uma linha por documento:
 - `obligation`, `service`, `doc_key` (a chave do documento, única por obrigação), `ordering_key` e `status`;
-- `status` vai de `queued` a `signed`, `sent`, `unknown` (enviado sem retorno), `authorized`, `rejected`, `processing`
-  (com recibo), `unavailable` ou `failed`;
+- `status` vai de `queued` a `signed`, `sent` (gravado antes de os bytes saírem), `unknown` (enviado sem retorno),
+  `authorized`, `rejected`, `processing` (com recibo), `unavailable` (o serviço não recebeu) ou `failed`;
 - `attempts`, `next_at`, `lease_until` e `node`;
 - `receipt` (recibo), `protocol`, `code`, `message`, `signed_file`, `response_file` e `sha256`.
 
 `ana.gov.submit(obligation, doc_key, xml, …)` grava a linha na transação do programa: se o programa desfaz, nada vai.
-Antes do envio, o núcleo assina e guarda o documento assinado (RNF-072-02).
+Antes do envio, o núcleo assina e guarda o documento assinado (RNF-072-02); o XML sem assinatura sai da linha, e o
+assinado fica só na guarda.
 
 **Um processo por serviço** (`ana_gov_worker`, como os conectores da spec 062) pega as linhas vencidas com
 arrendamento:
@@ -123,7 +134,8 @@ período, CNPJ e situação (`gov.archive_search`).
 
 ## Simulador (T-072-12)
 
-`tests/simulators/gov_sim.py` usa só a biblioteca padrão e roda no executor do CI:
+`tests/integration/gov_sim.py` usa só a biblioteca padrão e roda num contêiner ao lado, na rede do `docker compose`
+(apelido `gov-sim`), como o servidor de e-mail de teste da spec 044:
 - HTTPS com certificado de cliente obrigatório;
 - serviços no formato SOAP 1.2 da NF-e: status, autorização e consulta por chave. As respostas seguem o leiaute oficial
   (`cStat` 100 autorizado, 204 duplicidade, 225 falha no esquema, 108 fora do ar…);
@@ -131,13 +143,14 @@ período, CNPJ e situação (`gov.archive_search`).
   que processa e corta a conexão sem responder;
 - registra o que recebeu, para os testes conferirem que não houve duplicidade.
 
-Os testes geram a raiz, o certificado do servidor e o A1 do cliente com `cryptography` (instalada no executor). Nada
-de chave entra no repositório. O núcleo alcança o simulador pelo `host.docker.internal` (`extra_hosts: host-gateway` no
-`docker-compose.yml`).
+Os testes geram a raiz, o certificado do servidor e os A1 do cliente (com o CNPJ no `otherName` 2.16.76.1.3.3, como os
+da ICP-Brasil; um com 3DES e outro com AES) pelo `openssl` do executor. Nada de chave entra no repositório.
 
 ## Dados (migração 103, esquema `gov`)
 
-- `gov.certificate`, `gov.certificate_use`: a auditoria de cada uso — quem, qual documento, assinatura ou conexão.
+- `gov.certificate` e `gov.certificate_use`: os eventos do certificado (carga, recusa, teste, ativação, substituição,
+  revogação, leitura recusada, aviso). O uso em cada documento fica na própria transmissão (`certificate_id`,
+  `signed_at`): uma escrita por documento, não duas (spec 063).
 - `gov.service`: código, órgão, UF, ambiente e URLs (status, envio, consulta). Também o perfil de mensagem (`nfe_soap`,
   por enquanto), o algoritmo de assinatura, as raízes de confiança e o limite por minuto. Os serviços reais chegam em
   pacote na fase 2.
