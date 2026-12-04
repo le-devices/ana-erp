@@ -225,10 +225,35 @@ def submission_folder(party_id):
 
 
 def replace_older(cert):
-    """A certification approved now replaces the older valid ones of the same type of the same supplier."""
+    """A certification approved now replaces the older valid ones of the same type of the same supplier — a footprint
+    declaration (spec 071, D2) only the one of the same item."""
     ana.sql_exec("UPDATE supplier.certification SET status = 'replaced' WHERE party_id = $1 AND cert_type = $2 "
-                 "AND status = 'valid' AND id <> $3 AND valid_until <= $4",
-                 cert["party_id"], cert["cert_type"], cert["id"], cert["valid_until"])
+                 "AND status = 'valid' AND id <> $3 AND valid_until <= $4 AND product_id IS NOT DISTINCT FROM $5",
+                 cert["party_id"], cert["cert_type"], cert["id"], cert["valid_until"], cert.get("product_id"))
+
+
+DECLARATION = "CARBON_DECL"
+DECLARED_PER = ("kg", "unit", "brl")
+
+
+def declaration(cert_type, product, declared_kg_co2e, declared_per):
+    """Spec 071 (D2): a footprint declaration names the item and the declared value; other documents do not."""
+    if cert_type != DECLARATION:
+        if product is not None or declared_kg_co2e is not None or declared_per is not None:
+            raise ana.Error("INVALID_PARAMETER", "item e valor declarado só valem para a declaração de pegada (CARBON_DECL)")
+        return None, None, None
+    if product is None or declared_kg_co2e is None or not declared_per:
+        raise ana.Error("INVALID_PARAMETER", "a declaração de pegada pede o item, o valor (kg CO₂e) e a unidade (kg, unit ou brl)")
+    per = str(declared_per).strip().lower()
+    if per not in DECLARED_PER:
+        raise ana.Error("INVALID_PARAMETER", "unidade da declaração: kg, unit (unidade) ou brl (real)")
+    if declared_kg_co2e < 0:
+        raise ana.Error("INVALID_PARAMETER", "o valor declarado não pode ser negativo")
+    pid = ana.sql_value("SELECT id FROM base.product WHERE code = upper(btrim($1::text)) OR id::text = btrim($1::text) "
+                        "ORDER BY code = upper(btrim($1::text)) DESC LIMIT 1", str(product))
+    if not pid:
+        raise ana.Error("INVALID_PARAMETER", f"item {product} não existe")
+    return pid, declared_kg_co2e, per
 
 
 # ---------------------------------------------------------------- public lists (D9, CA-071-06)

@@ -113,7 +113,8 @@ def main(order, line=None, quantity=None, price=None, document=None, note=None, 
         movement = expense = None
         if dest == "stock":
             movement = next(moves)
-            move_rows.append([movement, l["product_id"], o["warehouse_id"], qty, doc, ana.context.user, str(unit)])
+            move_rows.append([movement, l["product_id"], o["warehouse_id"], qty, doc, ana.context.user, str(unit),
+                              o["supplier_id"]])
         elif dest == "project":
             expense = next(expenses)
             exp_rows.append([expense, l["project_id"], KIND_OF_EXPENSE[l["kind"]], f"{l['description']} ({doc})",
@@ -122,8 +123,10 @@ def main(order, line=None, quantity=None, price=None, document=None, note=None, 
         rows.append({"linha": n, "item": l["code"], "quantidade": qty, "unitário": unit, "valor": amount,
                      "destino": {"project": "projeto", "stock": "estoque", "service": "aceite de serviço"}[dest]})
     if move_rows:
+        # Spec 071 (D3): the stock carries the footprint of the purchase — the same choice of factor as the receipt line's.
         ana.sql_batch("INSERT INTO inventory.stock_movement (id, product_id, warehouse_id, quantity, kind, document, created_by, "
-                      "  reason, unit_cost) VALUES ($1, $2, $3, $4, 'in', $5, $6, 'purchase', $7::numeric)", move_rows)
+                      "  reason, unit_cost, unit_co2e) VALUES ($1, $2, $3, $4, 'in', $5, $6, 'purchase', $7::numeric, "
+                      "  (SELECT kg_per_unit FROM carbon.item_intensity($2, $8, current_date, $7::numeric)))", move_rows)
     if exp_rows:
         ana.sql_batch("INSERT INTO projects.expense (id, project_id, kind, description, supplier_id, product_id, quantity, "
                       "  unit_cost, rebillable, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)", exp_rows)

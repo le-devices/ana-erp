@@ -21,7 +21,7 @@ def main(certification, approve, note=None):
         raise ana.Error("INVALID_PARAMETER", "diga ao fornecedor por que o documento foi recusado")
     c = ana.sql_one("UPDATE supplier.certification SET status = $2, reviewed_by = $3, reviewed_at = now(), review_note = $4 "
                     "WHERE id = $1 AND status = 'pending_review' "
-                    "RETURNING id, party_id, cert_type, valid_until, status",
+                    "RETURNING id, party_id, cert_type, valid_until, status, product_id",
                     int(certification), "valid" if approve else "rejected", ana.context.user, note)
     if not c:
         raise ana.Error("INVALID_STATE", f"certificação {certification} não aguarda conferência")

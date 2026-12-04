@@ -13,5 +13,6 @@ Fase 2 — carbono
 - [ ] T-071-06 Declaração de pegada pelo fornecedor (RF-071-02, D2, CA-071-02)
 - [ ] T-071-07 Emissão no fato (compra, frete, produção), por escopo, gravada uma vez (RF-071-03, RF-071-04, D3–D5, RNF-071-01, RNF-071-02, CA-071-01)
 - [ ] T-071-08 Propagação até o lote, o número de série e a venda; totais incrementais (RF-071-03, D5, RNF-071-04)
+- [ ] T-071-08b Pegada por lote e número de série, com a genealogia da spec 054 (depende da 054)
 - [ ] T-071-09 Recálculo do passado em lote com prévia (RF-071-04, CA-071-07)
 - [ ] T-071-10 Relatórios, ficha do lote e painel (RF-071-09, D10)

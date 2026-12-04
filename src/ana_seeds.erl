@@ -76,7 +76,10 @@ routines() ->
       <<"Fornecedores certificados (spec 071): avisa as certificações a vencer, pede a renovação ao fornecedor e transforma as ordens de quem ficou bloqueado em tarefas de Compras."/utf8>>},
      %% Spec 071 (D9): only the public lists due by their own interval are read; an unchanged list writes nothing.
      {<<"fornecedores.listas">>, <<"supplier.list_check">>, #{}, <<"*/15 * * * *">>,
-      <<"Fornecedores certificados (spec 071): consulta as listas públicas restritivas no prazo de cada uma e bloqueia quem aparece nelas até a revisão de uma pessoa."/utf8>>}].
+      <<"Fornecedores certificados (spec 071): consulta as listas públicas restritivas no prazo de cada uma e bloqueia quem aparece nelas até a revisão de uma pessoa."/utf8>>},
+     %% Spec 071 (D5): the monthly totals of emissions grow by the new facts; nothing new, nothing written.
+     {<<"carbono.totais">>, <<"carbon.refresh">>, #{}, <<"*/15 * * * *">>,
+      <<"Emissões (spec 071): atualiza os totais por mês, escopo e item com os recebimentos, apontamentos e expedições novos."/utf8>>}].
 
 ensure_routines() ->
     case ana_db:one("SELECT username FROM ana_system.app_user WHERE role = 'admin' AND active AND kind <> 'robot' "

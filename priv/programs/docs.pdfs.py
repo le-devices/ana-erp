@@ -194,12 +194,60 @@ def bill(key):
     return party, invoice_pdf.file_name(b["document"]), data
 
 
+def footprint(key):
+    """Spec 071 (D10): the footprint of what a sales order delivered — the products (carried by the stock from the
+    receipts and the production) and the transport of its shipments — with the sources, to go with the sale or the
+    export. The ANA delivers traceable numbers; it does not certify the inventory (D4)."""
+    o = ana.sql_one("SELECT id, number, customer_id, order_date FROM sales.sales_order WHERE number = $1", int(key))
+    if not o:
+        raise ana.Error("DOCUMENT_NOT_FOUND", f"pedido {key} não encontrado")
+    goods = ana.sql(
+        "SELECT p.code, p.description, -sum(m.quantity) AS qty, -sum(m.co2e_kg) AS kg FROM inventory.stock_movement m "
+        "JOIN base.product p ON p.id = m.product_id "
+        "WHERE m.reason = 'sale' AND m.quantity < 0 AND (m.document = 'ORD-' || $1 OR m.document IN "
+        "  (SELECT 'EXP-' || s.number FROM logistics.shipment s WHERE s.sales_order_id = $2)) "
+        "GROUP BY p.code, p.description ORDER BY p.code", o["number"], o["id"])
+    ships = ana.sql("SELECT s.number, s.weight_kg, s.distance_km, s.co2e_kg, f.kg_co2e, f.key AS mode, f.source "
+                    "FROM logistics.shipment s LEFT JOIN carbon.factor f ON f.id = s.co2e_factor "
+                    "WHERE s.sales_order_id = $1 AND s.status NOT IN ('cancelled') ORDER BY s.number", o["id"])
+    if not any(g["kg"] is not None for g in goods) and not any(s["co2e_kg"] is not None for s in ships):
+        raise ana.Error("NO_FOOTPRINT", f"o pedido {key} não tem pegada calculada (sem fatores, ou nada foi entregue)")
+    pdf = Pdf(title=f"Pegada do pedido {o['number']}")
+    y = _header(pdf, "Declaração de pegada de carbono — pedido", o["number"], datetime.date.today(), o["customer_id"])
+    rows, total = [], 0
+    for g in goods:
+        unit = (g["kg"] / g["qty"]) if g["kg"] is not None and g["qty"] else None
+        rows.append([f"{g['code']} — {g['description']}"[:60], compact(g["qty"]),
+                     compact(round(unit, 3)) if unit is not None else "—", compact(round(g["kg"], 3)) if g["kg"] is not None else "—"])
+        total += g["kg"] or 0
+    y = pdf.table(50, y, ["Item", "Quantidade", "kg CO2e por unidade", "kg CO2e"], rows, widths=[250, 80, 100, 80])
+    if ships:
+        y -= 16
+        y = pdf.table(50, y, ["Entrega", "Peso (kg)", "Distância (km)", "kg CO2e"],
+                      [[str(s["number"]), compact(s["weight_kg"]) if s["weight_kg"] else "—",
+                        compact(s["distance_km"]) if s["distance_km"] is not None else "—",
+                        compact(s["co2e_kg"]) if s["co2e_kg"] is not None else "—"] for s in ships], widths=[150, 120, 120, 120])
+        total += sum(s["co2e_kg"] or 0 for s in ships)
+    y -= 20
+    pdf.text(50, y, f"Total: {compact(round(total, 3))} kg CO2e", bold=True)
+    y -= 18
+    srcs = sorted({s["source"] for s in ships if s["source"]})
+    for line in ("Produtos: pegada média do estoque no momento da saída, formada pelos recebimentos de compra (fator do item "
+                 "ou declaração do fornecedor) e pela energia e combustível da produção.",
+                 "Transporte: peso × distância × fator do modal" + (f" ({'; '.join(srcs)})" if srcs else "") + ".",
+                 "Números rastreáveis aos fatos e fatores de origem no ANA ERP; não constituem certificação de inventário."):
+        pdf.text(50, y, line[:115], size=8)
+        y -= 11
+    _footer(pdf)
+    return o["customer_id"], f"Pegada do pedido {o['number']}.pdf", pdf.build()
+
+
 EXTERNAL = {"order": order, "bill": bill, "shipment": shipment, "service_order": service_order, "receipt": receipt,
-            "statement": statement, "purchase_order": purchase_order}
+            "statement": statement, "purchase_order": purchase_order, "footprint": footprint}
 LABEL = {"order": "Pedido", "bill": "Fatura", "shipment": "Entrega", "service_order": "Atendimento", "receipt": "Recibo",
-         "statement": "Extrato", "purchase_order": "Ordem de compra"}
+         "statement": "Extrato", "purchase_order": "Ordem de compra", "footprint": "Pegada"}
 SUBFOLDER = {"order": "Pedidos", "bill": "Faturas", "shipment": "Entregas", "service_order": "Atendimentos", "receipt": "Recibos",
-             "statement": "Extratos", "purchase_order": "Ordens de compra"}
+             "statement": "Extratos", "purchase_order": "Ordens de compra", "footprint": "Pegada de carbono"}
 
 
 def build(kind, key, **opts):

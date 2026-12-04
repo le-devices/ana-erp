@@ -16,12 +16,18 @@ PARAMS = {
         "price": {"type": "decimal", "required": True, "label": "preço"}}},
     "active": {"type": "bool", "default": True, "label": "ativa"},
     "default": {"type": "bool", "default": False, "label": "transportadora padrão (expedição sem escolha, esteira automática)"},
+    "transport_mode": {"type": "str", "label": "modal (emissões do frete; ausente mantém)",
+                       "lookup": {"program": "carbon.lookup", "params": {"kind": "transport_modes"}}},
 }
 
 
-def main(name, tracking_url=None, rates=None, active=True, default=False, tax_id=None):
+def main(name, tracking_url=None, rates=None, active=True, default=False, tax_id=None, transport_mode=None):
     name = name.strip()
     tax_id = (tax_id or "").strip() or None
+    transport_mode = (transport_mode or "").strip().lower() or None
+    if transport_mode and not ana.sql_value("SELECT EXISTS (SELECT 1 FROM carbon.factor_key WHERE basis = 'transport_mode' "
+                                            "AND key = $1)", transport_mode):
+        raise ana.ParamError(f"modal {transport_mode} não está no catálogo de emissões")
     party = ana.sql_value("SELECT party_id FROM logistics.carrier WHERE name = $1", name) or ana.sql_value(
         "SELECT id FROM base.party WHERE ($1::text IS NOT NULL AND tax_id = $1) OR (tax_id IS NOT DISTINCT FROM $1 AND name = $2 "
         "AND kind IN ('supplier', 'both')) ORDER BY (tax_id IS NOT NULL) DESC, id LIMIT 1", tax_id, name)
@@ -29,10 +35,12 @@ def main(name, tracking_url=None, rates=None, active=True, default=False, tax_id
         ana.sql_exec("UPDATE base.party SET kind = 'both' WHERE id = $1 AND kind = 'customer'", party)
     else:
         party = ana.sql_value("INSERT INTO base.party (kind, name, tax_id) VALUES ('supplier', $1, $2) RETURNING id", name, tax_id)
-    cid = ana.sql_value("INSERT INTO logistics.carrier (name, tracking_url, active, party_id) VALUES ($1, $2, $3, $4) "
+    cid = ana.sql_value("INSERT INTO logistics.carrier (name, tracking_url, active, party_id, transport_mode) "
+                        "VALUES ($1, $2, $3, $4, COALESCE($5, 'road')) "
                         "ON CONFLICT (name) DO UPDATE SET tracking_url = EXCLUDED.tracking_url, active = EXCLUDED.active, "
-                        "  party_id = COALESCE(logistics.carrier.party_id, EXCLUDED.party_id) RETURNING id",
-                        name, tracking_url, active, party)
+                        "  party_id = COALESCE(logistics.carrier.party_id, EXCLUDED.party_id), "
+                        "  transport_mode = COALESCE($5, logistics.carrier.transport_mode) RETURNING id",
+                        name, tracking_url, active, party, transport_mode)
     if rates is not None:
         ana.sql_exec("DELETE FROM logistics.freight_rate WHERE carrier_id = $1", cid)
         ana.sql_batch("INSERT INTO logistics.freight_rate (carrier_id, region, max_weight_kg, price, max_km) VALUES ($1, $2, $3, $4, $5)",

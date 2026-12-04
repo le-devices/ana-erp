@@ -19,7 +19,7 @@
 -export([business_schemas/0, order/2, order_breaking/2]).
 
 -define(SCHEMAS, [<<"base">>, <<"sales">>, <<"inventory">>, <<"finance">>, <<"projects">>, <<"supply">>,
-                  <<"production">>, <<"logistics">>, <<"field">>, <<"supplier">>]).  % supplier: spec 071
+                  <<"production">>, <<"logistics">>, <<"field">>, <<"supplier">>, <<"carbon">>]).  % supplier, carbon: spec 071
 -define(MAGIC, <<"ANADC1\n">>).
 -define(CHUNK, 1048576).
 -define(FETCH, 1000).
