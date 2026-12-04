@@ -1,0 +1,100 @@
+# 080 — Recebimentos identificados
+
+Situação: especificada (04/12/2026); plano e tarefas a fazer.
+
+## Problema
+A bancada de conciliação (specs 017 e 038, `finance.reconciliation`) parte
+das linhas do extrato e sugere o título que cada uma paga por valor, data e
+descrição. A linha guarda só data, valor, descrição e um número de
+documento, e tem três situações: em aberto, conciliada ou ignorada.
+
+Isso deixa de fora o que mais identifica um recebimento:
+
+- **quem pagou.** Um PIX traz o CPF/CNPJ e o nome do pagador, o
+  identificador fim a fim da transação e, quando veio de uma cobrança emitida
+  pelo ERP, o identificador da cobrança. Boleto e cartão trazem o nosso
+  número e a autorização. Sem isso, dois clientes que pagam o mesmo valor no
+  mesmo dia viram um palpite;
+- **por que um recebimento parou.** "Em aberto" não diz se o pagador não foi
+  encontrado, se o cliente está bloqueado, se o valor não bate com nenhum
+  título ou se há mais de um título possível — nem o que fazer em cada caso;
+- **o reprocessamento sozinho.** Depois que alguém cadastra o cliente ou
+  associa o CPF/CNPJ do pagador, os recebimentos parados daquele pagador
+  deveriam seguir sem ninguém marcar linha a linha.
+
+Telas de mercado para isso costumam errar de três jeitos que o ANA deve
+evitar: o mesmo pagamento aparece várias vezes, uma por tentativa; o
+reprocessamento é manual, linha marcada a linha marcada; e a lista é
+recalculada ao abrir, levando dezenas de segundos para poucas linhas.
+
+## Decisões
+- **D1 — O recebimento é um registro próprio, um por transação.** Cada
+  entrada de dinheiro (PIX, boleto, cartão, TED/DOC, depósito) vira um
+  **recebimento** com forma, data e hora, valor, conta, dados do pagador
+  (documento, nome, banco), identificadores da transação (fim a fim, cobrança,
+  nosso número, autorização) e a origem (webhook do gateway, extrato, arquivo
+  de retorno). A chave de unicidade é o identificador da transação: chegar de
+  novo **atualiza o mesmo recebimento**, nunca cria outro. A linha do extrato
+  liga-se ao recebimento.
+- **D2 — Situação com motivo e próximo passo.** Situações: `identificado`
+  (pagador e título conhecidos), `lançado` (baixa feita), `parado` com um
+  **motivo** de uma lista fechada — pagador não encontrado, cliente
+  bloqueado, nenhum título com esse valor, mais de um título possível, valor
+  diferente do título, título já pago — e `devolvido`. Cada motivo traz a ação
+  que o resolve, na própria linha:
+  - pagador não encontrado → associar a um cliente existente ou cadastrar um
+    novo; a associação vira regra ("este documento é deste cliente");
+  - cliente bloqueado → pedir liberação a quem aprova (spec 031);
+  - mais de um título possível → escolher, com o mais provável primeiro;
+  - valor diferente → baixa parcial, juros/multa ou desconto conforme a
+    condição de pagamento, ou diferença para análise;
+  - título já pago → devolver ou deixar como crédito do cliente.
+- **D3 — Identificação em camadas, explicada.** Ordem: identificador da
+  cobrança emitida pelo ERP (certeza) → documento do pagador cadastrado ou
+  associado → regras do extrato (spec 017) → valor e data. A linha mostra qual
+  camada identificou e por quê.
+- **D4 — Reprocessamento por evento, não por clique.** Cadastrar ou alterar
+  um cliente, associar um documento, liberar um bloqueio ou emitir um título
+  reprocessa **só os recebimentos parados afetados** (mudanças vigiadas, spec
+  068). Seleção em massa continua existindo para casos excepcionais, sempre
+  com ensaio (spec 056).
+- **D5 — Lista rápida.** A lista lê a situação já gravada; nenhum cálculo de
+  identificação ao abrir a tela. Meta medida na bateria para 10 mil
+  recebimentos.
+- **D6 — Toda forma de pagamento no mesmo modelo.** PIX, boleto, cartão,
+  TED/DOC e depósito usam as mesmas situações e a mesma tela; só muda como o
+  pagador é identificado. Pagamentos feitos pela empresa (saídas) usam o mesmo
+  registro com o sentido invertido.
+- **D7 — Registro da execução.** Cada identificação, parada e
+  reprocessamento fica no registro da execução (spec 079), ligado ao
+  recebimento.
+- **D8 — Dados pessoais.** O documento e o nome do pagador pessoa física são
+  dado pessoal: aparecem mascarados para quem não trata do financeiro e
+  seguem a retenção do financeiro.
+
+## Requisitos
+- **RF-080-01** — Registro de recebimento único por transação, alimentado por
+  webhook do gateway, extrato e arquivo de retorno, ligado à linha do extrato.
+- **RF-080-02** — Identificação em camadas com a explicação gravada.
+- **RF-080-03** — Situações e motivos de parada de lista fechada, cada um com
+  a ação que o resolve.
+- **RF-080-04** — Associação documento do pagador → cliente que vira regra.
+- **RF-080-05** — Reprocessamento automático dos recebimentos parados
+  afetados por uma mudança de cadastro, associação, liberação ou título novo.
+- **RF-080-06** — Tela "Recebimentos" com filtros por situação, motivo,
+  forma, conta e período; contagens por situação que filtram; ação na linha.
+- **RF-080-07** — Baixa do título com o recebimento como origem, navegável
+  nos dois sentidos (spec 035).
+- **RF-080-08** — Pagamentos (saídas) no mesmo modelo.
+
+## Critérios de aceite
+- **CA-080-01** — O mesmo PIX recebido três vezes (webhook repetido e
+  extrato) gera um único recebimento.
+- **CA-080-02** — Um PIX de um pagador desconhecido para com o motivo
+  "pagador não encontrado"; ao associar o documento a um cliente, ele e os
+  demais recebimentos parados do mesmo pagador são lançados sem outra ação.
+- **CA-080-03** — Um PIX de uma cobrança emitida pelo ERP é lançado no título
+  certo mesmo quando outro cliente pagou o mesmo valor no mesmo dia.
+- **CA-080-04** — A lista com 10 mil recebimentos abre dentro da meta medida.
+- **CA-080-05** — Cada recebimento mostra como foi identificado ou por que
+  parou, e a ação que resolve.
