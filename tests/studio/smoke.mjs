@@ -471,7 +471,7 @@ for (const [section, marker] of [["groups", "Grupos de acesso"], ["limits", "Per
                                  ["settings", "ceiling_cpu_ms"], ["accounts", "service_revenue"], ["commands", "hello"],
                                  ["remote", "Sistemas remotos"], ["scheduler", "Feriados"], ["monitor", "Execuções ativas"], ["consumption", "CPU total"],
                                  ["retention", "Expurgos recentes"], ["health", "Mudanças de estado"], ["alerts", "Componente em falha"], ["core", "Áreas supervisionadas"], ["disk", "Resistência do SSD"], ["uiperf", "Desempenho das telas"], ["sqlperf", "Desempenho do SQL"],
-                                 ["advice", "Dicas de otimização"], ["updates", "Atualizações do produto"], ["license", "Usuários nomeados"], ["extensions", "Ligar um programa seu"], ["telemetry", "Exatamente o que é enviado"], ["company", "Logotipo"], ["groups", "Dados que os membros veem"], ["integrations", "Chamadas 24 h"], ["audit", "Auditoria"]]) {
+                                 ["advice", "Dicas de otimização"], ["updates", "Atualizações do produto"], ["license", "Usuários nomeados"], ["extensions", "Ligar um programa seu"], ["telemetry", "Exatamente o que é enviado"], ["company", "Logotipo"], ["groups", "Dados que os membros veem"], ["integrations", "Chamadas 24 h"], ["gov", "Carregar certificado A1"], ["audit", "Auditoria"]]) {
   await go(w, `#/admin/${section}`);
   await until(() => text("#admin-main").includes(marker), section, jsErrors);
   if (section === "groups" && marker === "Dados que os membros veem") {
@@ -507,6 +507,16 @@ for (const [section, marker] of [["groups", "Grupos de acesso"], ["limits", "Per
     [...d.querySelectorAll("#admin-main .sub-tabs button")].find((b) => b.textContent === "Saída").click();
     await until(() => text("#admin-main").includes("Último erro"), "outbox", jsErrors);
     ok(true, "integrações: painel, conectores com segredos só de escrita e mensagens (spec 017)");
+  }
+  if (section === "gov") {
+    // Spec 072: the A1 is loaded on the screen (file and password go to the vault); services and transmissions alongside.
+    ok(!!d.querySelector('#admin-main input[type=file][accept*=".pfx"]') && !!d.querySelector("#admin-main input[type=password]"),
+       "governo: carregar o certificado A1 pela tela (spec 072)");
+    [...d.querySelectorAll("#admin-main .sub-tabs button")].find((b) => b.textContent === "Serviços").click();
+    await until(() => text("#admin-main").includes("URL de consulta"), "gov services", jsErrors);
+    [...d.querySelectorAll("#admin-main .sub-tabs button")].find((b) => b.textContent === "Transmissões").click();
+    await until(() => text("#admin-main").includes("Tentativas") || text("#admin-main").includes("Nenhuma transmissão"), "gov transmissions", jsErrors);
+    ok(true, "governo: certificados, serviços e transmissões (spec 072)");
   }
   if (section === "updates") {
     // Spec 028: an update row opens the side-by-side comparison (demo.hello is used by the integration suite).

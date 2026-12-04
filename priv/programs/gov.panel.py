@@ -2,7 +2,7 @@
 # ana:exposed yes
 # ana:read_only yes
 # ana:command governo
-# ana:category Governo
+# ana:category Fiscal/Governo
 """Spec 072 (T-072-01, T-072-06, T-072-07; phase 1). What is on the way to the government and what came back: the
 certificate (validity and situation — never the file), the state of each service as the core sees it, what waits in
 the queue and why, and the latest results. Loading a certificate is done in Administração → Governo (the file goes to
@@ -41,7 +41,8 @@ def main():
     ana.table([{"titular": c["holder"], "documento": c["document"], "emissor": c["issuer"],
                 "vence em": c["not_after"], "situação": CERT[c["status"]], "observação": c["status_reason"] or "—"}
                for c in certs],
-              title="Certificado digital", empty="Nenhum certificado carregado: carregue o A1 em Administração → Governo")
+              title="Certificado digital", empty="Nenhum certificado carregado: o administrador carrega o A1 em Administração → Governo",
+              empty_good=True)
     services = ana.sql("SELECT s.code, s.description, s.obligation, s.environment, st.state, st.since, st.detail "
                        "FROM gov.service s LEFT JOIN gov.service_state st ON st.service = s.code WHERE s.active "
                        "ORDER BY s.obligation, s.code")
@@ -49,7 +50,8 @@ def main():
                 "ambiente": "produção" if s["environment"] == "production" else "homologação",
                 "estado": HEALTH.get(s["state"], "sem uso recente"), "desde": s["since"] or "—", "detalhe": s["detail"] or "—"}
                for s in services],
-              title="Serviços", empty="Nenhum serviço cadastrado")
+              title="Serviços", empty="Nenhum serviço cadastrado: o administrador cadastra em Administração → Governo",
+              empty_good=True)
     pending = ana.sql("SELECT id, obligation, doc_key, status, attempts, next_at, message, created_at FROM gov.transmission "
                       "WHERE status IN ('queued', 'signed', 'sent', 'unknown', 'processing', 'unavailable', 'failed') "
                       "AND (status <> 'failed' OR created_at > now() - interval '30 days') ORDER BY created_at LIMIT 100")

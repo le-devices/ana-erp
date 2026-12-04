@@ -13251,19 +13251,19 @@ class TestGovernmentChannel(Base):
 
     def setUp(self):
         self.save(self.send_prog,
-                  "PARAMS = {'key': {'type': 'str'}, 'nat': {'type': 'str'}, 'ob': {'type': 'str'}, 'on_result': {'type': 'str'}}\n"
+                  "# ana:exposed yes\nPARAMS = {'key': {'type': 'str'}, 'nat': {'type': 'str'}, 'ob': {'type': 'str'}, 'on_result': {'type': 'str'}}\n"
                   "def main(key, nat, ob, on_result=None):\n"
                   "    xml = ('<?xml version=\"1.0\" encoding=\"UTF-8\"?><NFe xmlns=\"http://www.portalfiscal.inf.br/nfe\">'\n"
                   "           f'<infNFe versao=\"4.00\" Id=\"NFe{key}\"><ide><cUF>35</cUF><natOp>{nat}</natOp></ide>'\n"
                   "           '<det nItem=\"1\"><prod><xProd>Placa &amp; caixa — ç</xProd></prod></det></infNFe></NFe>')\n"
                   "    return {'id': ana.gov.submit(ob, key, xml, ref='NFe' + key, on_result=on_result)}\n")
         self.save(self.result_prog,
-                  "PARAMS = {k: {'type': 'str'} for k in ('doc_key', 'obligation', 'status', 'code', 'message', 'protocol')}\n"
+                  "# ana:exposed yes\nPARAMS = {k: {'type': 'str'} for k in ('doc_key', 'obligation', 'status', 'code', 'message', 'protocol')}\n"
                   "PARAMS['transmission'] = {'type': 'int'}\n"
                   "def main(transmission, doc_key, obligation, status, code=None, message=None, protocol=None):\n"
                   "    return {'seen': doc_key, 'status': status}\n")
         self.save(self.fetch_prog,
-                  "import base64\nPARAMS = {'file': {'type': 'int'}}\n"
+                  "# ana:exposed yes\nimport base64\nPARAMS = {'file': {'type': 'int'}}\n"
                   "def main(file):\n    return {'data': base64.b64encode(ana.files.get(file)['data']).decode()}\n")
 
     _seq = [0]
@@ -13413,7 +13413,7 @@ class TestGovernmentChannel(Base):
 
     def test_status_panel_and_certificate_watch(self):
         prog = f"test.gov_status_{SUFFIX}"
-        self.save(prog, "PARAMS = {'service': {'type': 'str'}}\ndef main(service):\n    return ana.gov.status(service)\n")
+        self.save(prog, "# ana:exposed yes\nPARAMS = {'service': {'type': 'str'}}\ndef main(service):\n    return ana.gov.status(service)\n")
         st = self.client.call(prog, service=self.service)
         self.assertEqual((st["state"], st["code"]), ("up", "107"), st)
         panel = self.client.call("gov.panel")

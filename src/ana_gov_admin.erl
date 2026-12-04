@@ -181,7 +181,7 @@ refused(Who, Why, Pfx) ->
                     "VALUES (NULL, 'load_refused', $1, $2::text::jsonb)",
                     [Who, iolist_to_binary(json:encode(#{reason => error_text(Why),
                                                          sha256 => binary:encode_hex(crypto:hash(sha256, Pfx), lowercase)}))]),
-    ok = ana_admin:log(Who, <<"gov.certificate.load_refused">>, null, null, #{reason => error_text(Why)}),
+    ok = ana_admin:log(Who, <<"gov.certificate.load_refused">>, <<"certificate">>, null, #{reason => error_text(Why)}),
     ok.
 
 -spec error_text(term()) -> binary().

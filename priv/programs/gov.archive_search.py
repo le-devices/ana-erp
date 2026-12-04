@@ -1,7 +1,7 @@
 # ana:description Governo: busca na guarda legal — documentos assinados e retornos por chave, período, CNPJ e situação
 # ana:exposed yes
 # ana:read_only yes
-# ana:category Governo
+# ana:category Fiscal/Governo
 """Spec 072 (T-072-10). The signed documents and the answers of the government are kept compressed in the file
 repository ("Governo/<obrigação>/<ano>"), with the sha256 and the date until which they cannot be deleted. The search
 reads only the metadata; the files open with the repository's permissions (group gov and administrators)."""
@@ -53,7 +53,8 @@ def main(key=None, cnpj=None, date_from=None, date_to=None, status=None, obligat
                 "arquivos": ", ".join(f for f in (f"assinado nº {r['signed_file']}" if r["signed_file"] else "",
                                                   f"retorno nº {r['response_file']}" if r["response_file"] else "") if f)
                 or "—"} for r in rows],
-              title=f"Guarda legal de {start:%d/%m/%Y} a {end:%d/%m/%Y}", empty="Nenhum documento no período")
+              title=f"Guarda legal de {start:%d/%m/%Y} a {end:%d/%m/%Y}", empty="Nenhum documento guardado no período",
+              empty_good=True)
     return {"count": len(rows), "items": [{"id": r["id"], "doc_key": r["doc_key"], "status": r["status"],
                                            "signed_file": r["signed_file"], "response_file": r["response_file"],
                                            "sha256": r["signed_sha256"], "retain_until": r["retain_until"]} for r in rows]}

@@ -1842,6 +1842,192 @@
                            clock: "relógio do servidor está atrás da última data vista: corrija a hora do servidor",
                            version: "não cobre a versão instalada", not_yet: "ainda não começou a valer" };
 
+  // ------------------------------------------------------------------ government channel (spec 072)
+  const GOV_CERT = { testing: ["em teste", "warn"], active: ["ativo", "ok"], replaced: ["substituído", "off"], revoked: ["revogado", "off"] };
+  const GOV_HEALTH = { up: ["no ar", "ok"], degraded: ["instável", "warn"], down: ["fora do ar", "bad"] };
+  const GOV_TX = { queued: ["na fila", ""], signed: ["assinado", ""], sent: ["enviado", ""], processing: ["processando", "warn"],
+    unknown: ["sem resposta — será consultado", "warn"], unavailable: ["serviço fora — aguarda", "warn"], authorized: ["autorizado", "ok"],
+    rejected: ["rejeitado", "bad"], failed: ["falhou", "bad"] };
+  const govPill = (map, v) => { const [l, t] = map[v] || [v || "—", ""]; return pill(l, t); };
+  const fileBase64 = (file) => new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).replace(/^data:[^,]*,/, ""));
+    r.onerror = () => reject(new Error("não foi possível ler o arquivo"));
+    r.readAsDataURL(file);
+  });
+
+  async function gov(tab = "certificates", filter = {}) {
+    const tabs = el("div", { class: "sub-tabs" }, [["certificates", "Certificados"], ["services", "Serviços"], ["transmissions", "Transmissões"]]
+      .map(([k, l]) => el("button", { class: k === tab ? "active" : "", text: l, onclick: () => guard(() => gov(k)) })));
+    const body = el("div");
+    main().replaceChildren(...header("Governo", "Certificado digital A1 e serviços do governo (NF-e e demais obrigações). O certificado fica cifrado no cofre e só é aberto na memória do núcleo: nenhum programa o lê. Cada documento é assinado, enviado, consultado antes de qualquer reenvio e guardado pelo prazo legal."), tabs, body);
+    if (tab === "certificates") body.replaceChildren(await govCertificates());
+    else if (tab === "services") body.replaceChildren(await govServices());
+    else body.replaceChildren(await govTransmissions(filter));
+  }
+
+  async function govCertificates() {
+    const list = await API.admin.govCertificates();
+    const side = el("div");
+    const testReport = (r) => el("ul", { class: "plain" }, (r.tests || []).map((t) =>
+      el("li", {}, t.ok ? pill("respondeu", "ok") : pill("falhou", "bad"), ` ${t.service}`, t.ok ? null : el("span", { class: "muted", text: ` — ${t.message}` }))));
+    const after = (r) => {
+      if (r.status === "active") toast(r.replaced && r.replaced.length ? "Certificado ativo; o anterior foi substituído." : "Certificado ativo.");
+      else toast(r.reason || "Certificado em teste: algum serviço não respondeu.", true);
+      return govCertificates().then((v) => { main().querySelector(".gov-body").replaceWith(v); });
+    };
+    const loadForm = () => {
+      const file = el("input", { type: "file", accept: ".pfx,.p12,application/x-pkcs12" });
+      const password = el("input", { type: "password", autocomplete: "new-password" });
+      const obligations = el("input", { placeholder: "ex.: nfe (vazio = todas)" });
+      const attorney = el("input", { inputmode: "numeric", placeholder: "só para e-CPF de procurador" });
+      const result = el("div");
+      side.replaceChildren(el("form", { class: "form-card", onsubmit: (e) => { e.preventDefault(); guard(async () => {
+        const f = file.files && file.files[0];
+        if (!f) { toast("Escolha o arquivo do certificado (.pfx ou .p12).", true); return; }
+        const r = await API.admin.govLoadCertificate({ file: await fileBase64(f), password: password.value,
+          obligations: obligations.value.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
+          attorney_cpf: attorney.value.replace(/\D/g, "") || null });
+        password.value = ""; file.value = "";
+        result.replaceChildren(testReport(r));
+        await after(r);
+      }); } },
+        el("h3", { text: "Carregar certificado A1" }),
+        el("p", { class: "muted small", text: "O arquivo e a senha vão cifrados para o cofre. Em seguida o ERP consulta o status de cada serviço com o certificado novo; se todos responderem, ele substitui o atual sozinho." }),
+        field("Arquivo (.pfx ou .p12)", file), field("Senha do certificado", password),
+        field("Obrigações cobertas (separadas por vírgula)", obligations), field("CPF do procurador (e-CPF)", attorney),
+        el("div", { class: "row-buttons" }, el("button", { class: "primary", type: "submit", text: "Carregar e testar" })), result));
+    };
+    const detail = (c) => {
+      const reason = el("input", { placeholder: "ex.: senha exposta, certificado perdido" });
+      const result = el("div");
+      side.replaceChildren(el("div", { class: "form-card" },
+        el("h3", { text: c.holder }),
+        el("dl", { class: "facts" },
+          el("dt", { text: "Situação" }), el("dd", {}, govPill(GOV_CERT, c.status), c.status_reason ? el("span", { class: "muted", text: " " + c.status_reason }) : null),
+          el("dt", { text: c.document_kind === "cpf" ? "CPF" : "CNPJ" }), el("dd", { text: c.document }),
+          el("dt", { text: "Emissor" }), el("dd", { text: c.issuer }),
+          el("dt", { text: "Validade" }), el("dd", { text: `${fmtDate(c.not_before)} a ${fmtDate(c.not_after)}` }),
+          el("dt", { text: "Obrigações" }), el("dd", { text: (c.obligations || []).join(", ") || "todas" }),
+          el("dt", { text: "Carregado" }), el("dd", { text: `${fmtDate(c.loaded_at)} por ${c.loaded_by}` }),
+          el("dt", { text: "Impressão SHA-256" }), el("dd", {}, el("code", { text: c.sha256 }))),
+        c.status === "testing" ? el("div", { class: "row-buttons" }, el("button", { class: "primary", type: "button", text: "Testar de novo", onclick: () => guard(async () => {
+          const r = await API.admin.govTestCertificate(c.id); result.replaceChildren(testReport(r)); await after(r);
+        }) })) : null,
+        result,
+        c.status === "testing" || c.status === "active" ? el("form", { class: "stack", onsubmit: (e) => { e.preventDefault(); guard(async () => {
+          if (!reason.value.trim()) { toast("Diga o motivo da revogação.", true); return; }
+          if (!(await window.AnaUI.confirmDialog(c.status === "active"
+            ? "Sem um certificado ativo nada mais vai ao governo até carregar outro. A revogação não se desfaz."
+            : "O certificado deixa de poder ser usado. A revogação não se desfaz.", { title: "Revogar o certificado?", ok: "Revogar" }))) return;
+          await API.admin.govRevokeCertificate(c.id, reason.value.trim());
+          toast("Certificado revogado."); gov("certificates");
+        }); } }, field("Motivo da revogação", reason),
+          el("div", { class: "row-buttons" }, el("button", { type: "submit", class: "danger", text: "Revogar" }))) : null,
+        el("div", { class: "row-buttons" }, el("button", { type: "button", class: "quiet", text: "Carregar outro certificado", onclick: loadForm }))));
+    };
+    loadForm();
+    const days = (c) => (c.status !== "active" && c.status !== "testing") ? "—"
+      : c.days_left < 0 ? pill("vencido", "bad") : c.days_left <= 30 ? pill(`${c.days_left} dia(s)`, c.days_left <= 7 ? "bad" : "warn") : `${c.days_left} dia(s)`;
+    return el("div", { class: "admin-columns gov-body" },
+      el("div", {}, table([
+        { label: "Titular", value: (c) => c.holder },
+        { label: "Documento", value: (c) => c.document },
+        { label: "Situação", value: (c) => govPill(GOV_CERT, c.status) },
+        { label: "Vence em", value: (c) => fmtDate(c.not_after) },
+        { label: "Faltam", value: days },
+        { label: "Obrigações", value: (c) => (c.obligations || []).join(", ") || "todas" },
+      ], list, { empty: "Nenhum certificado carregado: nada vai ao governo até carregar o A1.", emptyAction: toForm("Carregar o certificado A1"),
+                 onRow: (c) => detail(c) })),
+      side);
+  }
+
+  async function govServices() {
+    const list = await API.admin.govServices();
+    const side = el("div");
+    const form = (s = {}) => {
+      const opt = (pairs, cur) => pairs.map(([v, l]) => el("option", { value: v, text: l, selected: cur === v }));
+      const f = {
+        code: el("input", { value: s.code || "", placeholder: "ex.: nfe-sp-homologacao", disabled: !!s.code }),
+        description: el("input", { value: s.description || "" }),
+        obligation: el("input", { value: s.obligation || "", placeholder: "ex.: nfe" }),
+        authority: el("input", { value: s.authority || "", placeholder: "ex.: SEFAZ-SP" }),
+        state: el("input", { value: s.state || "", placeholder: "UF (ex.: SP)", maxlength: 2 }),
+        environment: el("select", {}, opt([["homologation", "Homologação (testes)"], ["production", "Produção"]], s.environment || "homologation")),
+        sign_alg: el("select", {}, opt([["sha1", "RSA-SHA1 (NF-e 4.00)"], ["sha256", "RSA-SHA256"]], s.sign_alg || "sha1")),
+        sign_placement: el("select", {}, opt([["sibling", "Ao lado do elemento assinado"], ["child", "Dentro do elemento assinado"]], s.sign_placement || "sibling")),
+        status_url: el("input", { type: "url", value: s.status_url || "", placeholder: "https://… (status do serviço)" }),
+        submit_url: el("input", { type: "url", value: s.submit_url || "", placeholder: "https://… (autorização)" }),
+        consult_url: el("input", { type: "url", value: s.consult_url || "", placeholder: "https://… (consulta do protocolo)" }),
+        trust_roots: el("textarea", { rows: 3, class: "params-json", placeholder: s.own_roots ? "definidas — cole para trocar" : "-----BEGIN CERTIFICATE----- (só em homologação; vazio = cadeia ICP-Brasil do sistema)" }),
+        rate_per_min: el("input", { type: "number", min: 1, max: 6000, value: s.rate_per_min || 120 }),
+        timeout_ms: el("input", { type: "number", min: 1000, max: 120000, value: s.timeout_ms || 30000 }),
+        retention_years: el("input", { type: "number", min: 5, max: 30, value: s.retention_years || 5 }),
+        active: el("input", { type: "checkbox", checked: s.active !== false }),
+      };
+      side.replaceChildren(el("form", { class: "form-card", onsubmit: (e) => { e.preventDefault(); guard(async () => {
+        const code = f.code.value.trim();
+        if (!code) { toast("Dê um código ao serviço.", true); return; }
+        const body = { description: f.description.value, obligation: f.obligation.value.trim(), authority: f.authority.value.trim(),
+          state: f.state.value.trim().toUpperCase() || null, environment: f.environment.value, sign_alg: f.sign_alg.value,
+          sign_placement: f.sign_placement.value, status_url: f.status_url.value.trim(), submit_url: f.submit_url.value.trim(),
+          consult_url: f.consult_url.value.trim(), rate_per_min: Number(f.rate_per_min.value), timeout_ms: Number(f.timeout_ms.value),
+          retention_years: Number(f.retention_years.value), active: f.active.checked };
+        if (f.trust_roots.value.trim()) body.trust_roots = f.trust_roots.value.trim();
+        await API.admin.govSaveService(code, body);
+        toast("Serviço salvo."); gov("services");
+      }); } },
+        el("h3", { text: s.code ? `Serviço ${s.code}` : "Novo serviço" }),
+        field("Código", f.code), field("Descrição", f.description), field("Obrigação", f.obligation), field("Órgão", f.authority),
+        field("UF", f.state), field("Ambiente", f.environment), field("Assinatura", f.sign_alg), field("Posição da assinatura", f.sign_placement),
+        field("URL de status", f.status_url), field("URL de envio", f.submit_url), field("URL de consulta", f.consult_url),
+        field("Raízes de confiança próprias (PEM)", f.trust_roots), field("Envios por minuto", f.rate_per_min),
+        field("Tempo máximo (ms)", f.timeout_ms), field("Guarda legal (anos)", f.retention_years), check("Ativo", f.active),
+        el("div", { class: "row-buttons" }, el("button", { class: "primary", type: "submit", text: "Salvar" }),
+          s.code ? el("button", { type: "button", class: "quiet", text: "Ver transmissões", onclick: () => guard(() => gov("transmissions", { service: s.code })) }) : null)));
+    };
+    form();
+    return el("div", { class: "admin-columns" },
+      el("div", {}, el("div", { class: "row-buttons" }, el("button", { text: "Novo serviço", onclick: () => form() })),
+        table([
+          { label: "Código", value: (s) => s.code },
+          { label: "Obrigação", value: (s) => s.obligation },
+          { label: "Órgão", value: (s) => [s.authority, s.state].filter(Boolean).join(" · ") },
+          { label: "Ambiente", value: (s) => (s.environment === "production" ? "produção" : pill("homologação", "warn")) },
+          { label: "Estado", value: (s) => (s.health ? govPill(GOV_HEALTH, s.health) : el("span", { class: "muted", text: "sem consulta ainda" })) },
+          { label: "Na fila", value: (s) => s.in_queue },
+          { label: "Situação", value: (s) => (s.active ? pill("ativo", "ok") : pill("inativo", "off")) },
+        ], list, { empty: "Nenhum serviço cadastrado: cadastre o endereço do órgão (ex.: NF-e da sua UF).", emptyAction: toForm("Cadastrar um serviço"),
+                   onRow: (s) => form(s) })),
+      side);
+  }
+
+  async function govTransmissions(filter) {
+    const status = el("select", { "aria-label": "Situação" }, [["", "Todas as situações"], ...Object.entries(GOV_TX).map(([k, [l]]) => [k, l])]
+      .map(([v, l]) => el("option", { value: v, text: l, selected: (filter.status || "") === v })));
+    const key = el("input", { value: filter.doc_key || "", placeholder: "chave de acesso", "aria-label": "Chave de acesso" });
+    const q = { status: filter.status || undefined, service: filter.service || undefined, doc_key: filter.doc_key || undefined };
+    const rows = await API.admin.govTransmissions(q);
+    const apply = () => guard(() => gov("transmissions", { service: filter.service, status: status.value || undefined, doc_key: key.value.trim() || undefined }));
+    status.addEventListener("change", apply);
+    key.addEventListener("keydown", (e) => { if (e.key === "Enter") apply(); });
+    return el("div", {},
+      el("div", { class: "row-buttons" }, status, key, filter.service ? pill(`serviço ${filter.service}`) : null,
+        el("button", { type: "button", class: "quiet", text: "Atualizar", onclick: apply })),
+      table([
+        { label: "Nº", value: (t) => t.id },
+        { label: "Serviço", value: (t) => t.service },
+        { label: "Chave", value: (t) => el("code", { text: t.doc_key }) },
+        { label: "Situação", value: (t) => govPill(GOV_TX, t.status) },
+        { label: "Código", value: (t) => (t.code ? `${t.code}${t.message ? " — " + t.message : ""}` : "—") },
+        { label: "Protocolo", value: (t) => t.protocol || "—" },
+        { label: "Tentativas", value: (t) => t.attempts },
+        { label: "Criado", value: (t) => `${fmtDate(t.created_at)} · ${t.created_by}` },
+        { label: "Concluído", value: (t) => fmtDate(t.done_at) || (t.next_at ? `próxima ${fmtDate(t.next_at)}` : "—") },
+      ], rows, { empty: "Nenhuma transmissão com esses filtros: os documentos chegam aqui pelos programas que emitem (ana.gov.submit).",
+                 emptyGood: true, screen: "admin.gov.transmissions", title: "Transmissões" }));
+  }
+
   async function license() {
     const l = await API.admin.license();
     const [label, tone] = LICENSE_STATE[l.state] || [l.state, ""];
@@ -3118,7 +3304,7 @@
 
   // Spec 077 (T-077-03): the technical center — the work of keeping the ERP up, organized by the work.
   const central = () => window.AnaTech.render(main(), { header, guard });
-  const SECTIONS = { central, users, groups, settings, company, values, home, assistant, simulation, automations, commands, remote, accounts, limits, consumption, scheduler, monitor, audit, retention, health, alerts, core, disk, uiperf, sqlperf, advice, updates, integrations, checks, transports, datacopy, publicapi, license, extensions, telemetry };
+  const SECTIONS = { central, users, groups, settings, company, values, home, assistant, simulation, automations, commands, remote, accounts, limits, consumption, scheduler, monitor, audit, retention, health, alerts, core, disk, uiperf, sqlperf, advice, updates, integrations, gov, checks, transports, datacopy, publicapi, license, extensions, telemetry };
 
   function show(section) {
     // Spec 077 (D6): the technical team that is not administrator sees only the technical center.

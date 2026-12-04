@@ -190,7 +190,7 @@ program(#{username := Who}, #{<<"action">> := <<"certificate_file">>} = A) ->
                     "VALUES ((SELECT id FROM gov.certificate WHERE id = $1), 'read_refused', $2, $3::text::jsonb)",
                     [int_or_null(maps:get(<<"certificate">>, A, null)), Who,
                      iolist_to_binary(json:encode(#{program => maps:get(<<"program">>, A, null)}))]),
-    ok = ana_admin:log(Who, <<"gov.certificate.read_refused">>, null, null, null),
+    ok = ana_admin:log(Who, <<"gov.certificate.read_refused">>, <<"certificate">>, null, null),
     {error, #{<<"code">> => <<"FORBIDDEN">>,
               <<"message">> => <<"o certificado digital não sai do núcleo: peça a assinatura ou a transmissão (ana.gov.submit)"/utf8>>}};
 program(_User, #{<<"action">> := <<"status">>, <<"service">> := Svc}) when is_binary(Svc) ->

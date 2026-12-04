@@ -1,6 +1,6 @@
 # ana:description Governo: avisa o vencimento do certificado digital A1 aos 60, 30, 15 e 7 dias, cada degrau uma vez
 # ana:exposed yes
-# ana:category Governo
+# ana:category Fiscal/Governo
 """Spec 072 (T-072-02). Scheduled every day (routine "governo.certificado"): an active A1 certificate that crossed a step
 of 60, 30, 15 or 7 days before it expires becomes a task for the group gov (and the administrators), each step once —
 the larger steps are folded into the one crossed, so a routine that was off never warns a step already passed. The
