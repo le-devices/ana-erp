@@ -42,4 +42,5 @@ def main():
         warned.append({"certificado": c["holder"], "vence em (dias)": days, "aviso": f"{step} dias", "tarefa": task})
     ana.table(warned, title="Avisos de vencimento do certificado", empty="Nenhum certificado cruzou um aviso hoje",
               empty_good=True)
+    ana.actions([{"label": "Abrir o painel do Governo", "program": "gov.panel", "open": True}], title="Próximos passos")
     return {"warned": [w["tarefa"] for w in warned]}
