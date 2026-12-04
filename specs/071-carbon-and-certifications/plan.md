@@ -187,3 +187,24 @@ do repositório.
   mesmo comando. Os totais por item, lote, período e escopo são agregados incrementais da spec 007.
 - **Declaração do fornecedor** (D2): `supplier.certification` com o tipo `carbon_declaration` e o valor declarado, que
   prevalece enquanto válida.
+
+## Notas da implementação da fase 1
+
+- **Tarefas que se concluem sozinhas.** A conclusão automática das tarefas da spec 051 (`resolve`) só existe para as
+  esteiras. Quem fecha as tarefas das ordens é `supplier.policy.order_tasks`, chamada por toda mudança que pode encerrar
+  um bloqueio:
+  - certificação registrada, aprovada ou cassada;
+  - exceção decidida;
+  - achado revisado;
+  - exigência mudada;
+  - a rotina diária.
+
+  A tabela `supplier.order_task` guarda a tarefa de cada ordem.
+- **Pasta de envio no portal.** O núcleo ganhou a ação de arquivos `partner_folder` (`ana.files.partner_folder`). Ela
+  cria a pasta "Certificações" do fornecedor como pasta para parceiros, com permissão de envio só para as contas daquele
+  fornecedor. As outras pastas de parceiro continuam só de download.
+- **Data do negócio.** Os programas usam `current_date` do banco, no fuso do cliente, que é a mesma data usada pelo
+  bloqueio. Não usam a data do processo Python.
+- **Desempenho medido.** O teste `test_rnf_071_01_02` mede 2.000 chamadas da função com 20 exigências ativas e as
+  compara com o tempo de um recebimento real. Ele exige que a conferência, paga duas vezes por linha, fique abaixo de
+  5% do recebimento. O teste também confere que a função é `STABLE`, isto é, que não escreve.

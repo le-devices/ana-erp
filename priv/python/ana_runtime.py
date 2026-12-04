@@ -766,6 +766,12 @@ def make_ana_module(channel, output, context):
         def list(self, folder=None):
             return channel.request("files", {"action": "list", "folder": folder})
 
+        def partner_folder(self, kind, party):
+            """Spec 071 (D8): the folder where a customer or supplier sends a kind of document through the portal
+            ("certification" → Certificações): made for partners, upload only for that partner's accounts. Returns
+            {"folder": id}."""
+            return channel.request("files", {"action": "partner_folder", "kind": str(kind), "party": int(party)})
+
         def folder(self, folder=None, entity=None, subfolder=None, create=True):
             """Id of a folder by path ("/Clientes/ACME") or entity (("party", 7)), created if missing."""
             return channel.request("files", {"action": "folder", "create": bool(create),
@@ -1664,7 +1670,7 @@ def inspect(channel, msg):
 # the edges of all programs, so a report that only reads through a library is not taken for one that writes.
 WRITE_SQL_RE = re.compile(r"\b(INSERT\s+INTO|UPDATE\s+[\w.\"]+\s+SET|DELETE\s+FROM|MERGE\s+INTO|TRUNCATE)\b", re.I)
 WRITE_CALLS = {"sql_exec", "sql_batch", "send_email", "schedule_job", "remote", "set_value", "simulate"}
-READ_FILE_CALLS = {"get", "list", "folder"}
+READ_FILE_CALLS = {"get", "list", "folder", "partner_folder"}   # folders made on first use are not business writes
 DB_CALL_RE = re.compile(r"\b([a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*)\s*\(", re.I)
 
 

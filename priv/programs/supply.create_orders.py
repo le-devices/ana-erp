@@ -54,6 +54,17 @@ def main(requests=None, send=True, notes=None):
     inactive = sorted({str(k[0]) for k in keys if k[0] not in suppliers})
     if inactive:
         raise ana.Error("SUPPLIER_NOT_FOUND", "fornecedor(es) inativo(s) ou inexistente(s): " + ", ".join(inactive))
+    # Spec 071 (D7): the database refuses lines of a supplier blocked by the policy; asked first only to say why and
+    # what to do (the trigger is the guarantee, also for the API and the integrations).
+    pairs = sorted({(l["supplier_id"], l["product_id"], l["code"]) for l in lines})
+    blocked = ana.sql("SELECT x.s AS supplier_id, x.c AS code, supplier.block_reason(x.s, x.p, 'purchase') AS reason "
+                      "FROM unnest($1::int[], $2::int[], $3::text[]) AS x(s, p, c) "
+                      "WHERE supplier.block_reason(x.s, x.p, 'purchase') IS NOT NULL",
+                      [a[0] for a in pairs], [a[1] for a in pairs], [a[2] for a in pairs])
+    if blocked:
+        raise ana.Error("SUPPLIER_BLOCKED", "fornecedor bloqueado pela política de certificações: " + "; ".join(
+            f"{suppliers.get(b['supplier_id'], b['supplier_id'])} / {b['code']}: {b['reason']}" for b in blocked)
+            + ". Regularize o fornecedor ou peça uma exceção (supplier.request_exception).")
     payment_days = ana.sql_value("SELECT default_payment_days FROM supply.policy WHERE id = 1") or 30
     today = datetime.date.today()
     rows = {}

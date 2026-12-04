@@ -23,6 +23,7 @@ PARAMS = {
     "longitude": {"type": "decimal", "label": "longitude (ex.: -46,6333)"},
     "salesperson": {"type": "str", "label": "vendedor (login) — dono da carteira"},
     "price_group": {"type": "str", "label": "grupo de clientes para preços (ex.: DISTRIBUIDOR)"},
+    "supplier_group": {"type": "str", "label": "grupo de fornecedores para certificações (ex.: MADEIRA)"},
     # Spec 043 (D4): fiscal data. Left out by the caller = kept as is (older callers never erase them).
     "country": {"type": "str", "label": "país (código de 2 letras; vazio = BR)"},
     "foreign_id": {"type": "str", "label": "identificação estrangeira (só para estrangeiros)"},
@@ -42,7 +43,8 @@ FISCAL = ("country", "foreign_id", "state_registration", "icms_taxpayer", "munic
 
 def main(name, kind="customer", id=None, tax_id=None, email=None, city=None, state=None, address=None, latitude=None,
          longitude=None, salesperson=None, country=_KEEP, foreign_id=_KEEP, state_registration=_KEEP, icms_taxpayer=_KEEP,
-         municipal_registration=_KEEP, tax_regime=_KEEP, final_consumer=_KEEP, price_group=_KEEP):
+         municipal_registration=_KEEP, tax_regime=_KEEP, final_consumer=_KEEP, price_group=_KEEP,
+         supplier_group=_KEEP):
     v.require(kind in ("customer", "supplier", "both"), "INVALID_KIND", f"tipo inválido: {kind}")
     v.require(2 <= len(name.strip()) <= 200, "INVALID_NAME", "nome deve ter de 2 a 200 caracteres")
     lat, lon = v.coordinates(latitude, longitude)       # spec 032
@@ -67,6 +69,11 @@ def main(name, kind="customer", id=None, tax_id=None, email=None, city=None, sta
         fiscal["price_group"] = (str(price_group).strip().upper() or None) if price_group is not None else None
         v.require(fiscal["price_group"] is None or re.fullmatch(r"[A-Z0-9_-]{1,30}", fiscal["price_group"]), "INVALID_PARAMETER",
                   "grupo de clientes: letras maiúsculas, números, _ ou - (até 30)")
+    # Spec 071 (D6): the suppliers' group the certification policy may name ("fornecedor de madeira exige DOF").
+    if supplier_group is not _KEEP:
+        fiscal["supplier_group"] = (str(supplier_group).strip().upper() or None) if supplier_group is not None else None
+        v.require(fiscal["supplier_group"] is None or re.fullmatch(r"[A-Z0-9_-]{1,30}", fiscal["supplier_group"]),
+                  "INVALID_PARAMETER", "grupo de fornecedores: letras maiúsculas, números, _ ou - (até 30)")
     # The database checks and formats the document, the registration and their coherence (spec 043, D1).
     cols = ["kind", "name", "tax_id", "email", "city", "state", "address", "latitude", "longitude"] + sorted(fiscal)
     vals = [kind, name.strip(), tax_id, v.email(email), city, v.state(state), (address or "").strip() or None, lat, lon] + \
@@ -76,9 +83,26 @@ def main(name, kind="customer", id=None, tax_id=None, email=None, city=None, sta
             f"INSERT INTO base.party ({', '.join(cols)}, salesperson) "
             f"VALUES ({', '.join(f'${i + 1}' for i in range(len(cols) + 1))}) RETURNING id", *vals, salesperson)
         ana.log(f"parte {new_id} criada")
-        return {"id": new_id, "created": True}
+        lists = None
+        if kind in ("supplier", "both") and tax_id:
+            lists = _check_lists(new_id)
+        return {"id": new_id, "created": True, **({"lists": lists} if lists is not None else {})}
     sets = ", ".join(f"{c} = ${i + 1}" for i, c in enumerate(cols))
     n = ana.sql_exec(f"UPDATE base.party SET {sets}, salesperson = COALESCE(${len(cols) + 1}, salesperson) "
                      f"WHERE id = ${len(cols) + 2}", *vals, salesperson, id)
     v.require(n == 1, "PARTY_NOT_FOUND", f"parte {id} não existe")
     return {"id": id, "created": False}
+
+
+def _check_lists(party_id):
+    """Spec 071 (D9): a new supplier is compared with the public restrictive lists right away. A list down or a user
+    without access to the check never stops the record: the scheduled routine checks it later."""
+    if not ana.sql_value("SELECT EXISTS (SELECT 1 FROM supplier.list_source WHERE active)"):
+        return None
+    try:
+        with ana.savepoint():
+            r = ana.call("supplier.list_check", supplier=party_id)
+        return {"hits": r.get("hits", []), "failed": [f.get("lista") or f.get("name") for f in r.get("failed", [])]}
+    except ana.Error as e:
+        ana.log(f"consulta às listas públicas fica para a rotina agendada: {e.code}")
+        return {"hits": [], "deferred": e.code}

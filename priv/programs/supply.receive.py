@@ -63,6 +63,17 @@ def main(order, line=None, quantity=None, price=None, document=None, note=None, 
     if not lines:
         raise ana.Error("NOTHING_TO_RECEIVE", f"nada pendente na ordem {o['number']}")
 
+    # Spec 071 (D7): a supplier blocked by the policy cannot deliver; the database refuses the receipt lines, asked
+    # first only to say why and what to do.
+    asked = sorted({int(i.get("line") or 0) for i in lines if int(i.get("line") or 0) in current})
+    blocked = ana.sql("SELECT x.line, supplier.block_reason($1, x.p, 'receipt') AS reason "
+                      "FROM unnest($2::int[], $3::int[]) AS x(line, p) WHERE supplier.block_reason($1, x.p, 'receipt') IS NOT NULL",
+                      o["supplier_id"], asked, [current[n]["product_id"] for n in asked])
+    if blocked:
+        raise ana.Error("SUPPLIER_BLOCKED", f"recebimento recusado: {o['supplier']} está bloqueado — " + "; ".join(
+            f"linha {b['line']}: {b['reason']}" for b in blocked)
+            + ". Regularize o fornecedor ou peça uma exceção (supplier.request_exception).")
+
     # Spec 069 (T-069-01): an order in dollars or euros is received at the rate of the day — stock, project costs,
     # journal and bill in reais; the receipt keeps the currency and the rate it used. Without a rate: refused.
     rate = currency.rate(o["currency"])
