@@ -75,7 +75,7 @@ Tarefas adiadas já concluídas (ordem acordada em out/2026): T-017-05b ✓, T-0
 20. ✓ 063 fase 2 — revisão de escrita desnecessária em todas as funcionalidades já implementadas (T-063-06..08)
 21. ✓ 049 fase 2 — ICMS (ST, DIFAL, FCP), IPI, PIS/COFINS, Simples (T-049-08) — implementada em 3/12/2026; o pagamento dividido segue na T-049-09c
 21a. ✓ 070 fase 1 — legislação vigiada (`specs/070-legislation-watch`), implementada em 3/12/2026 (T-070-01..06, 10); ✓ fase 2 (T-070-07..09: leitura por modelo, conciliação com o pacote oficial, tarefas e painel) implementada em 3/12/2026
-21b. ✓ 071 fase 1 — fornecedores certificados (`specs/071-carbon-and-certifications`), implementada em 4/12/2026 (T-071-01..04); fase 2 (carbono) pendente
+21b. ✓ 071 fase 1 — fornecedores certificados (`specs/071-carbon-and-certifications`), implementada em 4/12/2026 (T-071-01..04); ✓ fase 2 (carbono, T-071-05..10) implementada em 4/12/2026; a T-071-08b (lote e série) vai junto com a 054 (item 28)
 21c. 072 — canal com os órgãos de governo (`specs/072-government-channel`): certificado A1 (perguntar ao dono por um certificado de teste), assinatura, transmissão, simulador local dos serviços do governo para o CI
 21d. 059 — documentos fiscais eletrônicos (`specs/059-electronic-invoices`): NFS-e nacional primeiro; NF-e e NFC-e depois da 049 fase 2
 21e. 073 — folha de pagamento, fase 1 (`specs/073-payroll`); casos de teste conferidos por um especialista antes da primeira instalação com empregados
@@ -88,7 +88,7 @@ Tarefas adiadas já concluídas (ordem acordada em out/2026): T-017-05b ✓, T-0
 25. 046 — diagnósticos de programas (`specs/046-diagnostics`); revisada em 26/11/2026 com a tela "Erros" (grupos de todas as fontes, avisos sem inundar, "já é conhecido" para quem esbarra no erro): T-046-07..13 antes do agregado de longo prazo
 26. 047 — acesso emergencial e depuração em produção (`specs/047-emergency-access-debug`)
 27. 057 — central de suporte (T-057-01..03) (`specs/057-support-center`)
-28. 054 — chão de fábrica, bancada e rastreabilidade por número de série (`specs/054-shop-floor-traceability`)
+28. 054 — chão de fábrica, bancada e rastreabilidade por número de série (`specs/054-shop-floor-traceability`), com a T-071-08b (pegada por lote e número de série)
 29. 060 — aplicativo no celular (`specs/060-mobile-app`)
 30. (059 foi para o item 21d)
 31. T-040-10b — importação em lote rápida de cadastros
