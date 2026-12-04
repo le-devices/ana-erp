@@ -1,6 +1,6 @@
 # 071 — Carbono por item e lote, e fornecedores certificados
 
-Situação: especificada (nov/2026).
+Situação: fase 1 implementada (4/12/2026) — certificações do fornecedor com validade e revisão, exigências por política (todos, grupo de itens, item ou grupo de fornecedores; compra, recebimento ou ambos), bloqueio no banco por gatilho com a mesma função que as rotinas consultam, exceção com quatro olhos e prazo de até 90 dias, tarefa para os pedidos abertos que se fecha sozinha, avisos de renovação aos 60, 30 e 7 dias com envio pelo portal, listas públicas por conector (lista inteira comparada aqui ou consulta só pelo CNPJ) agendadas e na criação do fornecedor. Fase 2 (carbono) pendente.
 
 ## Problema
 Grandes compradores, exportação e financiamento cada vez mais exigem que a
