@@ -9212,6 +9212,9 @@ class TestCarbon(Base):
         c = cls.client
         cls.sfx = SUFFIX[-6:]
         cls.supplier = c.call("base.save_party", kind="supplier", name=f"Fornecedor Carbono {SUFFIX}")["id"]
+        cls.req = Ana(URL, token=new_user("user")[1])              # who asks never approves (spec 013)
+        cls.carbon_user, carbon_token = new_user("user", groups=["carbon"])
+        cls.carbon_token = carbon_token
         # The grid factor is national and shared by the whole database: created once, read back for the expectations.
         grid = psql("SELECT kg_co2e FROM carbon.factor WHERE basis = 'energy' AND key = 'grid' AND valid_from <= current_date "
                     "AND (valid_to IS NULL OR valid_to >= current_date) AND region IS NULL")
@@ -9231,7 +9234,7 @@ class TestCarbon(Base):
         return code
 
     def received(self, code, quantity):
-        r = self.client.call("supply.request_purchase", reason="spec 071 carbono", product=code, quantity=quantity)
+        r = self.req.call("supply.request_purchase", reason="spec 071 carbono", product=code, quantity=quantity)
         self.client.call("supply.approve_request", request=r["number"])
         n = self.client.call("supply.create_orders", requests=[r["number"]])["orders"][0]
         self.client.call("supply.receive", order=n)
@@ -9389,7 +9392,7 @@ class TestCarbon(Base):
             "SELECT extract(epoch FROM t1.b - t0.a) * 1000 FROM t0, t1")[0][0]) / n
         times = []
         for _ in range(3):
-            r = self.client.call("supply.request_purchase", reason="spec 071 medida", product=code, quantity=1)
+            r = self.req.call("supply.request_purchase", reason="spec 071 medida", product=code, quantity=1)
             self.client.call("supply.approve_request", request=r["number"])
             o = self.client.call("supply.create_orders", requests=[r["number"]])["orders"][0]
             t = time.time()
@@ -9405,8 +9408,14 @@ class TestCarbon(Base):
             s, c, _ = self.run_program(program, params)
             self.assertEqual(s, 200, c)
             self.assertNotIn("error", c, c.get("error"))
-        ind = self.client.call("carbon.indicator_month")
-        self.assertIn(ind["status"], ("ok", "warning"))
+        # The panel (spec 048): the "Emissões" space of the carbon group shows the month's block.
+        s, spaces, _ = http("GET", "/api/home/spaces", token=self.carbon_token)
+        self.assertEqual(s, 200, spaces)
+        [block] = [b for sp in spaces if sp["name"] == "Emissões" for b in sp["blocks"]
+                   if b["indicator"] == "carbon.indicator_month"]
+        s, ind, _ = http("GET", f"/api/home/blocks/{block['id']}/indicator?fresh=1", token=self.carbon_token)
+        self.assertEqual(s, 200, ind)
+        self.assertIn(ind.get("status"), ("ok", "warning"), ind)
 
 
 # ---------------------------------------------------------------- spec 064
