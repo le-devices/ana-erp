@@ -9145,9 +9145,12 @@ class TestCertifiedSuppliers(Base):
             self.assertEqual(len(r["hits"]), 1, r)
             calls, end = [], time.time() + 30                 # the call log is written in batches (spec 062)
             while not calls and time.time() < end:
-                calls = self.rows(f"SELECT path FROM integration.call_log WHERE connector = 'lst_{code}' ORDER BY id")
+                calls = self.rows(f"SELECT method, path FROM integration.call_log WHERE connector = 'lst_{code}' ORDER BY id")
                 time.sleep(0 if calls else 1)
-            self.assertEqual([p[0] for p in calls], [path + f"?cnpj={doc}"])
+            # One GET with nothing but the CNPJ in the query (no body); the log keeps the path without the query string,
+            # so the CNPJ is not stored there either (spec 017, ana_connector).
+            self.assertEqual([tuple(c) for c in calls], [("GET", path)])
+            self.assertNotIn(doc, str(calls))
             detail = self.rows(f"SELECT detail FROM supplier.list_hit WHERE id = {r['hits'][0]}")[0][0]
             self.assertIn("BAIXADA", detail)
         finally:
