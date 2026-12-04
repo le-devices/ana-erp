@@ -218,19 +218,55 @@ transaction(Fun) ->
 query(C, Sql, Params) ->
     case prepare(C, Sql) of
         {ok, #statement{types = Types} = St} ->
-            case ana_types:coerce_params(Types, Params) of
+            [Params1] = local_times(C, Types, [Params]),
+            case ana_types:coerce_params(Types, Params1) of
                 {ok, Values} -> result(epgsql:prepared_query(C, St, Values));
                 {error, Msg} -> {error, #{code => <<"SQL_PARAMETER">>, message => Msg}}
             end;
         {error, _} = E -> E
     end.
 
+%% Issue #57: a date and time without an offset given for a timestamptz is a time of the installation's zone, as
+%% PostgreSQL itself reads it ('2026-12-04T17:34'::timestamptz) — Python programs run on that zone and the Studio
+%% pickers send it so. The binary protocol would take it as UTC (3 h off in Brazil): those values, and only those,
+%% are converted by the database on the same connection, in one round trip, with the zone's own rules (summer time).
+%% Values that do not parse stay as they are, so the usual type error tells the program.
+local_times(C, Types, ParamLists) ->
+    Naive = lists:usort([V || Ps <- ParamLists, length(Ps) =:= length(Types),
+                              {T, P} <- lists:zip(Types, Ps), V <- naive_values(T, P)]),
+    case Naive of
+        [] -> ParamLists;
+        _ ->
+            Sql = "SELECT v, to_char((v::timestamp AT TIME ZONE $2) AT TIME ZONE 'UTC', "
+                  "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS t FROM unnest($1::text[]) AS v",
+            {ok, St} = prepare(C, Sql),
+            case epgsql:prepared_query(C, St, [Naive, list_to_binary(ana_config:timezone())]) of
+                {ok, _, Rows} ->
+                    M = maps:from_list(Rows),
+                    [case length(Ps) =:= length(Types) of
+                         true -> lists:zipwith(fun(T, P) -> to_utc(T, P, M) end, Types, Ps);
+                         false -> Ps
+                     end || Ps <- ParamLists];
+                _ -> ParamLists
+            end
+    end.
+
+naive_values(timestamptz, V) when is_binary(V) ->
+    [V || ana_types:naive_timestamp(V)];
+naive_values({array, timestamptz}, L) when is_list(L) ->
+    [V || V <- L, is_binary(V), ana_types:naive_timestamp(V)];
+naive_values(_, _) -> [].
+
+to_utc(timestamptz, V, M) when is_binary(V) -> maps:get(V, M, V);
+to_utc({array, timestamptz}, L, M) when is_list(L) -> [case is_binary(V) of true -> maps:get(V, M, V); false -> V end || V <- L];
+to_utc(_, P, _) -> P.
+
 %% Same statement with many parameter lists, in a single round trip.
 -spec batch(pid(), iodata(), [[term()]]) -> {ok, map()} | {error, map()}.
 batch(C, Sql, Batch) ->
     case prepare(C, Sql) of
         {ok, #statement{types = Types} = St} ->
-            Coerced = [ana_types:coerce_params(Types, P) || P <- Batch],
+            Coerced = [ana_types:coerce_params(Types, P) || P <- local_times(C, Types, Batch)],
             case [M || {error, M} <- Coerced] of
                 [Msg | _] -> {error, #{code => <<"SQL_PARAMETER">>, message => Msg}};
                 [] ->

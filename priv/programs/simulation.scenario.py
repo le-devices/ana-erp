@@ -156,10 +156,10 @@ def campo(state, s, r):
     hours = r.choice([1, 2, 3])
     use_part = r.random() < 0.6
     num = lambda: s["service_order"].get("number") or s["service_order"].get("order")   # noqa: E731
-    start = (datetime.datetime.now() + datetime.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M")
     steps = [run("vendedor", "field.open_order", {"customer": u["customer"], "description": "Manutenção simulada", "service": u["service"]},
                  "service_order"),
-             lambda: run("gestor", "field.schedule", {"order": num(), "technician": u["employee"]["id"], "start": start}),
+             lambda: run("gestor", "field.schedule", {"order": num(), "technician": u["employee"]["id"],
+                                                      "start": free_start(u["employee"]["id"])}),
              lambda: run("tecnico", "field.start_trip", {"order": num()}),
              lambda: run("tecnico", "field.log_work", {"order": num(), "hours": hours, "km": r.randint(5, 40)})]
     if use_part:
@@ -171,6 +171,16 @@ def campo(state, s, r):
         steps += [lambda: run("financeiro", "field.invoice_orders", {"orders": [num()]})]
     steps += [lambda: pay_doc(f"OS-{num()}")]
     return steps
+
+
+def free_start(technician):
+    """The manager books the technician after the last window already booked (issue #57): every simulated field
+    scenario uses the same technician, so a fixed "one hour from now" clashed with the scenario before it. Decided when
+    the step runs, not when the scenario is built, in the database's time zone (the one field.schedule reads)."""
+    return ana.sql_value(
+        "SELECT to_char(date_trunc('minute', greatest(now() + interval '1 hour', "
+        "  COALESCE(max(upper(period)), now()) + interval '15 minutes')) + interval '1 minute', 'YYYY-MM-DD\"T\"HH24:MI') "
+        "FROM field.assignment WHERE employee_id = $1 AND status <> 'cancelled'", technician)
 
 
 def producao(state, s, r):

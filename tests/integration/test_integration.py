@@ -3516,6 +3516,11 @@ class TestLogisticsField(Base):
         o2 = self.ok("field.open_order", customer=self.customer, description="Manutenção preventiva", priority="normal")
         day = (ana_today() + datetime.timedelta(days=30)).isoformat()
         self.ok("field.schedule", order=o1["number"], technician=self.tech, start=f"{day} 09:00", hours=2)
+        # Issue #57: the time typed (no offset) is a time of the installation's zone, not UTC — 09:00 stays 09:00.
+        self.assertEqual(self.scalar(
+            "SELECT to_char(lower(a.period) AT TIME ZONE 'America/Sao_Paulo', 'HH24:MI') || '-' || "
+            "to_char(upper(a.period) AT TIME ZONE 'America/Sao_Paulo', 'HH24:MI') FROM field.assignment a "
+            f"JOIN field.service_order so ON so.id = a.order_id WHERE so.number = {int(o1['number'])}"), "09:00-11:00")
         self.assertEqual(self.err("field.schedule", order=o2["number"], technician=self.tech, start=f"{day} 10:00", hours=2),
                          "SCHEDULE_CONFLICT")
         self.ok("field.schedule", order=o2["number"], technician=self.tech, start=f"{day} 11:00", hours=1, travel_min=20)
@@ -11224,6 +11229,17 @@ class TestUsageSimulation(Base):
         shape = lambda rep: [(s["scenario"], s["persona"], s["program"], s["mistake"]) for s in rep["steps"]]  # noqa: E731
         self.assertEqual(shape(a), shape(b))
         self.assertNotEqual(shape(a), shape(self.simulate(seed=67005)))
+
+    def test_issue_57_two_field_scenarios_book_the_same_technician_one_after_the_other(self):
+        """Issue #57: seed 57165 draws the field scenario twice on its first day, with the same technician. The second
+        booking starts after the first one ends instead of clashing with it (SCHEDULE_CONFLICT)."""
+        rep = self.simulate(seed=57165)
+        self.assertEqual(rep["status"], "done", rep.get("reason"))
+        booked = [s for s in rep["steps"] if s["program"] == "field.schedule"]
+        self.assertEqual(len(booked), 2, [s["program"] for s in rep["steps"]])
+        self.assertTrue(all(s["ok"] for s in booked), booked)
+        self.assertLess(booked[0]["params"]["start"], booked[1]["params"]["start"])
+        self.assertEqual([f["title"] for f in rep["findings"] if "SCHEDULE_CONFLICT" in f["title"]], [])
 
     def test_t_068_12_the_run_watches_its_customer_one_firing_per_watched_change(self):
         """Spec 068 (T-068-12): the run watches its customer's city and e-mail; people edit the customer and the oracle

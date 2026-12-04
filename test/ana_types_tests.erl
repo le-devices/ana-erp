@@ -19,6 +19,17 @@ coerce_dates_test() ->
     ?assertEqual({{2026, 10, 2}, {12, 30, 0.0}}, ana_types:coerce(timestamp, <<"2026-10-02 12:30:00-03:00">>)),
     ?assertEqual({{2026, 10, 2}, {0, 0, 0.0}}, ana_types:coerce(timestamp, <<"2026-10-02">>)).
 
+naive_timestamp_test() ->
+    %% Issue #57: only a valid date or date and time without an offset counts (ana_db converts it in the zone).
+    ?assert(ana_types:naive_timestamp(<<"2026-12-04T17:34:00">>)),
+    ?assert(ana_types:naive_timestamp(<<"2026-12-04 17:34:00.5">>)),
+    ?assert(ana_types:naive_timestamp(<<"2026-12-04">>)),
+    ?assertNot(ana_types:naive_timestamp(<<"2026-12-04T17:34:00Z">>)),
+    ?assertNot(ana_types:naive_timestamp(<<"2026-12-04T17:34:00-03:00">>)),
+    ?assertNot(ana_types:naive_timestamp(<<"2026-02-30T10:00:00">>)),
+    ?assertNot(ana_types:naive_timestamp(<<"amanhã cedo"/utf8>>)),
+    ?assertNot(ana_types:naive_timestamp(<<"now">>)).
+
 coerce_json_numeric_test() ->
     ?assertEqual(<<"{\"a\":1}">>, ana_types:coerce(jsonb, #{<<"a">> => 1})),
     ?assertEqual(<<"12.50">>, ana_types:coerce({unknown_oid, 1700}, <<"12.50">>)),
