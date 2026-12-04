@@ -109,7 +109,7 @@ CREATE TABLE gov.transmission (
     signed_file    bigint REFERENCES files.file(id),
     response_file  bigint REFERENCES files.file(id),
     sha256         text,
-    on_result      text REFERENCES ana_system.program(name) ON UPDATE CASCADE,
+    on_result      text REFERENCES ana_system.program(name) ON UPDATE CASCADE ON DELETE SET NULL,
     created_by     text NOT NULL,
     created_at     timestamptz NOT NULL DEFAULT now(),
     done_at        timestamptz
@@ -197,11 +197,17 @@ BEGIN
     END IF;
     IF EXISTS (SELECT 1 FROM gov.transmission WHERE obligation = p_obligation AND doc_key = p_doc_key
                 AND status NOT IN ('rejected', 'failed')) THEN
-        RAISE EXCEPTION 'GOV_DUPLICATE: o documento % já foi enviado (ou está na fila)', p_doc_key USING ERRCODE = 'unique_violation';
+        RAISE EXCEPTION 'GOV_DUPLICATE: o documento % já foi enviado (ou está na fila)', p_doc_key USING ERRCODE = 'check_violation';
     END IF;
-    INSERT INTO gov.transmission (obligation, service, doc_key, ref_id, ordering_key, document, on_result, created_by)
-    VALUES (p_obligation, v_service, p_doc_key, p_ref, p_ordering_key, p_xml, p_on_result, v_user)
-    RETURNING id INTO v_id;
+    -- Two programs sending the same document at once: the unique index decides, with the same message
+    -- (check_violation, so the runtime turns it into the code GOV_DUPLICATE and not an internal error).
+    BEGIN
+        INSERT INTO gov.transmission (obligation, service, doc_key, ref_id, ordering_key, document, on_result, created_by)
+        VALUES (p_obligation, v_service, p_doc_key, p_ref, p_ordering_key, p_xml, p_on_result, v_user)
+        RETURNING id INTO v_id;
+    EXCEPTION WHEN unique_violation THEN
+        RAISE EXCEPTION 'GOV_DUPLICATE: o documento % já foi enviado (ou está na fila)', p_doc_key USING ERRCODE = 'check_violation';
+    END;
     RETURN v_id;
 END $$;
 REVOKE ALL ON FUNCTION gov.submit(text, text, text, text, text, text, text) FROM PUBLIC;
