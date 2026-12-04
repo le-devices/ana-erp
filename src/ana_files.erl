@@ -8,7 +8,7 @@
          upload_status/2, upload_complete/3, download_token/4, zip_token/2, check_token/1, version_for/2,
          grant/2, revoke/2, link_create/3, link_revoke/2, share_find/1, share_take/3, delete_file/2,
          update_file/3, search/2, entity_folder/2, resolve/3, put_binary/6, get_binary/3, event/7,
-         verify_sample/1, program/2]).
+         verify_sample/1, program/2, gov_folder/2]).
 
 -define(VIEW, 1).
 -define(DOWNLOAD, 2).
@@ -547,6 +547,18 @@ entity_folder(project, Id) ->
                 _ -> {error, not_found}
             end
     end.
+
+%% Spec 072 (T-072-10): the legal archive of the government channel, "Governo/<obrigação>/<ano>". The root is only for
+%% the group gov (download) and the administrators; nothing in it is deleted before its time (gov.archive_guard).
+gov_folder(Obligation, Year) ->
+    Root = case ana_db:one("SELECT id FROM files.folder WHERE entity_kind = 'system' AND entity_id = 3", []) of
+        {ok, #{<<"id">> := R}} -> R;
+        _ ->
+            R = ensure(null, <<"Governo">>, <<"system">>, 3),
+            ok = system_grant(<<"group">>, <<"gov">>, R, <<"download">>),
+            R
+    end,
+    ensure(ensure(Root, safe_name(Obligation), null, null), integer_to_binary(Year), null, null).
 
 system_root(N, Name) ->
     case ana_db:one("SELECT id FROM files.folder WHERE entity_kind = 'system' AND entity_id = $1", [N]) of

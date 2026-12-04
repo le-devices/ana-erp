@@ -168,7 +168,7 @@ jobs:
           cache: pip
           cache-dependency-path: .github/workflows/battery.yml
       - name: Python packages
-        run: python -m pip install --quiet cryptography
+        run: python -m pip install --quiet cryptography lxml
 
       - name: Start ANA (database + core)
         run: |

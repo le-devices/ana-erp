@@ -716,6 +716,38 @@ def make_ana_module(channel, output, context):
                    "html": body_html, "reply_to": reply_to, "attachments": files}
         return sql_value("SELECT integration.enqueue_email($1, $2::text::jsonb) AS id", connector, to_json(message))
 
+    class Gov:
+        """Government channel (spec 072). The core signs with the company's A1 certificate, transmits, consults before
+        any retry and keeps the signed document and the answer in the legal archive; programs never see the
+        certificate."""
+
+        @staticmethod
+        def submit(obligation, doc_key, xml, ref=None, ordering_key=None, on_result=None, service=None):
+            """Queues a document in this same transaction (nothing goes if the execution fails): obligation ("nfe"…),
+            doc_key (the document's key, once per obligation), xml (unsigned), ref (the Id of the element to sign;
+            None: the whole document), ordering_key (documents that must go in order), on_result (a program called
+            with {transmission, doc_key, obligation, status, code, message, protocol} after the result), service (when
+            the obligation has more than one active). Returns the transmission id."""
+            return sql_value("SELECT gov.submit($1, $2, $3, $4, $5, $6, $7) AS id", str(obligation), str(doc_key),
+                             str(xml), None if ref is None else str(ref), None if ordering_key is None else str(ordering_key),
+                             None if on_result is None else str(on_result), None if service is None else str(service))
+
+        @staticmethod
+        def status(service):
+            """A status consultation of the service now: {service, state: up|down, code, message, ms}."""
+            return channel.request("gov", {"action": "status", "service": str(service)})
+
+        @staticmethod
+        def states():
+            """The state of the services as this node sees them (up, slow, down), without calling anybody."""
+            return channel.request("gov", {"action": "states"})
+
+        @staticmethod
+        def certificate_file(certificate=None):
+            """Always refused (and audited): the certificate never leaves the core (RNF-072-01, CA-072-05)."""
+            return channel.request("gov", {"action": "certificate_file",
+                                           "certificate": None if certificate is None else int(certificate)})
+
     class Files:
         """Repository (spec 016), with the permissions of the execution's user.
         Writes are immediate (like ana.remote), not part of the execution transaction."""
@@ -1022,6 +1054,7 @@ def make_ana_module(channel, output, context):
     m.send = send
     m.send_email = send_email
     m.files = Files()
+    m.gov = Gov()
     m.log = log
     m.table = table
     m.metrics = metrics

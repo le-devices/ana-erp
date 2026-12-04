@@ -382,6 +382,13 @@
       saveSecret: (name, key, value, expires_at) =>
         API.request("PUT", `/api/admin/connectors/${encodeURIComponent(name)}/secrets/${key}`, { value, expires_at: expires_at || null }),
       deleteSecret: (name, key) => API.request("DELETE", `/api/admin/connectors/${encodeURIComponent(name)}/secrets/${key}`),
+      govCertificates: () => API.request("GET", "/api/admin/gov/certificates"),
+      govLoadCertificate: (body) => API.request("POST", "/api/admin/gov/certificates", body),
+      govTestCertificate: (id) => API.request("POST", `/api/admin/gov/certificates/${id}/test`, {}),
+      govRevokeCertificate: (id, reason) => API.request("POST", `/api/admin/gov/certificates/${id}/revoke`, { reason }),
+      govServices: () => API.request("GET", "/api/admin/gov/services"),
+      govSaveService: (code, body) => API.request("PUT", `/api/admin/gov/services/${encodeURIComponent(code)}`, body),
+      govTransmissions: (q) => API.request("GET", "/api/admin/gov/transmissions" + query(q)),
       integrationStats: () => API.request("GET", "/api/admin/integrations/stats"),
       integrationMessages: (q) => API.request("GET", "/api/admin/integrations/messages" + query(q)),
       integrationAction: (kind, id, action) => API.request("POST", `/api/admin/integrations/${kind}/${id}/${action}`, {}),

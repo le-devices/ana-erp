@@ -13144,3 +13144,289 @@ class TestPricing(Base):
         finally:
             psql(f"DELETE FROM pricing.rule WHERE component = '{comp}'; DELETE FROM pricing.scheme WHERE code = 'urgente_{sfx.lower()}'; "
                  f"DELETE FROM pricing.component WHERE code = '{comp}'")
+
+
+# ---------------------------------------------------------------- spec 072
+class TestGovernmentChannel(Base):
+    """Spec 072, phase 1: the A1 certificate read in the core (AES and legacy 3DES files), wrong password and another
+    company refused without touching the current one, programs that cannot read the certificate, XML signed in the core
+    and checked by another implementation (libxml2), HTTPS with the client certificate against a simulator, the
+    standardized result, a lost answer consulted and not sent again, a service down that waits and then goes, and the
+    legal archive that refuses to delete before its time."""
+
+    SIM = f"ana-gov-sim-{SUFFIX}"
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        import shutil
+        import subprocess
+        import tempfile
+        cls.dir = tempfile.mkdtemp(prefix="ana-gov-")
+        os.makedirs(os.path.join(cls.dir, "data"))
+        run = lambda *a: subprocess.run(a, cwd=cls.dir, check=True, capture_output=True)
+        # The holder: the company's own CNPJ (an e-CNPJ of another company is refused).
+        s, company, _ = http("GET", "/api/admin/company", token=cls.token)
+        digits = "".join(ch for ch in (company or {}).get("tax_id") or "" if ch.isdigit())
+        cls.added_company = None
+        if len(digits) != 14:
+            digits = f"9{SUFFIX}00001"
+            cls.added_company = digits
+            psql(f"INSERT INTO base.company (legal_name, tax_id) VALUES ('Empresa Governo {SUFFIX}', '{digits}')")
+        cls.cnpj = digits
+        # Test PKI: a CA of the test ("ICP"), the simulator's server certificate and A1 certificates like ICP-Brasil's
+        # (otherName 2.16.76.1.3.3 with the CNPJ). No key is kept in the repository.
+        run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "ca.key", "-out", "ca.pem", "-days", "2",
+            "-subj", "/CN=ICP teste ANA")
+        with open(os.path.join(cls.dir, "server.ext"), "w") as f:
+            f.write("subjectAltName=DNS:gov-sim\n")
+        run("openssl", "req", "-newkey", "rsa:2048", "-nodes", "-keyout", "server.key", "-out", "server.csr", "-subj", "/CN=gov-sim")
+        run("openssl", "x509", "-req", "-in", "server.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial",
+            "-out", "server.pem", "-days", "2", "-extfile", "server.ext")
+
+        def a1(name, cnpj, pbe):
+            with open(os.path.join(cls.dir, f"{name}.ext"), "w") as f:
+                f.write(f"subjectAltName=otherName:2.16.76.1.3.3;OCTETSTRING:{cnpj}\nextendedKeyUsage=clientAuth\n")
+            run("openssl", "req", "-newkey", "rsa:2048", "-nodes", "-keyout", f"{name}.key", "-out", f"{name}.csr",
+                "-subj", f"/C=BR/O=ICP-Brasil/CN=EMPRESA TESTE {name}:{cnpj}")
+            run("openssl", "x509", "-req", "-in", f"{name}.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial",
+                "-out", f"{name}.pem", "-days", "60", "-extfile", f"{name}.ext")
+            run("openssl", "pkcs12", "-export", "-inkey", f"{name}.key", "-in", f"{name}.pem", "-certfile", "ca.pem",
+                "-out", f"{name}.pfx", "-passout", "pass:Senha-ç-072", *pbe)
+            with open(os.path.join(cls.dir, f"{name}.pfx"), "rb") as f:
+                return base64.b64encode(f.read()).decode()
+
+        cls.legacy = a1("legado", digits, ["-keypbe", "PBE-SHA1-3DES", "-certpbe", "PBE-SHA1-3DES", "-macalg", "sha1"])
+        cls.modern = a1("moderno", digits, [])
+        cls.other = a1("outra", "11222333000181", [])
+        for n in ("server.key", "server.pem", "ca.pem"):
+            os.chmod(os.path.join(cls.dir, n), 0o644)
+        os.chmod(cls.dir, 0o755)
+        os.chmod(os.path.join(cls.dir, "data"), 0o777)
+        shutil.copy(os.path.join(REPO, "tests", "integration", "gov_sim.py"), cls.dir)
+        with open(os.path.join(cls.dir, "ca.pem")) as f:
+            cls.ca = f.read()
+        subprocess.run(["docker", "rm", "-f", cls.SIM], capture_output=True)
+        run("docker", "run", "-d", "--name", cls.SIM, "--network", "ana-erp_default", "--network-alias", "gov-sim",
+            "-v", f"{cls.dir}:/w:ro", "-v", f"{os.path.join(cls.dir, 'data')}:/data", "python:3.11-slim",
+            "python", "-u", "/w/gov_sim.py", "8443", "/w/server.pem", "/w/server.key", "/w/ca.pem", "/data")
+        time.sleep(2)
+        # The obligation of this run only, so nothing else in the database answers for it.
+        cls.ob = f"nfe{SUFFIX}"
+        cls.service = f"sim-{SUFFIX}"
+        s, c, _ = http("PUT", f"/api/admin/gov/services/{cls.service}", {
+            "description": "Simulador de NF-e", "obligation": cls.ob, "authority": "SEFAZ de teste", "state": "SP",
+            "environment": "homologation", "status_url": "https://gov-sim:8443/status",
+            "submit_url": "https://gov-sim:8443/authorize", "consult_url": "https://gov-sim:8443/consult",
+            "trust_roots": cls.ca, "timeout_ms": 10000}, cls.token)
+        assert s == 200, c
+        # CA-072-02: the refusals first (nothing stored), then the legacy file, then the modern one replacing it.
+        cls.loads = {}
+        for label, body in (("wrong_password", {"file": cls.legacy, "password": "errada"}),
+                            ("other_company", {"file": cls.other, "password": "Senha-ç-072"}),
+                            ("garbage", {"file": base64.b64encode(b"nada disso").decode(), "password": "x"}),
+                            ("legacy", {"file": cls.legacy, "password": "Senha-ç-072", "obligations": [cls.ob]}),
+                            ("modern", {"file": cls.modern, "password": "Senha-ç-072", "obligations": [cls.ob]})):
+            if label == "legacy":
+                cls.certs_before = pcount("gov.certificate")
+            cls.loads[label] = http("POST", "/api/admin/gov/certificates", body, cls.token)[:2]
+        cls.send_prog = f"test.gov_send_{SUFFIX}"
+        cls.result_prog = f"test.gov_result_{SUFFIX}"
+        cls.fetch_prog = f"test.gov_fetch_{SUFFIX}"
+
+    @classmethod
+    def tearDownClass(cls):
+        import shutil
+        import subprocess
+        http("PUT", f"/api/admin/gov/services/{cls.service}", {
+            "obligation": cls.ob, "environment": "homologation", "status_url": "https://gov-sim:8443/status",
+            "submit_url": "https://gov-sim:8443/authorize", "consult_url": "https://gov-sim:8443/consult",
+            "trust_roots": cls.ca, "active": False}, cls.token)
+        for c in psql(f"SELECT id FROM gov.certificate WHERE document = '{cls.cnpj}' AND status <> 'revoked'").split():
+            http("POST", f"/api/admin/gov/certificates/{c}/revoke", {"reason": "fim do teste da spec 072"}, cls.token)
+        if cls.added_company:
+            psql(f"DELETE FROM base.company WHERE tax_id = '{cls.added_company}'")
+        subprocess.run(["docker", "rm", "-f", cls.SIM], capture_output=True)
+        shutil.rmtree(cls.dir, ignore_errors=True)
+
+    def setUp(self):
+        self.save(self.send_prog,
+                  "PARAMS = {'key': {'type': 'str'}, 'nat': {'type': 'str'}, 'ob': {'type': 'str'}, 'on_result': {'type': 'str'}}\n"
+                  "def main(key, nat, ob, on_result=None):\n"
+                  "    xml = ('<?xml version=\"1.0\" encoding=\"UTF-8\"?><NFe xmlns=\"http://www.portalfiscal.inf.br/nfe\">'\n"
+                  "           f'<infNFe versao=\"4.00\" Id=\"NFe{key}\"><ide><cUF>35</cUF><natOp>{nat}</natOp></ide>'\n"
+                  "           '<det nItem=\"1\"><prod><xProd>Placa &amp; caixa — ç</xProd></prod></det></infNFe></NFe>')\n"
+                  "    return {'id': ana.gov.submit(ob, key, xml, ref='NFe' + key, on_result=on_result)}\n", exposed=True)
+        self.save(self.result_prog,
+                  "PARAMS = {k: {'type': 'str'} for k in ('doc_key', 'obligation', 'status', 'code', 'message', 'protocol')}\n"
+                  "PARAMS['transmission'] = {'type': 'int'}\n"
+                  "def main(transmission, doc_key, obligation, status, code=None, message=None, protocol=None):\n"
+                  "    return {'seen': doc_key, 'status': status}\n", exposed=True)
+        self.save(self.fetch_prog,
+                  "import base64\nPARAMS = {'file': {'type': 'int'}}\n"
+                  "def main(file):\n    return {'data': base64.b64encode(ana.files.get(file)['data']).decode()}\n", exposed=True)
+
+    _seq = [0]
+
+    def key(self):
+        """An access key of 44 digits: state, year and month, the CNPJ, model 55, series, a number unique to this run."""
+        self._seq[0] += 1
+        number = (int(SUFFIX) * 10 + self._seq[0]) % 10 ** 9
+        return f"35{time.strftime('%y%m')}{self.cnpj}55001{number:09d}1{number % 10 ** 8:08d}0"
+
+    def submit(self, key, nat="Venda SIM:autorizar", on_result=None):
+        return self.client.call(self.send_prog, key=key, nat=nat, ob=self.ob, on_result=on_result)["id"]
+
+    def wait(self, tid, statuses=("authorized", "rejected", "failed"), timeout=90):
+        end = time.time() + timeout
+        while True:
+            row = psql(f"SELECT status, coalesce(code, ''), coalesce(message, ''), coalesce(protocol, ''), attempts "
+                       f"FROM gov.transmission WHERE id = {int(tid)}").split("|")
+            if row[0] in statuses or time.time() > end:
+                return {"status": row[0], "code": row[1], "message": row[2], "protocol": row[3], "attempts": int(row[4])}
+            time.sleep(1)
+
+    def sim_log(self, key=None):
+        try:
+            with open(os.path.join(self.dir, "data", "gov.log"), encoding="utf-8") as f:
+                out = [json.loads(line) for line in f if line.strip()]
+        except FileNotFoundError:
+            out = []
+        return [e for e in out if key is None or e.get("key") == key]
+
+    def test_ca_072_02_certificate_load_refusals_and_replacement(self):
+        s, c = self.loads["wrong_password"]
+        self.assertEqual(s, 400, c)
+        self.assertIn("senha incorreta", json.dumps(c, ensure_ascii=False))
+        s, c = self.loads["other_company"]
+        self.assertEqual(s, 400, c)
+        self.assertIn("11222333000181", json.dumps(c, ensure_ascii=False))
+        self.assertEqual(self.loads["garbage"][0], 400)
+        # Nothing of the refused files was stored; their refusals were.
+        self.assertGreaterEqual(pcount("gov.certificate_use", "kind = 'load_refused' AND certificate_id IS NULL"), 3)
+        s, legacy = self.loads["legacy"]
+        self.assertEqual((s, legacy.get("status")), (200, "active"), legacy)
+        self.assertTrue(all(t["ok"] for t in legacy["tests"]) and legacy["tests"], legacy)
+        s, modern = self.loads["modern"]
+        self.assertEqual((s, modern.get("status")), (200, "active"), modern)
+        self.assertEqual(modern["replaced"], [legacy["id"]])
+        certs = {c["id"]: c for c in http("GET", "/api/admin/gov/certificates", token=self.token)[1]}
+        self.assertEqual(certs[legacy["id"]]["status"], "replaced")
+        self.assertEqual((certs[modern["id"]]["document"], certs[modern["id"]]["document_kind"]), (self.cnpj, "cnpj"))
+        self.assertNotIn("file_cipher", json.dumps(certs[modern["id"]]))
+        # The same file again is refused (already loaded).
+        s, c, _ = http("POST", "/api/admin/gov/certificates", {"file": self.modern, "password": "Senha-ç-072"}, self.token)
+        self.assertEqual(s, 400, c)
+        # The file and the password are encrypted at rest: the PKCS#12 bytes are not in the table.
+        raw = base64.b64decode(self.modern)
+        self.assertNotEqual(psql(f"SELECT encode(file_cipher, 'hex') FROM gov.certificate WHERE id = {modern['id']}"), raw.hex())
+
+    def test_ca_072_05_programs_cannot_read_the_certificate(self):
+        prog = f"test.gov_read_{SUFFIX}"
+        self.save(prog, "def main():\n    return ana.sql('SELECT file_cipher, pass_cipher FROM gov.certificate')\n")
+        s, r, _ = self.run_program(prog)
+        self.assertNotEqual(s, 200, r)
+        self.assertIn("permission denied", json.dumps(r).lower())
+        # The metadata is open.
+        self.save(prog, "def main():\n    return ana.sql('SELECT holder, document, status FROM gov.certificate')\n")
+        self.assertEqual(self.run_program(prog)[0], 200)
+        before = pcount("gov.certificate_use", "kind = 'read_refused'")
+        self.save(prog, "def main():\n    return ana.gov.certificate_file()\n")
+        s, r, _ = self.run_program(prog)
+        self.assertNotEqual(s, 200, r)
+        self.assertEqual(r["error"]["code"], "FORBIDDEN", r)
+        self.assertEqual(pcount("gov.certificate_use", "kind = 'read_refused'"), before + 1)
+        self.assertGreaterEqual(pcount("ana_system.admin_log", "action = 'gov.certificate.read_refused'"), 1)
+
+    def test_authorized_with_protocol_signature_and_legal_archive(self):
+        key = self.key()
+        tid = self.submit(key, on_result=self.result_prog)
+        r = self.wait(tid)
+        self.assertEqual((r["status"], r["code"]), ("authorized", "100"), r)
+        self.assertTrue(r["protocol"].isdigit(), r)
+        # The simulator received it once, signed, with the client certificate of the A1.
+        got = [e for e in self.sim_log(key) if e["action"] == "authorize"]
+        self.assertEqual(len(got), 1, got)
+        self.assertTrue(got[0]["signed"])
+        self.assertIn(self.cnpj, got[0]["client"])
+        # The obligation's program learned the result.
+        deadline = time.time() + 20
+        while pcount("ana_system.execution", f"program = '{self.result_prog}' AND params->>'doc_key' = '{key}' "
+                                             "AND params->>'status' = 'authorized'") < 1 and time.time() < deadline:
+            time.sleep(1)
+        self.assertEqual(pcount("ana_system.execution", f"program = '{self.result_prog}' AND params->>'doc_key' = '{key}'"), 1)
+        # RNF-072-02: the signed document and the answer are kept, compressed, with sha256 and five years.
+        arch = psql(f"SELECT a.kind || ':' || a.file_id || ':' || a.sha256 || ':' || (a.retain_until - current_date) "
+                    f"FROM gov.archive a WHERE a.transmission_id = {int(tid)} ORDER BY a.kind").splitlines()
+        self.assertEqual([a.split(":")[0] for a in arch], ["response", "signed"], arch)
+        _, file_id, sha, days = arch[1].split(":")
+        self.assertGreaterEqual(int(days), 365 * 5 - 1)
+        import gzip
+        data = gzip.decompress(base64.b64decode(self.client.call(self.fetch_prog, file=int(file_id))["data"]))
+        self.assertEqual(hashlib.sha256(data).hexdigest(), sha)
+        # The signature is checked by another implementation (libxml2 C14N, cryptography RSA).
+        sys.path.insert(0, os.path.join(REPO, "tests", "integration"))
+        import xmldsig_verify
+        cert = xmldsig_verify.verify(data)
+        self.assertIn(self.cnpj, cert.subject.rfc4514_string())
+        self.assertIn(b"#rsa-sha1", data)
+        # T-072-10: nothing of the archive is deleted before its time — not even by SQL as the owner.
+        with self.assertRaises(RuntimeError) as e:
+            psql(f"UPDATE files.file SET status = 'deleted' WHERE id = {int(file_id)}")
+        self.assertIn("GOV_ARCHIVE", str(e.exception))
+        with self.assertRaises(RuntimeError):
+            psql(f"DELETE FROM gov.archive WHERE transmission_id = {int(tid)}")
+        # The search finds it by the key and by the CNPJ in the key.
+        found = self.client.call("gov.archive_search", key=key[-12:])["items"]
+        self.assertEqual([(i["doc_key"], i["sha256"]) for i in found], [(key, sha)])
+        self.assertIn(key, [i["doc_key"] for i in self.client.call("gov.archive_search", cnpj=self.cnpj)["items"]])
+        # The same key again is refused while the first one lives.
+        with self.assertRaises(AnaRemoteError) as e:
+            self.submit(key)
+        self.assertIn("GOV_DUPLICATE", str(e.exception))
+
+    def test_rejected_with_code_and_reason(self):
+        key = self.key()
+        r = self.wait(self.submit(key, nat="Venda SIM:rejeitar"))
+        self.assertEqual((r["status"], r["code"], r["protocol"]), ("rejected", "225", ""), r)
+        self.assertIn("Schema", r["message"])
+        # A rejected key may be fixed and sent again.
+        r2 = self.wait(self.submit(key))
+        self.assertEqual(r2["status"], "authorized", r2)
+
+    def test_ca_072_01_lost_answer_is_consulted_not_resent_and_a_service_down_waits(self):
+        lost, down = self.key(), self.key()
+        t_lost = self.submit(lost, nat="Venda SIM:perder")
+        t_down = self.submit(down, nat="Venda SIM:fora")
+        self.assertEqual(self.wait(t_lost, statuses=("unknown", "authorized"), timeout=30)["status"], "unknown")
+        self.assertEqual(self.wait(t_down, statuses=("unavailable", "authorized"), timeout=30)["status"], "unavailable")
+        r_lost, r_down = self.wait(t_lost, timeout=120), self.wait(t_down, timeout=120)
+        self.assertEqual(r_lost["status"], "authorized", r_lost)
+        self.assertEqual(r_down["status"], "authorized", r_down)
+        # The lost one: received once, then consulted — never sent again.
+        log = self.sim_log(lost)
+        self.assertEqual([e["action"] for e in log].count("authorize"), 1, log)
+        self.assertGreaterEqual([e["action"] for e in log].count("consult"), 1, log)
+        # The one sent while the service was paused went again later.
+        self.assertEqual([e["action"] for e in self.sim_log(down)].count("authorize"), 2)
+        self.assertGreaterEqual(r_down["attempts"], 2)
+
+    def test_status_panel_and_certificate_watch(self):
+        prog = f"test.gov_status_{SUFFIX}"
+        self.save(prog, "PARAMS = {'service': {'type': 'str'}}\ndef main(service):\n    return ana.gov.status(service)\n", exposed=True)
+        st = self.client.call(prog, service=self.service)
+        self.assertEqual((st["state"], st["code"]), ("up", "107"), st)
+        panel = self.client.call("gov.panel")
+        self.assertTrue(panel["active_certificate"])
+        # T-072-02: 20 days left → the 60 and 30 steps are crossed at once and warned once.
+        cid = psql(f"SELECT id FROM gov.certificate WHERE document = '{self.cnpj}' AND status = 'active'")
+        before = psql(f"SELECT not_after FROM gov.certificate WHERE id = {cid}")
+        psql(f"UPDATE gov.certificate SET not_after = now() + interval '20 days 2 hours', warned_days = '{{}}' WHERE id = {cid}")
+        try:
+            first = self.client.call("gov.cert_watch")
+            self.assertEqual(len(first["warned"]), 1, first)
+            self.assertEqual(psql(f"SELECT warned_days FROM gov.certificate WHERE id = {cid}"), "{60,30}")
+            self.assertEqual(self.client.call("gov.cert_watch")["warned"], [])
+            self.assertEqual(pcount("bpm.task", f"id = {int(first['warned'][0])} AND status IN ('ready', 'waiting')"), 1)
+        finally:
+            psql(f"UPDATE gov.certificate SET not_after = '{before}' WHERE id = {cid}")

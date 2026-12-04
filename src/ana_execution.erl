@@ -668,6 +668,9 @@ request(<<"extract">>, Id, A, St = #st{user = User}) when is_map(A) ->
     async(Id, fun(_C) -> ana_assistant:extract(A, User) end, St);
 request(<<"files">>, Id, A, St = #st{user = User}) when is_map(A) ->
     async(Id, fun(_C) -> files_reply(ana_files:program(User, A)) end, St);
+request(<<"gov">>, Id, A, St = #st{user = User, stack = [#frame{program = Prog} | _]}) when is_map(A) ->
+    %% Spec 072: the government channel — a status consultation, or a refused (and audited) read of the certificate.
+    async(Id, fun(_C) -> ana_gov:program(User, A#{<<"program">> => Prog}) end, St);
 request(<<"library_source">>, Id, #{<<"name">> := Name}, St) ->
     respond(Id, {ok, ana_program:library_source(Name)}, St),
     St;
