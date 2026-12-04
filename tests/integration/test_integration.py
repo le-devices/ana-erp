@@ -11225,6 +11225,17 @@ class TestUsageSimulation(Base):
         self.assertEqual(shape(a), shape(b))
         self.assertNotEqual(shape(a), shape(self.simulate(seed=67005)))
 
+    def test_issue_57_two_field_scenarios_book_the_same_technician_one_after_the_other(self):
+        """Issue #57: seed 57165 draws the field scenario twice on its first day, with the same technician. The second
+        booking starts after the first one ends instead of clashing with it (SCHEDULE_CONFLICT)."""
+        rep = self.simulate(seed=57165)
+        self.assertEqual(rep["status"], "done", rep.get("reason"))
+        booked = [s for s in rep["steps"] if s["program"] == "field.schedule"]
+        self.assertEqual(len(booked), 2, [s["program"] for s in rep["steps"]])
+        self.assertTrue(all(s["ok"] for s in booked), booked)
+        self.assertLess(booked[0]["params"]["start"], booked[1]["params"]["start"])
+        self.assertEqual([f["title"] for f in rep["findings"] if "SCHEDULE_CONFLICT" in f["title"]], [])
+
     def test_t_068_12_the_run_watches_its_customer_one_firing_per_watched_change(self):
         """Spec 068 (T-068-12): the run watches its customer's city and e-mail; people edit the customer and the oracle
         compares the firings with the watched changes of the history. Seed 68009 edits it twice: the address (not
