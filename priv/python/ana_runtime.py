@@ -290,11 +290,17 @@ def _to_time(v):
     return datetime.time.fromisoformat(v)
 
 
+def _to_local_timestamp(v):
+    """Issue #57: a timestamptz comes from the core in UTC; the program sees it in the installation's zone (the TZ of
+    this process), so a message or a report says "17:41", the time people booked, and not "20:41". Same instant."""
+    return _to_timestamp(v).astimezone()
+
+
 CONVERTERS = {
     "numeric": decimal.Decimal,
     "date": _to_date,
     "timestamp": _to_timestamp,
-    "timestamptz": _to_timestamp,
+    "timestamptz": _to_local_timestamp,
     "time": _to_time,
 }
 

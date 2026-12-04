@@ -3516,6 +3516,11 @@ class TestLogisticsField(Base):
         o2 = self.ok("field.open_order", customer=self.customer, description="Manutenção preventiva", priority="normal")
         day = (ana_today() + datetime.timedelta(days=30)).isoformat()
         self.ok("field.schedule", order=o1["number"], technician=self.tech, start=f"{day} 09:00", hours=2)
+        # Issue #57: the time typed (no offset) is a time of the installation's zone, not UTC — 09:00 stays 09:00.
+        self.assertEqual(self.scalar(
+            "SELECT to_char(lower(a.period) AT TIME ZONE 'America/Sao_Paulo', 'HH24:MI') || '-' || "
+            "to_char(upper(a.period) AT TIME ZONE 'America/Sao_Paulo', 'HH24:MI') FROM field.assignment a "
+            f"JOIN field.service_order so ON so.id = a.order_id WHERE so.number = {int(o1['number'])}"), "09:00-11:00")
         self.assertEqual(self.err("field.schedule", order=o2["number"], technician=self.tech, start=f"{day} 10:00", hours=2),
                          "SCHEDULE_CONFLICT")
         self.ok("field.schedule", order=o2["number"], technician=self.tech, start=f"{day} 11:00", hours=1, travel_min=20)

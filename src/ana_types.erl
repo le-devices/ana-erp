@@ -8,7 +8,7 @@
 %% `numeric` exact (as text).
 -module(ana_types).
 -export([coerce_params/2, coerce/2, to_json/2, type_name/1,
-         iso_date/1, iso_timestamp/2]).
+         iso_date/1, iso_timestamp/2, naive_timestamp/1]).
 
 -define(OID_NUMERIC, 1700).
 
@@ -137,6 +137,17 @@ timestamp(T, V0) ->
             timestamp(T, Local)
     catch _:_ -> throw({type, T, V0})
     end.
+
+%% A valid date, or date and time, with no offset ("2026-12-04", "2026-12-04T17:34:00", "2026-12-04 17:34:00.5"):
+%% for a timestamptz it is a time of the installation's zone (ana_db, issue #57).
+-spec naive_timestamp(binary()) -> boolean().
+naive_timestamp(V0) when byte_size(V0) >= 10 ->
+    V = binary:replace(V0, <<" ">>, <<"T">>),
+    offset_size(V) =:= 0 andalso
+        try _ = timestamp(timestamp, V0), true
+        catch throw:_ -> false
+        end;
+naive_timestamp(_) -> false.
 
 offset_size(V) ->
     case binary:last(V) of
