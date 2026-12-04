@@ -1,6 +1,6 @@
 # 072 — Canal com os órgãos de governo: certificado, assinatura, transmissão e protocolo
 
-Situação: especificada (nov/2026); plano em plan.md; fase 1 (o canal: T-072-01, 02, 03, 06, 07, 10, 12) implementada em 04/12/2026; fase 2 (leiautes e homologação: T-072-04, 05, 08, 09, 11) a fazer, com o e-CPF A1 do dono do produto. É a base das specs 059 (documentos fiscais), 074 (eSocial) e 075 (obrigações
+Situação: especificada (nov/2026); plano em plan.md; fase 1 (o canal: T-072-01, 02, 03, 06, 07, 10, 12) implementada em 04/12/2026; fase 2 (leiautes e homologação: T-072-04, 05, 08, 09, 11 e 13, emitente pessoa física) a fazer, com o e-CPF A1 do dono do produto. É a base das specs 059 (documentos fiscais), 074 (eSocial) e 075 (obrigações
 acessórias).
 
 ## Problema
@@ -49,6 +49,11 @@ Os riscos são concretos:
     autenticada. Nenhum programa do cliente lê a chave.
   - **Várias empresas.** Mais de um certificado é possível (matriz e filiais,
     procurador), cada um com o CNPJ e as obrigações que cobre.
+  - **Emitente pessoa física (revisão de 4/12/2026).** Quem emite com o
+    próprio CPF (profissional autônomo na NFS-e do padrão nacional, produtor
+    rural na NF-e) carrega um e-CPF cujo CPF é o do emitente cadastrado; ele é
+    aceito como titular, não só como procurador. O e-CPF continua recusado para
+    documento de emitente com CNPJ (a NF-e de empresa exige e-CNPJ).
   - **A3.** O certificado A3 (token, cartão) fica para uma fase posterior, por
     um agente local, porque exige hardware na estação.
 - **D3 — Validade vigiada.**

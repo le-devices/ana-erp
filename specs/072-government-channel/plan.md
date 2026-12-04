@@ -6,7 +6,7 @@ Python montam o conteúdo e chamam `ana.gov.*`; o núcleo assina, transmite, con
 - **Fase 1 — o canal** (T-072-01, 02, 03, 06, 07, 10, 12): certificado no cofre, leitura do PKCS#12 no núcleo,
   assinatura XML, conexão autenticada, fila confiável com consulta antes de repetir, estado dos serviços em memória,
   guarda legal e o simulador local que a bateria usa. Tudo testável no CI com certificados gerados na hora do teste.
-- **Fase 2 — leiautes e homologação** (T-072-04, 05, 08, 09, 11): pacotes de leiaute com vigência (XSD, regras,
+- **Fase 2 — leiautes e homologação** (T-072-04, 05, 08, 09, 11, 13): pacotes de leiaute com vigência (XSD, regras,
   endereços e a cadeia ICP-Brasil), validação local com mensagem que aponta o cadastro, ambientes por obrigação com
   quatro olhos, bateria de homologação com evidências e o painel "Governo". O certificado e-CPF A1 do dono serve para
   rodar a bateria contra o ambiente de teste real de um órgão, no fim da fase 2.

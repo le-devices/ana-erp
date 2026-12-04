@@ -1,7 +1,7 @@
 # 059 — Documentos fiscais eletrônicos: NF-e, NFC-e e NFS-e, homologados
 
 Situação: especificada (nov/2026); revisada em 26/11/2026 com homologação, contingência, NFC-e e documentos de
-entrada; revisada em 3/12/2026 com o acompanhamento do painel "Notas" (D11). Depende da spec 072 (canal com os órgãos de governo) e da spec 049 (motor de impostos; a fase 2 para ICMS
+entrada; revisada em 3/12/2026 com o acompanhamento do painel "Notas" (D11); revisada em 4/12/2026 com a anulação só depois da consulta, o histórico guardado, a linha do tempo em termos de negócio, o painel por empresa e estabelecimento e o CT-e de entrada. Depende da spec 072 (canal com os órgãos de governo) e da spec 049 (motor de impostos; a fase 2 para ICMS
 e IPI).
 
 ## Problema
@@ -38,7 +38,11 @@ digitação. Hoje alguém confere item a item.
     tributável) e da expedição (transportadora, volumes, peso).
   - **Fim da redigitação.** Nada é redigitado. O que faltar no cadastro aparece
     **antes** de faturar, como pendência com o link para corrigir.
-- **D2 — Uma emissão, três modelos.** NF-e, NFC-e e NFS-e usam o mesmo fluxo:
+- **D2 — Uma emissão, três modelos.** NF-e, NFC-e e NFS-e usam o mesmo fluxo
+  (revisão de 4/12/2026: o emitente também pode ser pessoa física, com CPF e
+  e-CPF, onde o documento permite — profissional autônomo na NFS-e do padrão
+  nacional, produtor rural na NF-e; numeração, painel e guarda são os mesmos;
+  spec 072, T-072-13):
   1. montar;
   2. validar (spec 072, D5);
   3. assinar e transmitir;
@@ -101,6 +105,14 @@ digitação. Hoje alguém confere item a item.
     a lei pede.
   - **Itens.** O item do fornecedor é ligado ao item da empresa uma vez
     (catálogo de fornecimento) e lembrado.
+  - **CT-e de entrada (revisão de 4/12/2026).** O conhecimento de transporte
+    emitido por uma transportadora contra o CNPJ da empresa (tomadora do
+    serviço) chega pela mesma distribuição da SEFAZ ou por XML. Ele vira o
+    custo do frete da compra (spec 038, frete), ligado às notas que
+    transporta pelas chaves de acesso que cita, sem digitação; a diferença
+    contra o frete combinado vira tarefa. Emitir CT-e e MDF-e (empresa
+    transportadora, ou carga própria entre estados em veículo próprio) fica
+    para uma spec futura, quando um cliente precisar.
 - **D9 — Homologação por cenários (spec 072, D9).**
   - **Cenários.** A bateria da 059 cobre os cenários que a empresa usa, tirados
     da configuração dela:
@@ -153,6 +165,22 @@ digitação. Hoje alguém confere item a item.
     - *Saídas manuais raras:* anular uma situação ou acertar um número exige
       quatro olhos e fica registrado. Reenviar o e-mail, registrar evento e
       baixar o XML são ações do painel, uma a uma ou em lote.
+  - **Acompanhamento — revisão de 4/12/2026.**
+    - *Anular só depois de consultar:* antes de anular uma situação, o ERP
+      consulta o órgão sobre o documento (spec 072, CA-072-01). A saída manual
+      só se abre quando a consulta não resolve (serviço fora além do prazo,
+      documento que o órgão não conhece), e leva a resposta da consulta junto.
+    - *Histórico guardado:* o histórico de cada documento (envios, respostas e
+      eventos) segue a mesma guarda legal do XML, com a mesma trava contra
+      apagar antes do prazo (spec 072, guarda legal). Não existe "apagar
+      entradas do histórico".
+    - *Linha do tempo em termos de negócio:* cada passo diz o que aconteceu
+      ("enviada à SEFAZ de SP", "aguardando o protocolo", "autorizada:
+      protocolo …") e todo código do órgão vem com a descrição; nada de texto
+      técnico do transporte.
+    - *Por empresa e estabelecimento:* o painel abre na empresa e no
+      estabelecimento da pessoa (o CNPJ do emitente, tirado da chave), pela
+      mesma permissão por dado da spec 009; quem cuida de vários escolhe.
 
 ## O que a pessoa deixa de fazer (P19)
 - Redigitar a fatura em outro emissor.
@@ -181,6 +209,11 @@ digitação. Hoje alguém confere item a item.
 - **RF-059-10** Campos da reforma tributária por pacote com vigência (D10).
 - **RF-059-11** Prévia na fatura, rejeição explicada com correção, painel
   "Notas" e correção em lote (D11).
+- **RF-059-12** CT-e de entrada como custo do frete da compra, ligado às
+  notas que transporta (D8).
+- **RF-059-13** Anulação de situação só depois da consulta ao órgão; histórico
+  do documento sob a guarda legal; linha do tempo em termos de negócio; painel
+  por empresa e estabelecimento (D11).
 
 ## Requisitos não funcionais
 - **RNF-059-01 (desempenho).**
@@ -221,3 +254,10 @@ digitação. Hoje alguém confere item a item.
   número. Um número que falhou é inutilizado sozinho, com aviso.
 - **CA-059-07** Ligar a produção da NF-e sem a bateria aprovada é recusado
   (spec 072, CA-072-04).
+- **CA-059-08** Um CT-e recebido que cita duas notas de compra reparte o
+  frete entre elas e aparece no custo dos itens, sem digitação.
+- **CA-059-09** Pedir a anulação de uma nota "sem resposta" faz antes a
+  consulta; se o órgão responder "autorizada", a nota fica autorizada e a
+  anulação não acontece.
+- **CA-059-10** Apagar uma entrada do histórico de uma nota dentro do prazo
+  legal é recusado pelo banco.

@@ -19,4 +19,5 @@ Antes do código: plan.md com:
 - [ ] T-072-09 Bateria de homologação: cenários, evidências, relatório e nova rodada a cada pacote (RF-072-09, CA-072-06)
 - [x] T-072-10 Guarda legal imutável com hash, retenção legal e busca (RF-072-10, RNF-072-04)
 - [ ] T-072-11 Painel "Governo", rejeição como tarefa com ação e sugestões; verificador da spec 050 (RF-072-11)
+- [ ] T-072-13 e-CPF do próprio emitente pessoa física (autônomo na NFS-e, produtor rural na NF-e) aceito como titular; e-CPF recusado para emitente com CNPJ, com a mensagem do motivo (D2, revisão de 4/12/2026)
 - [x] T-072-12 Simulador local dos serviços do governo para a bateria do CI (respostas oficiais gravadas: autorizado, rejeitado, fora do ar, resposta perdida), sem rede externa
