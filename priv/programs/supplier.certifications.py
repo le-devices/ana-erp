@@ -67,7 +67,8 @@ def main(supplier):
                 "conferida por": c["reviewed_by"] or "—", "_actions": acts(c)} for c in certs],
               title="Certificações e licenças", empty="Nenhuma certificação registrada",
               empty_action={"label": "Registrar certificação", "program": "supplier.save_certification",
-                            "params": {"supplier": p["id"]}} if manage else None)
+                            "params": {"supplier": p["id"]}} if manage else None,
+              empty_good=not manage)
     if exc:
         ana.table([{"exceção": e["id"], "certificação": e["cert_type"] or "qualquer", "até": e["valid_until"],
                     "situação": "aprovada" if e["status"] == "approved" else "aguarda aprovação",

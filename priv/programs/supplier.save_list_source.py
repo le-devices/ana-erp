@@ -33,7 +33,8 @@ def main(code, active=True, name=None, base_url=None, path=None, mode=None, conf
     policy.require_manage()
     code = str(code).strip().lower()
     cur = ana.sql_one("SELECT code, package FROM supplier.list_source WHERE code = $1", code)
-    if cur and cur["package"]:
+    if cur and (cur["package"] or (name is None and base_url is None and mode is None)):
+        # A package's list, or only turning one on or off: the rest stays as it is.
         ana.sql_exec("UPDATE supplier.list_source SET active = $2 WHERE code = $1 AND active IS DISTINCT FROM $2", code, bool(active))
         return {"source": code, "active": bool(active), "package": cur["package"]}
     if not re.fullmatch(r"[a-z][a-z0-9_]{1,40}", code):

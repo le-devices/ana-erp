@@ -26,7 +26,8 @@ def main():
                               if r["active"] else "Religar bloqueia as compras de quem não tem a certificação. Continuar?"}]
                 if manage else []} for r in rows],
               title="Exigências", empty="Nenhuma certificação exigida: compras não são bloqueadas por certificação.",
-              empty_action={"label": "Exigir uma certificação", "program": "supplier.save_requirement"} if manage else None)
+              empty_action={"label": "Exigir uma certificação", "program": "supplier.save_requirement"} if manage else None,
+              empty_good=not manage)                   # without Purchasing's access there is nothing to do here
     ana.table([{"tipo": r["name"], "código": r["code"], "espécie": r["kind"], "emissor": r["issuer_hint"] or "—",
                 "avisos (dias antes)": ", ".join(str(d) for d in r["warn_days"]), "pacote": r["package"] or "da empresa"}
                for r in ana.sql("SELECT code, name, kind, issuer_hint, warn_days, package FROM supplier.cert_type "

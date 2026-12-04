@@ -8973,6 +8973,12 @@ class TestCertifiedSuppliers(Base):
         self.assertEqual(s, 200, c)
         return c["rows"]
 
+    def portal_run(self, token, program, **params):
+        """Portal accounts run their programs through the program API (the JSON-RPC entry is for internal users)."""
+        s, c, _ = self.run_program(program, params, token=token)
+        self.assertEqual(s, 200, c)
+        return c["result"]
+
     def open_order_task(self, number):
         r = self.rows("SELECT t.status FROM supplier.order_task o JOIN supply.purchase_order p ON p.id = o.order_id "
                       f"JOIN bpm.task t ON t.id = o.task WHERE p.number = {int(number)} ORDER BY o.created_at DESC LIMIT 1")
@@ -9061,17 +9067,17 @@ class TestCertifiedSuppliers(Base):
         pt = login(username, "Initial-pass-1")
         s, c, _ = http("POST", "/api/me/password", {"current": "Initial-pass-1", "new": "Changed-pass-1"}, pt)
         self.assertEqual(s, 200, c)
-        portal = Ana(URL, token=pt)
-        mine = portal.call("supplier.my_certifications")
+        mine = self.portal_run(pt, "supplier.my_certifications")
         self.assertIn("LICENCA_AMBIENTAL", mine["required"])
         q = urllib.parse.urlencode({"folder": mine["folder"], "name": f"licenca-{SUFFIX}.pdf"})
         s, f, _ = http("POST", f"/api/files/upload?{q}", token=pt, raw=b"%PDF-1.4 licenca renovada")
         self.assertEqual(s, 200, f)
         until = str(ana_today() + datetime.timedelta(days=400))
-        sent = portal.call("supplier.submit_certification", cert_type="LICENCA_AMBIENTAL", valid_until=until, file=f["file"],
-                           number="LO-2")
+        sent = self.portal_run(pt, "supplier.submit_certification", cert_type="LICENCA_AMBIENTAL", valid_until=until,
+                               file=f["file"], number="LO-2")
         self.assertEqual(sent["status"], "pending_review")
-        self.assertEqual(self.err(portal, "supplier.my_certifications", supplier=self.a).code, "FORBIDDEN")
+        s, c, _ = self.run_program("supplier.my_certifications", {"supplier": self.a}, token=pt)
+        self.assertEqual(c["error"]["code"], "FORBIDDEN", c)
         self.assertEqual(self.err(self.client, "supply.receive", order=order).code, "SUPPLIER_BLOCKED")
         done = self.b2.call("supplier.review_certification", certification=sent["certification"], approve=True)
         self.assertIn(order, done["closed_orders"])
@@ -9137,7 +9143,10 @@ class TestCertifiedSuppliers(Base):
             self.sources.append(code)
             r = self.client.call("supplier.list_check", supplier=sup, source=code)
             self.assertEqual(len(r["hits"]), 1, r)
-            calls = self.rows(f"SELECT path FROM integration.call_log WHERE connector = 'lst_{code}' ORDER BY id")
+            calls, end = [], time.time() + 30                 # the call log is written in batches (spec 062)
+            while not calls and time.time() < end:
+                calls = self.rows(f"SELECT path FROM integration.call_log WHERE connector = 'lst_{code}' ORDER BY id")
+                time.sleep(0 if calls else 1)
             self.assertEqual([p[0] for p in calls], [path + f"?cnpj={doc}"])
             detail = self.rows(f"SELECT detail FROM supplier.list_hit WHERE id = {r['hits'][0]}")[0][0]
             self.assertIn("BAIXADA", detail)
@@ -9147,7 +9156,8 @@ class TestCertifiedSuppliers(Base):
 
     def test_rnf_071_01_02_the_block_writes_nothing_and_costs_under_5_percent_of_a_receipt(self):
         # RNF-071-01: the check is a STABLE function — PostgreSQL does not let it write.
-        self.assertEqual(self.rows("SELECT provolatile FROM pg_proc WHERE oid = 'supplier.block_reason'::regproc")[0][0], "s")
+        self.assertEqual(self.rows("SELECT provolatile::text FROM pg_proc WHERE oid = 'supplier.block_reason'::regproc")[0][0],
+                         "s")
         sup, item = self.make_supplier("H")
         self.certify(sup, 365)
         groups = [f"Z{SUFFIX[-6:]}{i}" for i in range(19)]              # 19 more active requirements: 20 in all
