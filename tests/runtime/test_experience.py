@@ -28,6 +28,19 @@ class TestRoutineForms(unittest.TestCase):
         missing = sorted(n for n, src in routines().items() if not re.search(r"^PARAMS\s*=", src, re.M))
         self.assertEqual(missing, [], "rotinas sem PARAMS (o Estúdio mostraria uma caixa de JSON)")
 
+    def test_commands_are_valid_and_unique(self):
+        """A command the database refuses (ana_system.command: ^[a-z][a-z0-9_]{0,31}$) stops the seeding of every
+        product program after it; two programs with the same command would steal each other's shortcut."""
+        seen = {}
+        for path in sorted(glob.glob(os.path.join(ROOT, "priv", "programs", "*.py"))):
+            with open(path, encoding="utf-8") as f:
+                m = re.search(r"^# ana:command\s+(.*)$", f.read(), re.M)
+            if m:
+                code = m.group(1).strip()
+                self.assertRegex(code, r"^[a-z][a-z0-9_]{0,31}$", os.path.basename(path))
+                self.assertNotIn(code, seen, f"{os.path.basename(path)} e {seen.get(code)}")
+                seen[code] = os.path.basename(path)
+
     # Opens the situation without parameters (no change); closing is undone by reopening, with a reason.
     CONFIRM_EXEMPT = {"finance.close_period"}
 

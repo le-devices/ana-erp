@@ -2,7 +2,7 @@
 # ana:exposed yes
 # ana:read_only yes
 # ana:portal yes
-# ana:command certificacoes-portal
+# ana:command minhas_certificacoes
 # ana:category Documentos e arquivos/Portal
 """Spec 071 (T-071-03, D8): the supplier's side, in the portal. It sees only its own certifications and what the buying
 company requires of it; the renewed document goes to its "Certificações" folder (upload for that supplier only) and is

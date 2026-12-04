@@ -1,7 +1,7 @@
 # ana:description Fornecedores certificados: situação de todos — regulares, a vencer e bloqueados, com o motivo
 # ana:exposed yes
 # ana:read_only yes
-# ana:command fornecedores-certificados
+# ana:command certificados
 # ana:category Compras/Fornecedores certificados
 """Spec 071 (D10, the part of phase 1): the suppliers the policy reaches or that have certifications or findings, and
 the documents expiring. The block is the database's own answer (supplier.block_reason) for each supplier's items."""

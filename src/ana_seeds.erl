@@ -142,7 +142,11 @@ seed(File) ->
                 {ok, _} ->
                     _ = case maps:find(<<"command">>, Meta) of
                         {ok, Cmd} ->
-                            {ok, _} = ana_program:save_command(Cmd, Name, maps:get(<<"description">>, Meta, <<>>));
+                            %% A refused command is logged; it never stops the seeding of the programs after it.
+                            case ana_program:save_command(Cmd, Name, maps:get(<<"description">>, Meta, <<>>)) of
+                                {ok, _} -> ok;
+                                CmdErr -> logger:error("seed ~s: command ~s refused: ~0p", [Name, Cmd, CmdErr])
+                            end;
                         error -> ok
                     end,
                     {created, Name};
