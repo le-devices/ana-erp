@@ -8896,6 +8896,310 @@ class TestLegislationWatch(Base):
         self.assertEqual(self.scalar(f"SELECT status FROM bpm.task WHERE id = {task}"), "done")
         self.assertEqual(apply("3", v3)["reconciliation"], [])
 
+# ---------------------------------------------------------------- spec 071
+class TestCertifiedSuppliers(Base):
+    """Spec 071, phase 1: certifications of suppliers with validity and document, the requirement as policy, a block that
+    lives in the database (also for whatever writes directly, as the API and integrations do), an exception approved by
+    a second person with a deadline, renewal steps and the portal, and public restrictive lists read by connector (here
+    share links served by the ANA itself, as in the other connector tests)."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        c = cls.client
+        s = SUFFIX[-6:]
+        cls.group = f"G{s}"                                   # only this class's items are in this group
+        cls.free_group = f"F{s}"
+        cls.buyer, t1 = new_user("user", groups=["supply"])
+        cls.buyer2, t2 = new_user("user", groups=["supply"])
+        cls.b1, cls.b2 = Ana(URL, token=t1), Ana(URL, token=t2)
+        cls.requester, rt = new_user("user")
+        cls.req = Ana(URL, token=rt)
+        cls.seq = 0
+        cls.sources = []
+        # Orders that exist before the requirement: they become tasks when the policy starts to block them (D7).
+        cls.a, cls.pa = cls.make_supplier("A")
+        cls.a_sent = cls.ordered(cls.pa)
+        cls.a_draft = cls.ordered(cls.pa, send=False)
+        cls.req_id = cls.b1.call("supplier.save_requirement", cert_type="LICENCA_AMBIENTAL", scope="item_group",
+                                 scope_value=cls.group, reason=f"teste da spec 071 {SUFFIX}")["requirement"]
+
+    @classmethod
+    def tearDownClass(cls):
+        for code in cls.sources:
+            cls.client.call("supplier.save_list_source", code=code, active=False)
+        cls.client.call("supplier.save_requirement", id=cls.req_id, cert_type="LICENCA_AMBIENTAL", scope="item_group",
+                        scope_value=cls.group, reason=f"teste da spec 071 {SUFFIX}", active=False)
+        super().tearDownClass()
+
+    @classmethod
+    def new_cnpj(cls):
+        cls.seq += 1
+        return cnpj(f"{(int(SUFFIX) * 7 + cls.seq * 7919) % 10**10:010d}{cls.seq:02d}")
+
+    @classmethod
+    def make_supplier(cls, tag, group=None, tax_id=None):
+        """A supplier with a CNPJ and one item of its own (preferred), in the requirement's group unless told."""
+        tax_id = tax_id or cls.new_cnpj()
+        r = cls.client.call("base.save_party", kind="supplier", name=f"Fornecedor 071 {tag} {SUFFIX}", tax_id=tax_id,
+                            email=f"f071{tag.lower()}{SUFFIX}@example.com")
+        code = f"C{tag}{SUFFIX[-6:]}"
+        cls.client.call("base.save_product", code=code, description=f"Item 071 {tag}", price="10",
+                        item_group=group or cls.group)
+        cls.client.call("supply.save_supplier_item", product=code, supplier=r["id"], price="5.00", preferred=True)
+        return r["id"], code
+
+    @classmethod
+    def ordered(cls, product, send=True):
+        r = cls.req.call("supply.request_purchase", reason="spec 071", product=product, quantity=4)
+        cls.client.call("supply.approve_request", request=r["number"])
+        return cls.client.call("supply.create_orders", requests=[r["number"]], send=send)["orders"][0]
+
+    def err(self, client, program, **params):
+        with self.assertRaises(AnaRemoteError) as ctx:
+            client.call(program, **params)
+        return ctx.exception
+
+    def refused(self, product):
+        """Requested and approved, the order is refused; the request is cancelled so no other test orders it later."""
+        n = self.req.call("supply.request_purchase", reason="spec 071 bloqueado", product=product, quantity=1)["number"]
+        self.client.call("supply.approve_request", request=n)
+        e = self.err(self.client, "supply.create_orders", requests=[n])
+        self.client.call("supply.cancel", kind="request", number=n, reason="teste da spec 071: fornecedor bloqueado")
+        return e
+
+    def rows(self, sql):
+        s, c, _ = http("POST", "/api/sql", {"sql": sql}, self.token)
+        self.assertEqual(s, 200, c)
+        return c["rows"]
+
+    def portal_run(self, token, program, **params):
+        """Portal accounts run their programs through the program API (the JSON-RPC entry is for internal users)."""
+        s, c, _ = self.run_program(program, params, token=token)
+        self.assertEqual(s, 200, c)
+        return c["result"]
+
+    def open_order_task(self, number):
+        r = self.rows("SELECT t.status FROM supplier.order_task o JOIN supply.purchase_order p ON p.id = o.order_id "
+                      f"JOIN bpm.task t ON t.id = o.task WHERE p.number = {int(number)} ORDER BY o.created_at DESC LIMIT 1")
+        return r[0][0] if r else None
+
+    def direct_line(self, order, product):
+        """Writes a purchase order line straight in the database as a program does (the API and integrations end here)."""
+        name = f"test.po_line_{SUFFIX}_{order}"
+        self.save(name, "PARAMS = {}\n"
+                        "def main():\n"
+                        "    ana.sql_exec(\"INSERT INTO supply.purchase_order_line (order_id, line, product_id, quantity, price) \"\n"
+                        f"                 \"SELECT o.id, 9, p.id, 1, 1 FROM supply.purchase_order o, base.product p \"\n"
+                        f"                 \"WHERE o.number = {int(order)} AND p.code = '{product}'\")\n")
+        return self.run_program(name)
+
+    def certify(self, supplier, days, client=None):
+        return (client or self.b1).call("supplier.save_certification", supplier=supplier, cert_type="LICENCA_AMBIENTAL",
+                                        valid_until=str(ana_today() + datetime.timedelta(days=days)), number="LO-1")
+
+    def test_ca_071_03_required_license_blocks_order_api_and_receipt_and_open_orders_become_tasks(self):
+        # The orders made before the requirement became tasks for Purchasing (D7).
+        self.assertIn(self.open_order_task(self.a_sent), ("waiting", "ready"))
+        self.assertIn(self.open_order_task(self.a_draft), ("waiting", "ready"))
+        e = self.refused(self.pa)
+        self.assertEqual(e.code, "SUPPLIER_BLOCKED")
+        self.assertIn("Licença ambiental de operação ausente", e.message)
+        # RNF-071-03: written directly, as an integration would, the database refuses it.
+        s, c, _ = self.direct_line(self.a_draft, self.pa)
+        self.assertNotEqual(s, 200, c)
+        self.assertIn("SUPPLIER_BLOCKED", json.dumps(c, ensure_ascii=False))
+        self.assertEqual(self.err(self.client, "supply.receive", order=self.a_sent).code, "SUPPLIER_BLOCKED")
+        # Regular again: the tasks close by themselves and the order is received.
+        r = self.certify(self.a, 365)
+        self.assertEqual(sorted(r["closed_orders"]), sorted([self.a_sent, self.a_draft]))
+        self.assertEqual(self.open_order_task(self.a_sent), "done")
+        self.client.call("supply.receive", order=self.a_sent)
+        # Only who keeps Purchasing registers certifications.
+        self.assertEqual(self.err(self.req, "supplier.save_certification", supplier=self.a, cert_type="CNDT",
+                                  valid_until=str(ana_today() + datetime.timedelta(days=10))).code, "FORBIDDEN")
+
+    def test_ca_071_04_exception_needs_a_second_person_and_ends_at_its_deadline(self):
+        sup, item = self.make_supplier("C")
+        x = self.b1.call("supplier.request_exception", supplier=sup, reason="renovação protocolada no órgão ambiental", days=5)
+        self.assertEqual(self.err(self.b1, "supplier.decide_exception", exception=x["exception"], decision="approve").code,
+                         "FOUR_EYES")
+        # The database itself refuses the same person, whatever writes it.
+        name = f"test.exc_self_{SUFFIX}"
+        self.save(name, "PARAMS = {}\ndef main():\n"
+                        "    ana.sql_exec(\"UPDATE supplier.exception SET status = 'approved', approved_by = requested_by, \"\n"
+                        f"                 \"approved_at = now() WHERE id = {x['exception']}\")\n")
+        s, c, _ = self.run_program(name)
+        self.assertNotEqual(s, 200, c)
+        self.assertEqual(self.refused(item).code, "SUPPLIER_BLOCKED")
+        self.b2.call("supplier.decide_exception", exception=x["exception"], decision="approve", note="conferido o protocolo")
+        order = self.ordered(item)                                                      # released until the deadline
+        audit = self.b1.call("supplier.exceptions", exception=x["exception"])["exceptions"][0]
+        self.assertEqual((audit["status"], audit["expired"]), ("approved", False))
+        if not psql_available():
+            self.skipTest("sem acesso ao banco para adiantar o prazo")
+        psql(f"UPDATE supplier.exception SET requested_at = requested_at - interval '3 days', "
+             f"valid_until = now() - interval '1 minute' WHERE id = {x['exception']}")
+        self.assertEqual(self.err(self.client, "supply.receive", order=order).code, "SUPPLIER_BLOCKED")
+        self.assertTrue(self.b1.call("supplier.exceptions", exception=x["exception"])["exceptions"][0]["expired"])
+
+    def test_ca_071_05_expiring_license_warns_once_and_the_portal_renewal_unblocks(self):
+        sup, item = self.make_supplier("D")
+        cert = self.certify(sup, 30)["certification"]
+        order = self.ordered(item)
+        w = self.client.call("supplier.cert_watch")
+        mine = [x for x in w["warned"] if x["certification"] == cert]
+        self.assertEqual([(x["step"], x["days"]) for x in mine], [(30, 30)], w)
+        task = self.rows(f"SELECT name, status FROM bpm.task WHERE id = {mine[0]['task']}")[0]
+        self.assertIn("vence em 30 dia", task[0])
+        again = self.client.call("supplier.cert_watch")                    # the same step is never warned twice
+        self.assertFalse([x for x in again["warned"] if x["certification"] == cert])
+        self.assertEqual(self.rows(f"SELECT warned FROM supplier.certification WHERE id = {cert}")[0][0], [30, 60])
+        # Revoked by the authority: blocked, and the open order becomes a task.
+        r = self.b1.call("supplier.revoke_certification", certification=cert, reason="licença cassada pelo órgão")
+        self.assertIn(order, r["order_tasks"])
+        # The supplier sends the renewed document through the portal: it counts only after Purchasing checks it.
+        username = f"ext071{SUFFIX}"
+        CREATED_USERS.append(username)
+        s, c, _ = http("POST", "/api/admin/users", {"username": username, "role": "external", "party_id": sup,
+                                                    "password": "Initial-pass-1"}, self.token)
+        self.assertEqual(s, 200, c)
+        pt = login(username, "Initial-pass-1")
+        s, c, _ = http("POST", "/api/me/password", {"current": "Initial-pass-1", "new": "Changed-pass-1"}, pt)
+        self.assertEqual(s, 200, c)
+        mine = self.portal_run(pt, "supplier.my_certifications")
+        self.assertIn("LICENCA_AMBIENTAL", mine["required"])
+        q = urllib.parse.urlencode({"folder": mine["folder"], "name": f"licenca-{SUFFIX}.pdf"})
+        s, f, _ = http("POST", f"/api/files/upload?{q}", token=pt, raw=b"%PDF-1.4 licenca renovada")
+        self.assertEqual(s, 200, f)
+        until = str(ana_today() + datetime.timedelta(days=400))
+        sent = self.portal_run(pt, "supplier.submit_certification", cert_type="LICENCA_AMBIENTAL", valid_until=until,
+                               file=f["file"], number="LO-2")
+        self.assertEqual(sent["status"], "pending_review")
+        s, c, _ = self.run_program("supplier.my_certifications", {"supplier": self.a}, token=pt)
+        self.assertEqual(c["error"]["code"], "FORBIDDEN", c)
+        self.assertEqual(self.err(self.client, "supply.receive", order=order).code, "SUPPLIER_BLOCKED")
+        done = self.b2.call("supplier.review_certification", certification=sent["certification"], approve=True)
+        self.assertIn(order, done["closed_orders"])
+        self.client.call("supply.receive", order=order)
+        self.assertEqual(self.open_order_task(order), "done")
+
+    def public_folder(self, tag):
+        """Share links exist only for folders made for partners (spec 037): this one plays the official page."""
+        s, c, _ = http("POST", "/api/files/folders", {"parent": None, "name": f"Listas 071 {tag} {SUFFIX}"}, self.token)
+        self.assertEqual(s, 200, c)
+        s, x, _ = http("PUT", f"/api/files/folders/{c['id']}/external", {"external": True}, self.token)
+        self.assertEqual(s, 200, x)
+        return c["id"]
+
+    def shared(self, folder, name, data):
+        q = urllib.parse.urlencode({"folder": folder, "name": name})
+        s, f, _ = http("POST", f"/api/files/upload?{q}", token=self.token, raw=data)
+        self.assertEqual(s, 200, f)
+        s, link, _ = http("POST", f"/api/files/files/{f['file']}/links", {"hours": 4}, self.token)
+        self.assertEqual(s, 200, link)
+        return link["url"][link["url"].index("/share/"):]
+
+    def test_ca_071_06_public_list_blocks_until_a_person_reviews(self):
+        folder = self.public_folder("emp")
+        doc = self.new_cnpj()
+        text = f"Cadastro de empregadores (teste {SUFFIX})\nEMPRESA X;{doc};Fazenda Y;2026\n99.999.999/0001-99;outra\n"
+        code = f"t{SUFFIX[-6:]}_emp"
+        self.b1.call("supplier.save_list_source", code=code, name=f"Lista de teste {SUFFIX}", base_url="http://localhost:8080",
+                     path=self.shared(folder, "lista.csv", text.encode()), mode="bulk", every_minutes=1440)
+        self.sources.append(code)
+        # D9: checked right when the supplier is created.
+        r = self.client.call("base.save_party", kind="supplier", name=f"Fornecedor 071 E {SUFFIX}", tax_id=doc)
+        self.assertTrue(r["lists"]["hits"], r)
+        hit = r["lists"]["hits"][0]
+        sup = r["id"]
+        code_e = f"CE{SUFFIX[-6:]}"
+        self.client.call("base.save_product", code=code_e, description="Item 071 E", price="10", item_group=self.free_group)
+        self.client.call("supply.save_supplier_item", product=code_e, supplier=sup, price="5.00", preferred=True)
+        e = self.refused(code_e)
+        self.assertEqual(e.code, "SUPPLIER_BLOCKED")
+        self.assertIn("lista pública", e.message)
+        row = self.rows(f"SELECT source, status, sha256 IS NOT NULL, task IS NOT NULL FROM supplier.list_hit WHERE id = {hit}")[0]
+        self.assertEqual(row, [code, "open", True, True])
+        # Unchanged list: read again, nothing new and nothing written.
+        before = self.rows(f"SELECT xmin::text FROM supplier.list_source WHERE code = '{code}'")[0][0]
+        again = self.client.call("supplier.list_check", source=code)
+        self.assertEqual((again["hits"], again["failed"]), ([], []))
+        self.assertEqual(self.rows(f"SELECT xmin::text FROM supplier.list_source WHERE code = '{code}'")[0][0], before)
+        self.assertEqual(self.err(self.b1, "supplier.review_hit", hit=hit, decision="clear", reason="ok").code, "INVALID_PARAMETER")
+        self.b1.call("supplier.review_hit", hit=hit, decision="clear", reason="homônimo: CNPJ da filial já encerrada")
+        self.ordered(code_e)                                                            # released by a person
+
+    def test_ca_071_06_per_tax_id_list_sends_only_the_cnpj(self):
+        sup, item = self.make_supplier("F", group=self.free_group)
+        doc = "".join(ch for ch in self.rows(f"SELECT tax_id FROM base.party WHERE id = {sup}")[0][0] if ch.isalnum())
+        folder = self.public_folder("rfb")
+        path = self.shared(folder, "situacao.json", json.dumps({"situacao": "BAIXADA"}).encode())
+        code = f"t{SUFFIX[-6:]}_rfb"
+        try:
+            self.b1.call("supplier.save_list_source", code=code, name=f"Situação cadastral de teste {SUFFIX}",
+                         base_url="http://localhost:8080", path=path + "?cnpj={cnpj}", mode="per_tax_id",
+                         config={"field": "situacao", "regular": ["ATIVA"], "label": "situação cadastral"})
+            self.sources.append(code)
+            r = self.client.call("supplier.list_check", supplier=sup, source=code)
+            self.assertEqual(len(r["hits"]), 1, r)
+            calls, end = [], time.time() + 30                 # the call log is written in batches (spec 062)
+            while not calls and time.time() < end:
+                calls = self.rows(f"SELECT method, path FROM integration.call_log WHERE connector = 'lst_{code}' ORDER BY id")
+                time.sleep(0 if calls else 1)
+            # One GET with nothing but the CNPJ in the query (no body); the log keeps the path without the query string,
+            # so the CNPJ is not stored there either (spec 017, ana_connector).
+            self.assertEqual([tuple(c) for c in calls], [("GET", path)])
+            self.assertNotIn(doc, str(calls))
+            detail = self.rows(f"SELECT detail FROM supplier.list_hit WHERE id = {r['hits'][0]}")[0][0]
+            self.assertIn("BAIXADA", detail)
+        finally:
+            self.client.call("supplier.save_list_source", code=code, active=False)
+        self.assertEqual(self.refused(item).code, "SUPPLIER_BLOCKED")
+
+    def test_rnf_071_01_02_the_block_writes_nothing_and_costs_under_5_percent_of_a_receipt(self):
+        # RNF-071-01: the check is a STABLE function — PostgreSQL does not let it write.
+        self.assertEqual(self.rows("SELECT provolatile::text FROM pg_proc WHERE oid = 'supplier.block_reason'::regproc")[0][0],
+                         "s")
+        sup, item = self.make_supplier("H")
+        self.certify(sup, 365)
+        groups = [f"Z{SUFFIX[-6:]}{i}" for i in range(19)]              # 19 more active requirements: 20 in all
+        extra = [(self.b1.call("supplier.save_requirement", cert_type="CNDT", scope="supplier_group", scope_value=g,
+                               reason="medida de desempenho da spec 071")["requirement"], g) for g in groups]
+        try:
+            pid = self.rows(f"SELECT id FROM base.product WHERE code = '{item}'")[0][0]
+            n = 2000
+            ms = float(self.rows(
+                "WITH t0 AS MATERIALIZED (SELECT clock_timestamp() AS a), "
+                f"w AS MATERIALIZED (SELECT count(supplier.block_reason({sup}, {pid} + 0 * g, 'receipt')) AS k "
+                f"  FROM t0, generate_series(1, {n}) g), "
+                "t1 AS MATERIALIZED (SELECT clock_timestamp() AS b FROM w) "
+                "SELECT extract(epoch FROM t1.b - t0.a) * 1000 FROM t0, t1")[0][0]) / n
+            times = []
+            for _ in range(3):
+                order = self.ordered(item)
+                t = time.time()
+                self.client.call("supply.receive", order=order)
+                times.append((time.time() - t) * 1000)
+            receipt = min(times)
+            # RNF-071-02: a one-line receipt pays the check twice (the program asks, the trigger guarantees).
+            self.assertLess(2 * ms, 0.05 * receipt, f"bloqueio {ms:.3f} ms por linha; recebimento {receipt:.1f} ms")
+        finally:
+            for rid, g in extra:
+                self.b1.call("supplier.save_requirement", id=rid, cert_type="CNDT", scope="supplier_group",
+                             scope_value=g, reason="medida de desempenho da spec 071", active=False)
+
+    def test_overview_and_supplier_tab_say_why(self):
+        sup, _ = self.make_supplier("G")
+        tab = self.b1.call("supplier.certifications", supplier=sup)
+        self.assertTrue(tab["blocked"])
+        self.assertEqual(tab["missing"], ["LICENCA_AMBIENTAL"])
+        # The overview lists suppliers with certifications, findings or open orders; G has none yet: certify and look.
+        self.certify(sup, 10)
+        names = {x["name"]: x for x in self.b1.call("supplier.overview")["suppliers"]}
+        self.assertEqual(names[f"Fornecedor 071 G {SUFFIX}"]["state"], "a vencer")
+
+
 # ---------------------------------------------------------------- spec 064
 class TestQualityGate(Base):
     """Quality gate of programs, phase 1: inspection while typing, exemptions with four eyes, gate in the package."""

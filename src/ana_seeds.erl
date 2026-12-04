@@ -69,7 +69,14 @@ routines() ->
       <<"Vigilância fiscal (spec 049): pacote de regras não aplicado, vigência terminando sem regra seguinte, indicador perto do limite (fator R) e regras em conflito."/utf8>>},
      %% Spec 070 (D8): only the sources due by their own frequency are read; a read with nothing new writes nothing.
      {<<"legislacao.coleta">>, <<"legislation.collect">>, #{}, <<"*/15 * * * *">>,
-      <<"Legislação vigiada (spec 070): lê as fontes oficiais do catálogo no prazo de cada uma, descarta o que não afeta a empresa e transforma o resto em propostas de regra para o fiscal revisar."/utf8>>}].
+      <<"Legislação vigiada (spec 070): lê as fontes oficiais do catálogo no prazo de cada uma, descarta o que não afeta a empresa e transforma o resto em propostas de regra para o fiscal revisar."/utf8>>},
+     %% Spec 071 (D7, D8): steps of 60/30/7 days before a certification expires, renewal requests and the open orders
+     %% of suppliers that became blocked; nothing to do, nothing written.
+     {<<"fornecedores.certificacoes">>, <<"supplier.cert_watch">>, #{}, <<"10 6 * * *">>,
+      <<"Fornecedores certificados (spec 071): avisa as certificações a vencer, pede a renovação ao fornecedor e transforma as ordens de quem ficou bloqueado em tarefas de Compras."/utf8>>},
+     %% Spec 071 (D9): only the public lists due by their own interval are read; an unchanged list writes nothing.
+     {<<"fornecedores.listas">>, <<"supplier.list_check">>, #{}, <<"*/15 * * * *">>,
+      <<"Fornecedores certificados (spec 071): consulta as listas públicas restritivas no prazo de cada uma e bloqueia quem aparece nelas até a revisão de uma pessoa."/utf8>>}].
 
 ensure_routines() ->
     case ana_db:one("SELECT username FROM ana_system.app_user WHERE role = 'admin' AND active AND kind <> 'robot' "
@@ -135,7 +142,11 @@ seed(File) ->
                 {ok, _} ->
                     _ = case maps:find(<<"command">>, Meta) of
                         {ok, Cmd} ->
-                            {ok, _} = ana_program:save_command(Cmd, Name, maps:get(<<"description">>, Meta, <<>>));
+                            %% A refused command is logged; it never stops the seeding of the programs after it.
+                            case ana_program:save_command(Cmd, Name, maps:get(<<"description">>, Meta, <<>>)) of
+                                {ok, _} -> ok;
+                                CmdErr -> logger:error("seed ~s: command ~s refused: ~0p", [Name, Cmd, CmdErr])
+                            end;
                         error -> ok
                     end,
                     {created, Name};

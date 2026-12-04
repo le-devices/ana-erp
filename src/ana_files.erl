@@ -20,6 +20,8 @@
 -define(PUBLISHABLE, [{<<"order">>, <<"Pedidos">>}, {<<"bill">>, <<"Faturas">>}, {<<"shipment">>, <<"Entregas">>},
                       {<<"service_order">>, <<"Atendimentos">>}, {<<"receipt">>, <<"Recibos">>},
                       {<<"statement">>, <<"Extratos">>}, {<<"purchase_order">>, <<"Ordens de compra">>}]).
+%% Spec 071 (D8): folders where the partner sends documents through the portal (upload, not only download).
+-define(PARTNER_UPLOAD, [{<<"certification">>, <<"Certificações"/utf8>>}]).
 -define(LEVELS, [{<<"view">>, ?VIEW}, {<<"download">>, ?DOWNLOAD}, {<<"upload">>, ?UPLOAD}, {<<"manage">>, ?MANAGE}]).
 
 %% ---------------------------------------------------------------- permissions
@@ -688,6 +690,23 @@ program(User, #{<<"action">> := <<"publish">>, <<"kind">> := K, <<"party">> := P
                                        <<"program">>);
                         _ -> {error, <<"conteúdo inválido"/utf8>>}
                     end;
+                E -> E
+            end
+    end;
+%% Spec 071 (D8): the partner's folder for a kind of document it sends (closed list), made for partners and where only
+%% that partner's accounts may upload. The program decides which partner (a portal program only its own).
+program(_User, #{<<"action">> := <<"partner_folder">>, <<"kind">> := K, <<"party">> := P}) when is_integer(P) ->
+    case lists:keyfind(K, 1, ?PARTNER_UPLOAD) of
+        false -> {error, #{<<"code">> => <<"INVALID_PARAMETER">>,
+                           <<"message">> => <<"pasta de envio do parceiro desconhecida"/utf8>>}};
+        {_, Sub} ->
+            case entity_folder(party, P) of
+                {ok, F} ->
+                    Folder = external_folder(F, Sub, integer_to_binary(P)),
+                    {ok, _} = ana_db:exec("UPDATE files.\"grant\" SET level = 'upload' WHERE subject_kind = 'party' "
+                                          "AND subject = $1 AND folder_id = $2 AND file_id IS NULL AND NOT deny "
+                                          "AND level IN ('view', 'download')", [integer_to_binary(P), Folder]),
+                    {ok, #{folder => Folder}};
                 E -> E
             end
     end;
