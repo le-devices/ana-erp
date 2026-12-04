@@ -9200,6 +9200,215 @@ class TestCertifiedSuppliers(Base):
         self.assertEqual(names[f"Fornecedor 071 G {SUFFIX}"]["state"], "a vencer")
 
 
+class TestCarbon(Base):
+    """Spec 071, phase 2: emission factors as data, computed by the database in the fact that already writes (receipt,
+    report of hours, shipment), carried by the stock like the cost — purchase in, issue out, finished good in, sale out —
+    the supplier's declaration over the generic factor while valid, monthly totals that grow by the new facts and the
+    past recalculated only by an explicit routine with a preview."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        c = cls.client
+        cls.sfx = SUFFIX[-6:]
+        cls.supplier = c.call("base.save_party", kind="supplier", name=f"Fornecedor Carbono {SUFFIX}")["id"]
+        # The grid factor is national and shared by the whole database: created once, read back for the expectations.
+        grid = psql("SELECT kg_co2e FROM carbon.factor WHERE basis = 'energy' AND key = 'grid' AND valid_from <= current_date "
+                    "AND (valid_to IS NULL OR valid_to >= current_date) AND region IS NULL")
+        if not grid:
+            c.call("carbon.save_factor", basis="energy", key="grid", kg_co2e="0.1", per="kwh", valid_from="2020-01-01",
+                   source="Fator de teste da rede", reason="teste da spec 071")
+            grid = "0.1"
+        cls.grid = Decimal(grid)
+
+    def item(self, tag, weight="1", factor=None, per="kg"):
+        code = f"K{tag}{self.sfx}"
+        self.client.call("base.save_product", code=code, description=f"Item carbono {tag}", price="10", net_weight_kg=weight)
+        self.client.call("supply.save_supplier_item", product=code, supplier=self.supplier, price="10.00", preferred=True)
+        if factor is not None:
+            self.client.call("carbon.save_factor", basis="product", key=code, kg_co2e=factor, per=per, valid_from="2020-01-01",
+                             source="Fator de teste", reason="teste da spec 071")
+        return code
+
+    def received(self, code, quantity):
+        r = self.client.call("supply.request_purchase", reason="spec 071 carbono", product=code, quantity=quantity)
+        self.client.call("supply.approve_request", request=r["number"])
+        n = self.client.call("supply.create_orders", requests=[r["number"]])["orders"][0]
+        self.client.call("supply.receive", order=n)
+        return n
+
+    def receipt_of(self, order):
+        return self.rows("SELECT rl.co2e_kg, rl.co2e_factor, rl.co2e_declaration FROM supply.receipt_line rl "
+                         "JOIN supply.receipt rc ON rc.id = rl.receipt_id JOIN supply.purchase_order o ON o.id = rc.order_id "
+                         f"WHERE o.number = {int(order)}")[0]
+
+    def rows(self, sql):
+        s, c, _ = http("POST", "/api/sql", {"sql": sql}, self.token)
+        self.assertEqual(s, 200, c)
+        return c["rows"]
+
+    def test_ca_071_01_receipt_scope_3_and_the_order_card_with_components_and_energy(self):
+        x = self.item("X", weight="1", factor="2")
+        order = self.received(x, 100)
+        kg, factor, decl = self.receipt_of(order)
+        self.assertEqual((Decimal(kg), decl), (Decimal("200.000"), None))
+        self.assertEqual(self.rows(f"SELECT source FROM carbon.factor WHERE id = {int(factor)}")[0][0], "Fator de teste")
+        # The stock carries 2 kg CO2e per unit (the item had no stock before).
+        self.assertEqual(Decimal(self.rows(f"SELECT c.avg_co2e FROM inventory.item_cost c JOIN base.product p ON p.id = c.product_id "
+                                           f"WHERE p.code = '{x}'")[0][0]), Decimal("2"))
+        # The totals of the month count it in scope 3 (category goods), by the incremental refresh.
+        self.client.call("carbon.refresh")
+        goods = self.rows("SELECT t.scope, t.co2e_kg FROM carbon.period_total t JOIN base.product p ON p.id = t.product_id "
+                          f"WHERE p.code = '{x}' AND t.category = 'goods'")
+        self.assertEqual([(g[0], Decimal(g[1])) for g in goods], [(3, Decimal("200.000"))])
+        again = self.client.call("carbon.refresh")
+        self.assertIn(again["status"], ("unchanged", "already_running"))
+        # A lot made of 10 units with this item and 2 h of a 5 kW machine: the order card shows both parts and the sources.
+        p = f"KP{self.sfx}"
+        self.client.call("base.save_product", code=p, description="Produto carbono", price="50")
+        self.client.call("production.save_resource", code=f"KR{self.sfx}", name="Máquina de 5 kW", kind="machine",
+                         cost_per_hour="60", power_kw="5")
+        self.client.call("production.save_structure", product=p, lines=[{"component": x, "quantity": 1}])
+        self.client.call("production.save_routing", product=p,
+                         operations=[{"resource": f"KR{self.sfx}", "description": "usinagem", "run_min": 12}])
+        d = ana_today()
+        o = self.client.call("production.create_order", product=p, quantity=10, warehouse="CENTRAL",
+                             due_date=(d + datetime.timedelta(days=7)).isoformat())["order"]
+        self.client.call("production.release_order", order=o)
+        self.client.call("production.issue_components", order=o)
+        self.client.call("production.report_operation", order=o, seq=10, hours="2", good_qty=10)
+        self.client.call("production.deliver", order=o, good_qty=10)
+        energy = (2 * 5 * self.grid).quantize(Decimal("0.001"))
+        card = self.client.call("carbon.order_card", order=o)
+        self.assertEqual(Decimal(card["components_kg"]), Decimal("20.000"))
+        self.assertEqual(Decimal(card["energy_kg"]), energy)
+        self.assertEqual(Decimal(card["total_kg"]), Decimal("20") + energy)
+        # The finished good entered the stock carrying the whole order: (20 + energy) / 10 per unit.
+        unit = Decimal(self.rows(f"SELECT unit_co2e FROM inventory.stock_movement WHERE document = 'OP-{o}' "
+                                 "AND reason = 'production_receipt'")[0][0])
+        self.assertEqual(unit, ((Decimal("20") + energy) / 10).quantize(Decimal("0.000001")))
+        # The report keeps the factor it used: scope 2 in the month after the refresh.
+        self.assertEqual(self.rows("SELECT count(*) FROM production.operation_report r JOIN production.work_order w ON w.id = r.order_id "
+                                   f"WHERE w.number = {int(o)} AND r.energy_factor IS NOT NULL")[0][0], 1)
+        # Closing settles nothing more (everything was delivered) and the sale carries the average out.
+        self.client.call("production.close_order", order=o)
+        self.assertEqual(Decimal(self.rows(f"SELECT co2e_delivered_kg FROM production.work_order WHERE number = {int(o)}")[0][0]),
+                         Decimal("20") + energy)
+        name = f"test.carbon_sale_{SUFFIX}"
+        self.save(name, "PARAMS = {}\n"
+                        "def main():\n"
+                        "    ana.sql_exec(\"INSERT INTO inventory.stock_movement (product_id, warehouse_id, quantity, kind, document, \"\n"
+                        "                 \"created_by, reason) SELECT p.id, w.id, -4, 'out', 'TESTE-071', 'admin', 'sale' \"\n"
+                        f"                 \"FROM base.product p, inventory.warehouse w WHERE p.code = '{p}' AND w.code = 'CENTRAL'\")\n")
+        s, c, _ = self.run_program(name)
+        self.assertEqual(s, 200, c)
+        sold = Decimal(self.rows("SELECT co2e_kg FROM inventory.stock_movement WHERE document = 'TESTE-071'")[0][0])
+        self.assertEqual(sold, -(4 * unit).quantize(Decimal("0.001")))
+
+    def test_ca_071_02_the_supplier_declaration_prevails_while_valid(self):
+        y = self.item("Y", weight="2", factor="2")                 # generic: 2 kg CO2e/kg × 2 kg = 4 per unit
+        until = (ana_today() + datetime.timedelta(days=30)).isoformat()
+        cert = self.client.call("supplier.save_certification", supplier=self.supplier, cert_type="CARBON_DECL",
+                                valid_until=until, product=y, declared_kg_co2e="1.5", declared_per="kg")["certification"]
+        kg, factor, decl = self.receipt_of(self.received(y, 10))
+        self.assertEqual((Decimal(kg), factor, decl), (Decimal("30.000"), None, cert))      # 10 × 1.5 × 2 kg
+        # A declaration names an item and a value; other documents do not.
+        with self.assertRaises(AnaRemoteError):
+            self.client.call("supplier.save_certification", supplier=self.supplier, cert_type="CARBON_DECL",
+                             valid_until=until, product=y)
+        # Expired, the generic factor is back with no write (the date is enough).
+        psql(f"UPDATE supplier.certification SET valid_until = current_date - 1 WHERE id = {int(cert)}")
+        kg, factor, decl = self.receipt_of(self.received(y, 10))
+        self.assertEqual((Decimal(kg), decl), (Decimal("40.000"), None))
+        self.assertIsNotNone(factor)
+
+    def test_ca_071_07_a_new_factor_keeps_the_past_and_the_recalculation_previews_then_writes(self):
+        w = self.item("W", weight="1", factor="2")
+        order = self.received(w, 10)
+        self.assertEqual(Decimal(self.receipt_of(order)[0]), Decimal("20.000"))
+        today = ana_today().isoformat()
+        # A factor is never edited; a new one closes the one before it and only counts for new facts.
+        with self.assertRaises(AnaRemoteError):
+            self.client.call("carbon.save_factor", basis="product", key=w, kg_co2e="3", per="kg", valid_from="2019-01-01",
+                             source="Fator novo", reason="revisão")
+        self.client.call("carbon.save_factor", basis="product", key=w, kg_co2e="3", per="kg", valid_from=today,
+                         source="Fator revisado", reason="revisão da fonte")
+        self.assertEqual(Decimal(self.receipt_of(order)[0]), Decimal("20.000"))
+        self.assertEqual(psql(f"SELECT count(*) FROM carbon.factor WHERE key = '{w}' AND valid_to IS NULL"), "1")
+        # Nobody edits a factor directly either (the database refuses).
+        with self.assertRaises(RuntimeError):
+            psql(f"UPDATE carbon.factor SET kg_co2e = 9 WHERE key = '{w}'")
+        # The preview shows the effect and writes nothing; the execution writes it in batch, with who and why.
+        before = psql("SELECT count(*) FROM carbon.recalculation")
+        prev = self.client.call("carbon.recalculate", date_from=today)
+        self.assertTrue(prev["preview"])
+        self.assertGreaterEqual(prev["changed"], 1)
+        self.assertEqual(Decimal(self.receipt_of(order)[0]), Decimal("20.000"))
+        self.assertEqual(psql("SELECT count(*) FROM carbon.recalculation"), before)
+        with self.assertRaises(AnaRemoteError):                           # a reason is required to write
+            self.client.call("carbon.recalculate", date_from=today, apply=True)
+        done = self.client.call("carbon.recalculate", date_from=today, apply=True, reason="fonte revisada")
+        self.assertFalse(done["preview"])
+        self.assertEqual(Decimal(self.receipt_of(order)[0]), Decimal("30.000"))
+        self.assertEqual(int(psql("SELECT count(*) FROM carbon.recalculation")), int(before) + 1)
+        # Only the carbon group (or an administrator) adjusts factors or recalculates.
+        _, token = new_user("user")
+        with self.assertRaises(AnaRemoteError):
+            Ana(URL, token=token).call("carbon.recalculate", date_from=today, apply=True, reason="sem permissão")
+
+    def test_transport_and_import_of_the_year_factors(self):
+        mode = f"t{self.sfx}"                                # a mode of the catalog of this test only
+        psql(f"INSERT INTO carbon.factor_key (basis, key, name, per, scope, source) VALUES "
+             f"('transport_mode', '{mode}', 'Modal de teste', 't_km', 3, 'teste') ON CONFLICT DO NOTHING")
+        r = self.client.call("carbon.import_factors", reason="fatores de teste do ano",
+                             rows=[{"basis": "transport_mode", "key": mode, "kg_co2e": "0,1", "per": "t_km",
+                                    "valid_from": "2020-01-01", "source": "Tabela de teste"},
+                                   {"basis": "fuel", "key": "querosene_inexistente", "kg_co2e": "1", "per": "l",
+                                    "valid_from": "2020-01-01", "source": "Tabela de teste"}])
+        self.assertEqual((len(r["imported"]), len(r["refused"])), (1, 1))
+        carrier = f"Transportadora carbono {SUFFIX}"
+        self.client.call("logistics.save_carrier", name=carrier, transport_mode=mode)
+        cid = self.rows(f"SELECT id FROM logistics.carrier WHERE name = '{carrier}'")[0][0]
+        # 2 t over 150 km at 0.1 kg CO2e per t·km = 30 kg (the trigger computes it in the shipment's own row).
+        kg = self.rows(f"SELECT co2e_kg FROM carbon.transport_emission({int(cid)}, 2000, 150, current_date)")[0][0]
+        self.assertEqual(Decimal(kg), Decimal("30.000"))
+
+    def test_rnf_071_01_02_no_factor_fills_nothing_and_the_cost_stays_under_5_percent(self):
+        plain = self.item("N", weight=None)
+        kg, factor, decl = self.receipt_of(self.received(plain, 5))
+        self.assertEqual((kg, factor, decl), (None, None, None))
+        self.assertEqual(self.rows("SELECT provolatile::text FROM pg_proc WHERE oid = 'carbon.item_intensity'::regproc")[0][0], "s")
+        code = self.item("T", weight="1", factor="2")
+        pid = self.rows(f"SELECT id FROM base.product WHERE code = '{code}'")[0][0]
+        n = 2000
+        ms = float(self.rows(
+            "WITH t0 AS MATERIALIZED (SELECT clock_timestamp() AS a), "
+            f"w AS MATERIALIZED (SELECT count((carbon.item_intensity({pid} + 0 * g, {int(self.supplier)}, current_date, 10)).kg_per_unit) AS k "
+            f"  FROM t0, generate_series(1, {n}) g), "
+            "t1 AS MATERIALIZED (SELECT clock_timestamp() AS b FROM w) "
+            "SELECT extract(epoch FROM t1.b - t0.a) * 1000 FROM t0, t1")[0][0]) / n
+        times = []
+        for _ in range(3):
+            r = self.client.call("supply.request_purchase", reason="spec 071 medida", product=code, quantity=1)
+            self.client.call("supply.approve_request", request=r["number"])
+            o = self.client.call("supply.create_orders", requests=[r["number"]])["orders"][0]
+            t = time.time()
+            self.client.call("supply.receive", order=o)
+            times.append((time.time() - t) * 1000)
+        receipt_ms = sorted(times)[1]
+        # The factor is chosen twice per line (stock movement and receipt line).
+        self.assertLess(2 * ms, 0.05 * receipt_ms, f"escolha do fator {ms:.3f} ms; recebimento {receipt_ms:.1f} ms")
+        print(f"\n[RNF-071-02] fator {ms:.3f} ms por escolha; recebimento {receipt_ms:.1f} ms")
+
+    def test_screens_answer_without_errors(self):
+        for program, params in (("carbon.factors", {}), ("carbon.footprint", {}), ("carbon.lookup", {"kind": "fuels"})):
+            s, c, _ = self.run_program(program, params)
+            self.assertEqual(s, 200, c)
+            self.assertNotIn("error", c, c.get("error"))
+        ind = self.client.call("carbon.indicator_month")
+        self.assertIn(ind["status"], ("ok", "warning"))
+
+
 # ---------------------------------------------------------------- spec 064
 class TestQualityGate(Base):
     """Quality gate of programs, phase 1: inspection while typing, exemptions with four eyes, gate in the package."""

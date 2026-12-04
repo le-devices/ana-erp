@@ -10,7 +10,7 @@ from ana_lib.docs import pdfs
 PARAMS = {
     "kind": {"type": "str", "required": True, "label": "documento", "order": 1,
              "choices": [["order", "Pedido de venda"], ["bill", "Fatura"], ["shipment", "Entrega"], ["service_order", "Atendimento (OS)"],
-                         ["receipt", "Recibo (título pago)"], ["statement", "Extrato do cliente"], ["purchase_order", "Ordem de compra"]]},
+                         ["receipt", "Recibo (título pago)"], ["statement", "Extrato do cliente"], ["purchase_order", "Ordem de compra"], ["footprint", "Pegada de carbono do pedido"]]},
     "key": {"type": "str", "required": True, "label": "número (extrato: cliente)", "order": 2},
     "hours": {"type": "int", "default": 72, "label": "vale por (horas, até 720)", "order": 3},
     "max_downloads": {"type": "int", "default": 5, "label": "downloads permitidos", "order": 4},

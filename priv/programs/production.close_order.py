@@ -41,6 +41,9 @@ def main(order):
         common.post(f"Variação de custo da ordem de produção {o['number']}", doc,
                     [("@production_variance", rest, 0, None), ("@work_in_process", 0, rest, None)] if rest > 0 else
                     [("@work_in_process", -rest, 0, None), ("@production_variance", 0, -rest, None)])
+    # Spec 071 (D3): what the order gathered after the last delivery (a late report, say) goes to the item's stock, like
+    # the cost variance — written by the database only when there is something to carry.
+    ana.sql_value("SELECT carbon.close_order_rest($1)", o["id"])
     ana.sql_exec("UPDATE production.work_order SET actual_cost = $2, variance = $3, status = 'closed', closed_at = now() "
                  "WHERE id = $1", o["id"], actual, variance)
     unit = (actual / o["good_qty"]).quantize(Decimal("0.0001")) if o["good_qty"] else None

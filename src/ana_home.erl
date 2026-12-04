@@ -296,14 +296,17 @@ join(Bs) -> iolist_to_binary(lists:join(<<", ">>, Bs)).
 -spec ensure_product_blocks() -> {ok, binary()}.
 ensure_product_blocks() ->
     %% Each product space gets its blocks once (never again, if the company removes them). Spec 070 (D7): the "Fiscal"
-    %% space, for the tax group, with the changes of legislation coming into force in 90 days.
+    %% space, for the tax group, with the changes of legislation coming into force in 90 days; spec 071 (D10): "Emissões".
     Spaces = [{<<"Visão geral"/utf8>>,
                [{1, <<"Pedidos com falta">>, <<"sales.shortages">>, #{}, <<"sales.indicator_shortages">>, <<"medium">>},
                 {2, <<"Títulos vencidos"/utf8>>, <<"finance.credit_report">>, #{}, <<"finance.indicator_overdue">>, <<"medium">>},
                 {3, <<"Compras a aprovar">>, <<"supply.workbench">>, #{}, <<"supply.indicator_approvals">>, <<"medium">>}]},
               {<<"Fiscal">>,
                [{1, <<"Mudanças a vigorar em 90 dias"/utf8>>, <<"legislation.overview">>, #{<<"view">> => <<"upcoming">>},
-                 <<"legislation.indicator_upcoming">>, <<"wide">>}]}],
+                 <<"legislation.indicator_upcoming">>, <<"wide">>}]},
+              %% Spec 071 (D10): the emissions of the month, its trend and what emits the most.
+              {<<"Emissões"/utf8>>,
+               [{1, <<"Emissões do mês"/utf8>>, <<"carbon.footprint">>, #{}, <<"carbon.indicator_month">>, <<"wide">>}]}],
     N = lists:sum([product_blocks(Name, Blocks) || {Name, Blocks} <- Spaces]),
     case N of
         0 -> {ok, <<"nada a fazer">>};

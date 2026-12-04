@@ -319,9 +319,12 @@ mostra o que falta.
 
 - `carbon.factors`: fatores, com ajuste por motivo e importação;
 - `carbon.footprint`: pegada por item, cliente, período e escopo, com as fontes;
-- `carbon.order_card`: a ficha da ordem de produção, com componentes, energia, combustível e fontes, em PDF;
+- `carbon.order_card`: a ficha da ordem de produção, com componentes, energia, combustível e fontes;
+- documento "Pegada de carbono do pedido" (`docs.pdf`, tipo `footprint`): o PDF que acompanha a venda ou a exportação,
+  publicado na pasta do cliente como os outros documentos (spec 037);
 - `carbon.recalculate`;
-- quadro "Emissões" no espaço de Produção do painel inicial: tendência dos 12 meses e o que mais emite.
+- espaço "Emissões" do painel inicial, para o grupo de acesso novo `carbon` (padrão `carbon.*`): emissões do mês e
+  variação; o bloco abre a pegada com a tendência dos 12 meses e o que mais emite.
 
 ### Orçamento e testes
 
