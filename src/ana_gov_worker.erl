@@ -305,7 +305,6 @@ archive(Svc, #{<<"id">> := Id, <<"obligation">> := Ob, <<"doc_key">> := Key}, Ki
 
 safe(Key) -> re:replace(Key, "[^A-Za-z0-9_.-]", "_", [global, {return, binary}]).
 
-trunc_msg(null) -> null;
 trunc_msg(M) when byte_size(M) > 2000 -> binary:part(M, 0, 2000);
 trunc_msg(M) -> M.
 
