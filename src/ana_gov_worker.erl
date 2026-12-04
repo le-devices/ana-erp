@@ -176,11 +176,11 @@ submitted(Svc, T, Result, Resp) ->
         {rejected, C, M} -> finish(Svc, T, <<"rejected">>, C, M, null, Resp);
         {processing, C, M, Rec} ->
             {ok, _} = ana_db:exec("UPDATE gov.transmission SET receipt = $2 WHERE id = $1", [maps:get(<<"id">>, T), Rec]),
-            retry(T, <<"processing">>, 30, <<C/binary, " — ", M/binary>>);
-        {duplicate, C, M} -> retry(T, <<"unknown">>, 0, <<C/binary, " — ", M/binary, " (consultando)">>);
+            retry(T, <<"processing">>, 30, <<C/binary, " — "/utf8, M/binary>>);
+        {duplicate, C, M} -> retry(T, <<"unknown">>, 0, <<C/binary, " — "/utf8, M/binary, " (consultando)">>);
         {unavailable, C, M} ->
             ana_gov:report(maps:get(<<"code">>, Svc), down, M),
-            release(T, <<"unavailable">>, <<C/binary, " — ", M/binary>>)
+            release(T, <<"unavailable">>, <<C/binary, " — "/utf8, M/binary>>)
     end.
 
 consult(Svc, T = #{<<"doc_key">> := Key}) ->
@@ -199,14 +199,14 @@ consult(Svc, T = #{<<"doc_key">> := Key}) ->
                     case ana_gov_nfe:consult_result(Resp) of
                         {authorized, C, M, Prot} -> finish(Svc, T, <<"authorized">>, C, M, Prot, Resp);
                         {rejected, C, M} -> finish(Svc, T, <<"rejected">>, C, M, null, Resp);
-                        {processing, C, M, _} -> retry(T, <<"processing">>, 30, <<C/binary, " — ", M/binary>>);
+                        {processing, C, M, _} -> retry(T, <<"processing">>, 30, <<C/binary, " — "/utf8, M/binary>>);
                         {not_found, _, _} ->
                             %% The service does not know the document: only now it is sent again (CA-072-01).
                             case signed_document(T) of
                                 {ok, Signed} -> send(Svc, T#{<<"certificate_id">> := Cert}, Signed);
                                 {error, Msg} -> finish(Svc, T, <<"failed">>, <<"ARCHIVE">>, Msg, null, null)
                             end;
-                        {unavailable, C, M} -> release(T, keep(T), <<C/binary, " — ", M/binary>>)
+                        {unavailable, C, M} -> release(T, keep(T), <<C/binary, " — "/utf8, M/binary>>)
                     end;
                 {ok, Http, _} -> release(T, keep(T), <<"consulta: HTTP "/utf8, (integer_to_binary(Http))/binary>>);
                 {error, _, Why} ->
@@ -314,7 +314,7 @@ describe(vault_off) -> <<"cofre desligado: defina ANA_MASTER_KEY"/utf8>>;
 describe(vault_mismatch) -> <<"certificado não abre com a chave mestra atual"/utf8>>;
 describe(wrong_password) -> <<"senha do certificado não confere"/utf8>>;
 describe({connect, {tls_alert, {_, D}}}) -> <<"TLS: ", (unicode:characters_to_binary(D))/binary>>;
-describe({connect, W}) -> <<"conexão: ", (unicode:characters_to_binary(io_lib:format("~0p", [W])))/binary>>;
+describe({connect, W}) -> <<"conexão: "/utf8, (unicode:characters_to_binary(io_lib:format("~0p", [W])))/binary>>;
 describe(W) -> unicode:characters_to_binary(io_lib:format("~0p", [W])).
 
 %% ------------------------------------------------------------------ status of the service

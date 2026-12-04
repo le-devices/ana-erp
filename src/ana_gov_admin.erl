@@ -150,7 +150,7 @@ passed({ok, #{state := up}}) -> true;
 passed(_) -> false.
 
 why({ok, #{state := up, ms := Ms}}) -> <<"respondeu em "/utf8, (integer_to_binary(Ms))/binary, " ms">>;
-why({ok, #{code := C, message := M}}) -> <<C/binary, " — ", M/binary>>;
+why({ok, #{code := C, message := M}}) -> <<C/binary, " — "/utf8, M/binary>>;
 why({error, M}) when is_binary(M) -> M;
 why(Other) -> unicode:characters_to_binary(io_lib:format("~0p", [Other])).
 

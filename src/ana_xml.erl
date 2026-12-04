@@ -34,7 +34,7 @@ parse(Bin) when is_binary(Bin) ->
         end
     catch
         throw:{xml, Msg, At} ->
-            {error, iolist_to_binary(io_lib:format("XML inválido na posição ~b: ~ts", [At, Msg]))}
+            {error, unicode:characters_to_binary(io_lib:format("XML inválido na posição ~b: ~ts", [At, Msg]))}
     end.
 
 skip_prolog(Bin, P) ->
@@ -42,9 +42,9 @@ skip_prolog(Bin, P) ->
     case Bin of
         <<_:P1/binary, "<?", _/binary>> -> skip_prolog(Bin, after_(Bin, P1, <<"?>">>));
         <<_:P1/binary, "<!--", _/binary>> -> skip_prolog(Bin, after_(Bin, P1, <<"-->">>));
-        <<_:P1/binary, "<!", _/binary>> -> throw({xml, "DTD não é aceita", P1});
+        <<_:P1/binary, "<!", _/binary>> -> throw({xml, <<"DTD não é aceita"/utf8>>, P1});
         <<_:P1/binary, "<", _/binary>> -> P1;
-        _ -> throw({xml, "elemento raiz não encontrado", P1})
+        _ -> throw({xml, <<"elemento raiz não encontrado"/utf8>>, P1})
     end.
 
 misc_only(Bin, P) ->
@@ -59,7 +59,7 @@ misc_only(Bin, P) ->
 after_(Bin, P, Pat) ->
     case binary:match(Bin, Pat, [{scope, {P, byte_size(Bin) - P}}]) of
         {At, L} -> At + L;
-        nomatch -> throw({xml, "marcação não terminada", P})
+        nomatch -> throw({xml, <<"marcação não terminada"/utf8>>, P})
     end.
 
 skip_ws(Bin, P) ->
@@ -81,7 +81,7 @@ parse_element(Bin, P) ->
 
 name_at(Bin, P) ->
     L = name_len(Bin, P, 0),
-    L > 0 orelse throw({xml, "nome esperado", P}),
+    L > 0 orelse throw({xml, <<"nome esperado"/utf8>>, P}),
     {binary:part(Bin, P, L), P + L}.
 
 name_len(Bin, P, L) ->
@@ -89,7 +89,7 @@ name_len(Bin, P, L) ->
         <<_:P/binary, _:L/binary, C, _/binary>> when C =:= $\s; C =:= $\t; C =:= $\n; C =:= $\r; C =:= $>; C =:= $/;
                                                      C =:= $=; C =:= $< -> L;
         <<_:P/binary, _:L/binary, _, _/binary>> -> name_len(Bin, P, L + 1);
-        _ -> throw({xml, "fim inesperado", P + L})
+        _ -> throw({xml, <<"fim inesperado"/utf8>>, P + L})
     end.
 
 attributes(Bin, P, Acc) ->
@@ -105,15 +105,15 @@ attributes(Bin, P, Acc) ->
             Q = case Bin of
                     <<_:P4/binary, $", _/binary>> -> <<"\"">>;
                     <<_:P4/binary, $', _/binary>> -> <<"'">>;
-                    _ -> throw({xml, "valor de atributo sem aspas", P4})
+                    _ -> throw({xml, <<"valor de atributo sem aspas"/utf8>>, P4})
                 end,
             End = case binary:match(Bin, Q, [{scope, {P4 + 1, byte_size(Bin) - P4 - 1}}]) of
                       {E, _} -> E;
-                      nomatch -> throw({xml, "atributo não terminado", P4})
+                      nomatch -> throw({xml, <<"atributo não terminado"/utf8>>, P4})
                   end,
             Raw = binary:part(Bin, P4 + 1, End - P4 - 1),
-            binary:match(Raw, <<"<">>) =:= nomatch orelse throw({xml, "< em valor de atributo", P4}),
-            lists:keymember(N, 1, Acc) andalso throw({xml, "atributo repetido", P1}),
+            binary:match(Raw, <<"<">>) =:= nomatch orelse throw({xml, <<"< em valor de atributo"/utf8>>, P4}),
+            lists:keymember(N, 1, Acc) andalso throw({xml, <<"atributo repetido"/utf8>>, P1}),
             %% Attribute-value normalization (CDATA): literal whitespace becomes a space; references stay what they mean.
             V = unescape(binary:replace(normalize_nl(Raw), [<<"\t">>, <<"\n">>], <<" ">>, [global]), P4),
             attributes(Bin, End + 1, [{N, V} | Acc])
@@ -121,7 +121,7 @@ attributes(Bin, P, Acc) ->
 
 content(Bin, P, Name, Acc) ->
     case binary:match(Bin, <<"<">>, [{scope, {P, byte_size(Bin) - P}}]) of
-        nomatch -> throw({xml, "elemento não fechado", P});
+        nomatch -> throw({xml, <<"elemento não fechado"/utf8>>, P});
         {Lt, _} ->
             Acc1 = case Lt > P of
                        true -> [{text, unescape(normalize_nl(binary:part(Bin, P, Lt - P)), P)} | Acc];
@@ -130,7 +130,7 @@ content(Bin, P, Name, Acc) ->
             case Bin of
                 <<_:Lt/binary, "</", _/binary>> ->
                     {N, P1} = name_at(Bin, Lt + 2),
-                    N =:= Name orelse throw({xml, "fechamento não corresponde", Lt}),
+                    N =:= Name orelse throw({xml, <<"fechamento não corresponde"/utf8>>, Lt}),
                     P2 = skip_ws(Bin, P1),
                     <<_:P2/binary, ">", _/binary>> = Bin,
                     {merge_text(lists:reverse(Acc1)), P2 + 1};
@@ -172,9 +172,9 @@ unescape_(<<"&#", R/binary>>, At) ->
                        _ -> binary_to_integer(Num)
                    end,
             [unicode:characters_to_binary([Code]) | unescape_(Rest, At)];
-        _ -> throw({xml, "referência de caractere inválida", At})
+        _ -> throw({xml, <<"referência de caractere inválida"/utf8>>, At})
     end;
-unescape_(<<"&", _/binary>>, At) -> throw({xml, "entidade desconhecida", At});
+unescape_(<<"&", _/binary>>, At) -> throw({xml, <<"entidade desconhecida"/utf8>>, At});
 unescape_(<<C, R/binary>>, At) -> [C | unescape_(R, At)].
 
 %% ------------------------------------------------------------------ navigation
