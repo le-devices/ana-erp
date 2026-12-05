@@ -9,7 +9,7 @@
 -export([kind_for/4, value/3]).
 
 -define(PERSON_COLUMNS, [<<"contact">>, <<"contact_name">>, <<"received_by">>, <<"signed_by">>, <<"customer_approver">>,
-                         <<"approver_name">>, <<"requester_name">>, <<"responsible">>]).
+                         <<"approver_name">>, <<"requester_name">>, <<"responsible">>, <<"payer_name">>]).
 
 %% Kind for a column: installation rule first, then the product catalog. Text kinds only apply
 %% to text columns and geo only to numeric ones.

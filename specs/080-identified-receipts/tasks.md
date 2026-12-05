@@ -1,0 +1,15 @@
+# 080 — Tarefas
+
+Plano em plan.md (fase 1: T-080-01..07; fase 2: T-080-08..11).
+
+- [ ] T-080-01 Migração: `finance.receipt` (único por transação), `finance.payer_link`, índices parciais, gatilhos de reprocessamento que só gravam quando há parado afetado e acordam `receipts` (D1, D4, RF-080-01, RF-080-04)
+- [ ] T-080-02 Biblioteca `finance.receipts`: registrar (chegar de novo só completa, sem escrita quando nada muda), identificar em camadas com explicação, lançar pela baixa existente (D1–D3, RF-080-01..03, CA-080-01, CA-080-03)
+- [ ] T-080-03 Fontes: webhook do gateway e extrato (API com pagador e fim a fim, CSV com colunas do pagador, OFX, CNAB 240) criam ou completam o recebimento; a conciliação automática respeita a situação (RF-080-01)
+- [ ] T-080-04 Núcleo: `ana_receipts` acorda pelo evento e pelo temporizador de segurança e roda `finance.identify_receipts` como `system`, sem dois nós no mesmo recebimento (D4, RF-080-05, CA-080-02)
+- [ ] T-080-05 Ações por motivo: associar pagador (regra + reprocessamento já), cadastrar cliente, pedir liberação, escolher título, baixar com diferença, crédito ou devolução (D2, RF-080-03, RF-080-04, CA-080-05)
+- [ ] T-080-06 Tela "Recebimentos": contadores por situação e motivo que filtram, filtros, lista lida da situação gravada, pagador mascarado para quem não é do financeiro; registro da execução (D5, D7, D8, RF-080-06, CA-080-04)
+- [ ] T-080-07 Medição: 10 mil recebimentos na lista dentro da meta; webhook repetido sem escrita; orçamento de escrita (CA-080-04, P15)
+- [ ] T-080-08 Arquivo de retorno de boleto (nosso número) e cartão (autorização) no mesmo modelo (D6)
+- [ ] T-080-09 Pagamentos feitos pela empresa (saídas) no mesmo registro (RF-080-08)
+- [ ] T-080-10 Seleção em massa com ensaio para casos excepcionais (D4, spec 056)
+- [ ] T-080-11 Título ↔ recebimento navegável nos dois sentidos (RF-080-07, spec 035)

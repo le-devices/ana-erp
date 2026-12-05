@@ -4069,6 +4069,12 @@ class TestTransports(Base):
         s, c, _ = http("GET", "/api/admin/datacopy/masking", token=self.token)
         cols = {(x["table"], x["column"]): x["kind"] for x in c["columns"]}
         self.assertEqual((cols[("base.party", "name")], cols[("base.party", "email")]), ("company", "email"))
+        # L-017: a column a CHECK limits to a closed list is a code (kept, or the copy would not load); the payer of a
+        # receipt is a person (spec 080, D8).
+        self.assertNotIn(("finance.receipt", "reason"), cols)
+        self.assertNotIn(("finance.receipt", "status"), cols)
+        self.assertEqual((cols[("finance.receipt", "payer_name")], cols[("finance.receipt", "payer_document")]),
+                         ("person", "document"))
 
 
 # ---------------------------------------------------------------- spec 030
@@ -7906,6 +7912,260 @@ class TestErlangCore(Base):
         self.assertIn("max_message_queue", ov["metrics"])                  # a growing queue can raise an alert
 
 
+# ---------------------------------------------------------------- spec 080
+class TestIdentifiedReceipts(Base):
+    """Spec 080 (fase 1): one receipt per transaction, identified in layers with the reason written down, stopped with
+    the action that resolves it, and identified again by the fact that unblocks it — never line by line."""
+    banks = []
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.service = f"SVR{SUFFIX}"
+        cls.client.call("base.save_product", code=cls.service, description=f"Serviço recebimentos {SUFFIX}", price="1", kind="service")
+        cls.gl = f"test.rec_gl_{SUFFIX}"
+        cls.gw = f"t{SUFFIX}_rec"
+        CREATED_PROGRAMS.update({cls.gl, f"test.rec_charge_{SUFFIX}", f"test.rec_many_{SUFFIX}"})
+        s, r, _ = http("PUT", f"/api/programs/{cls.gl}", {"exposed": True, "source":
+            "def main(code, description):\n"
+            "    ana.sql_exec(\"INSERT INTO finance.account (code, description, nature) VALUES ($1, $2, 'asset') \"\n"
+            "                 \"ON CONFLICT (code) DO NOTHING\", code, description)\n"
+            "    return code\n"}, cls.token)
+        assert s == 200, r
+        s, r, _ = http("PUT", f"/api/admin/connectors/{cls.gw}",
+                       {"kind": "webhook_in", "inbound_program": "integration.generic_gateway_in"}, cls.token)
+        assert s == 200, r
+        s, r, _ = http("PUT", f"/api/programs/test.rec_charge_{SUFFIX}", {"exposed": True, "source":
+            "def main(bill, ext, connector):\n"
+            "    amount = ana.sql_value('SELECT amount FROM finance.bill WHERE id = $1', bill)\n"
+            "    return ana.sql_value(\"INSERT INTO finance.charge (bill_id, connector, method, status, external_id, "
+            "amount, created_by) VALUES ($1, $2, 'pix', 'issued', $3, $4, 't') RETURNING id\", bill, connector, ext, amount)\n"},
+            cls.token)
+        assert s == 200, r
+        cls.seq = 0
+
+    @classmethod
+    def tearDownClass(cls):
+        for code, account in cls.banks:
+            http("POST", "/api/programs/finance.save_bank_account/run",
+                 {"params": {"code": code, "name": "banco de teste (desligado)", "account": account, "active": False}}, cls.token)
+        http("PUT", f"/api/admin/connectors/{cls.gw}", {"kind": "webhook_in", "active": False}, cls.token)
+
+    def ok(self, program, **params):
+        s, c, _ = self.run_program(program, params)
+        if "error" in c:
+            raise AnaRemoteError(c["error"].get("code"), c["error"].get("message"), c["error"].get("data"))
+        self.assertEqual(s, 200, c)
+        return c["result"]
+
+    def doc(self):
+        type(self).seq += 1
+        return cpf(f"{SUFFIX[-6:]}{self.seq:03d}")
+
+    def customer(self, tag, tax_id=None):
+        return self.ok("base.save_party", kind="customer", name=f"Cliente {tag} {SUFFIX}", tax_id=tax_id)["id"]
+
+    def bank(self):
+        n = len(self.banks) + 1
+        code, account = f"R{n}{SUFFIX}", f"1.1.8{n}.{SUFFIX}"
+        self.ok(self.gl, code=account, description=f"Banco recebimentos {n} {SUFFIX}")
+        self.ok("finance.save_bank_account", code=code, name=f"Banco recebimentos {n}", account=account)
+        self.banks.append((code, account))
+        return code
+
+    def bill(self, customer, amount):
+        o = self.ok("sales.create_order", customer=customer, items=[{"product": self.service, "quantity": 1, "price": str(amount)}])
+        self.ok("sales.invoice_order", number=o["number"])
+        return int(self.scalar(f"SELECT id FROM finance.bill WHERE document = 'ORD-{o['number']}' AND kind = 'receivable'"))
+
+    def amount(self, n):
+        return Decimal(f"{700 + n}.{SUFFIX[-2:]}")
+
+    def pix(self, bank, *lines):
+        """Bank API lines: (id, amount, extra fields)."""
+        today = ana_today().isoformat()
+        return self.ok("finance.import_statement", bank_account=bank, format="lines",
+                       lines=[{"date": today, "amount": str(a), "description": f"PIX RECEBIDO {i}", "id": i, **x}
+                              for i, a, x in lines])
+
+    def receipt(self, where):
+        s, c, _ = http("POST", "/api/sql", {"sql": "SELECT id, status, reason, layer, explanation, party_id, bill_ids, line_id, "
+                                                   f"sources, entry_id FROM finance.receipt WHERE {where} ORDER BY id"}, self.token)
+        self.assertEqual(s, 200, c)
+        names = [x["name"] if isinstance(x, dict) else x for x in c["columns"]]
+        return [dict(zip(names, r)) for r in c["rows"]]
+
+    def bill_status(self, bill):
+        return self.scalar(f"SELECT status FROM finance.bill WHERE id = {bill}")
+
+    def wait_receipt(self, where, status, seconds=40):
+        end = time.time() + seconds
+        while time.time() < end:
+            r = self.receipt(where)
+            if r and r[0]["status"] == status:
+                return r[0]
+            time.sleep(0.5)
+        self.fail(f"recebimento {where} não chegou a {status}: {self.receipt(where)}")
+
+    def test_ca_080_01_same_pix_three_times_is_one_receipt(self):
+        cust = self.customer("Único", self.doc())
+        amount = self.amount(1)
+        bill = self.bill(cust, amount)
+        ext, e2e = f"CH{SUFFIX}A", f"E2E{SUFFIX}A"
+        self.ok(f"test.rec_charge_{SUFFIX}", bill=bill, ext=ext, connector=self.gw)
+        payer = cpf(f"{SUFFIX[-6:]}900")
+        for _ in range(2):                                           # the gateway's webhook, repeated
+            self.ok("finance.settle_charge", external_id=ext, amount=str(amount), end_to_end_id=e2e, payer_document=payer,
+                    payer_name="Pagador Repetido")
+        if psql_available():
+            before = psql(f"SELECT xmin::text FROM finance.receipt WHERE txn_key = 'pix:{e2e}'")
+            self.ok("finance.settle_charge", external_id=ext, amount=str(amount), end_to_end_id=e2e)
+            self.assertEqual(psql(f"SELECT xmin::text FROM finance.receipt WHERE txn_key = 'pix:{e2e}'"), before)  # no write
+        bank = self.bank()
+        self.pix(bank, (f"L{SUFFIX}A", amount, {"end_to_end_id": e2e, "payer_document": payer}))    # and the statement
+        rs = self.receipt(f"txn_key = 'pix:{e2e}'")
+        self.assertEqual(len(rs), 1, rs)
+        self.assertEqual((rs[0]["status"], rs[0]["layer"], sorted(rs[0]["sources"])), ("posted", "charge", ["gateway", "statement"]))
+        self.assertEqual(rs[0]["line_id"], int(self.scalar(f"SELECT id FROM finance.bank_statement_line WHERE dedup_key = 'id:L{SUFFIX}A'")))
+        self.assertEqual(self.bill_status(bill), "settled")
+        # The line is the PIX's money arriving: it cleared the gateway receivable, not a second settlement.
+        self.assertEqual(self.scalar(f"SELECT rule FROM finance.bank_statement_line WHERE id = {rs[0]['line_id']}"), "gateway")
+        self.assertEqual(self.count("finance.bank_match", f"line_id = {rs[0]['line_id']}"), 0)
+
+    def test_ca_080_02_associating_the_payer_posts_all_of_them(self):
+        cust = self.customer("Associado")                             # no CPF/CNPJ on the record
+        a1, a2 = self.amount(2), self.amount(3)
+        b1, b2 = self.bill(cust, a1), self.bill(cust, a2)
+        payer = cpf(f"{SUFFIX[-6:]}901")
+        bank = self.bank()
+        r = self.pix(bank, (f"L{SUFFIX}B1", a1, {"payer_document": payer, "payer_name": "Maria Pagadora"}),
+                     (f"L{SUFFIX}B2", a2, {"payer_document": payer, "payer_name": "Maria Pagadora"}))
+        self.assertEqual(r["receipts"]["stopped"], {"payer_unknown": 2}, r)
+        rs = self.receipt(f"bank_account = '{bank}'")
+        self.assertTrue(all(x["status"] == "stopped" and x["reason"] == "payer_unknown" for x in rs), rs)
+        # D8: the payer's CPF is never written in the clear in the log.
+        s, x, _ = http("GET", "/api/executions?program=finance.import_statement&limit=1", token=self.token)
+        s, x, _ = http("GET", f"/api/executions/{x[0]['id']}", token=self.token)
+        digits = "".join(ch for ch in payer if ch.isdigit())
+        self.assertNotIn(digits, json.dumps(x.get("messages")))
+        self.assertTrue(any(m.get("object") == "receipt" for m in x["messages"]), x["messages"])
+        # One action on one line: the link becomes a rule and both receipts of that payer are posted (CA-080-02).
+        out = self.ok("finance.receipt_action", receipt=rs[0]["id"], action="associate", customer=cust)
+        self.assertEqual((out["receipts"], out["posted"]), (2, 2), out)
+        self.assertEqual((self.bill_status(b1), self.bill_status(b2)), ("settled", "settled"))
+        rs = self.receipt(f"bank_account = '{bank}'")
+        self.assertEqual({(x["status"], x["layer"]) for x in rs}, {("posted", "payer")})
+        self.assertIn("associação", rs[0]["explanation"])
+        # The rule holds for the next one: a new PIX of the same payer is posted on arrival.
+        a3 = self.amount(4)
+        b3 = self.bill(cust, a3)
+        r = self.pix(bank, (f"L{SUFFIX}B3", a3, {"payer_document": payer}))
+        self.assertEqual(r["receipts"]["posted"], 1, r)
+        self.assertEqual(self.bill_status(b3), "settled")
+
+    def test_ca_080_02_registering_the_customer_and_the_bill_reprocess_by_event(self):
+        payer = cpf(f"{SUFFIX[-6:]}902")
+        bank = self.bank()
+        amount = self.amount(5)
+        self.pix(bank, (f"L{SUFFIX}C", amount, {"payer_document": payer, "payer_name": "Novo Cliente"}))
+        where = f"bank_account = '{bank}'"
+        self.assertEqual(self.receipt(where)[0]["reason"], "payer_unknown")
+        cust = self.customer("Por evento", payer)                    # D4: registered with the payer's CPF
+        r = self.wait_receipt(where, "stopped")
+        end = time.time() + 40
+        while r["reason"] != "no_bill" and time.time() < end:
+            time.sleep(0.5)
+            r = self.receipt(where)[0]
+        self.assertEqual((r["reason"], r["party_id"]), ("no_bill", cust), r)
+        bill = self.bill(cust, amount)                                # the bill issued: posted with no click
+        r = self.wait_receipt(where, "posted")
+        self.assertEqual((r["layer"], r["bill_ids"]), ("payer", [bill]))
+        self.assertEqual(self.bill_status(bill), "settled")
+        s, x, _ = http("GET", "/api/executions?program=finance.identify_receipts&limit=1", token=self.token)
+        self.assertEqual((s, x[0]["username"]), (200, "system"))       # P14: run by the robot, not by a person
+
+    def test_ca_080_02_released_block_reprocesses(self):
+        payer = cpf(f"{SUFFIX[-6:]}903")
+        cust = self.customer("Bloqueado", payer)
+        amount = self.amount(6)
+        bill = self.bill(cust, amount)
+        self.ok("finance.credit_block", customer=cust, action="block", reason="atraso recorrente")
+        bank = self.bank()
+        self.pix(bank, (f"L{SUFFIX}D", amount, {"payer_document": payer}))
+        where = f"bank_account = '{bank}'"
+        r = self.receipt(where)[0]
+        self.assertEqual(r["reason"], "customer_blocked", r)
+        self.assertIn("liberação", r["explanation"])
+        self.ok("finance.credit_block", customer=cust, action="unblock", reason="acordo fechado")
+        self.wait_receipt(where, "posted")
+        self.assertEqual(self.bill_status(bill), "settled")
+
+    def test_ca_080_03_the_charge_wins_over_the_same_amount_paid_by_another(self):
+        amount = self.amount(7)
+        payer_b = cpf(f"{SUFFIX[-6:]}904")
+        a, b = self.customer("Da cobrança"), self.customer("Outro", payer_b)
+        bill_a, bill_b = self.bill(a, amount), self.bill(b, amount)
+        ext = f"CH{SUFFIX}E"
+        self.ok(f"test.rec_charge_{SUFFIX}", bill=bill_a, ext=ext, connector=self.gw)
+        bank = self.bank()
+        # Same amount, same day: B's PIX first, then the PIX of the charge (its txid on the line).
+        self.pix(bank, (f"L{SUFFIX}E1", amount, {"payer_document": payer_b}),
+                 (f"L{SUFFIX}E2", amount, {"charge_ref": ext}))
+        by_line = {x["line_id"]: x for x in self.receipt(f"bank_account = '{bank}'")}
+        r1 = by_line[int(self.scalar(f"SELECT id FROM finance.bank_statement_line WHERE dedup_key = 'id:L{SUFFIX}E1'"))]
+        r2 = by_line[int(self.scalar(f"SELECT id FROM finance.bank_statement_line WHERE dedup_key = 'id:L{SUFFIX}E2'"))]
+        self.assertEqual((r2["status"], r2["layer"], r2["bill_ids"]), ("posted", "charge", [bill_a]))
+        self.assertEqual((r1["status"], r1["layer"], r1["bill_ids"]), ("posted", "payer", [bill_b]))
+        self.assertEqual(self.scalar(f"SELECT status FROM finance.charge WHERE external_id = '{ext}'"), "paid")
+
+    def test_ca_080_05_each_receipt_says_why_and_what_resolves_it(self):
+        cust = self.customer("Ambíguo", cpf(f"{SUFFIX[-6:]}905"))
+        amount = self.amount(8)
+        b1, b2 = self.bill(cust, amount), self.bill(cust, amount)
+        bank = self.bank()
+        self.pix(bank, (f"L{SUFFIX}F", amount, {"payer_document": cpf(f"{SUFFIX[-6:]}905")}),
+                 (f"L{SUFFIX}G", self.amount(9), {"payer_document": cpf(f"{SUFFIX[-6:]}906"), "payer_name": "Sem Cadastro"}))
+        s, c, _ = self.run_program("finance.receipts", {"view": "stopped", "bank_account": bank})
+        self.assertEqual(s, 200, c)
+        table = [e for e in c["events"] if e.get("kind") == "table"][0]["data"]
+        cols = table["columns"]
+        rows = [dict(zip(cols, r)) for r in table["rows"]]
+        by = {r["situação"]: r for r in rows}
+        amb = by["parado: mais de um título possível"]
+        self.assertIn("2 títulos com este valor", amb["como"])
+        unknown = by["parado: pagador não encontrado"]
+        self.assertTrue(unknown["como"].startswith("pagador"), unknown)
+        labels = json.dumps(table, ensure_ascii=False)
+        self.assertIn("Associar a um cliente", labels)
+        self.assertIn("Cadastrar cliente", labels)
+        self.assertIn("Baixar ORD-", labels)
+        # The person chooses: the most likely bill first, settled from the receipt's own line.
+        rec = [x for x in self.receipt(f"bank_account = '{bank}'") if x["reason"] == "ambiguous"][0]
+        self.assertEqual(sorted(rec["bill_ids"]), sorted([b1, b2]))
+        self.ok("finance.receipt_action", receipt=rec["id"], action="bill", bills=[rec["bill_ids"][0]])
+        self.assertEqual(self.receipt(f"id = {rec['id']}")[0]["status"], "posted")
+        self.assertEqual(sorted([self.bill_status(b1), self.bill_status(b2)]), ["open", "settled"])
+
+    def test_ca_080_04_ten_thousand_receipts_open_fast(self):
+        bank = self.bank()
+        self.save(f"test.rec_many_{SUFFIX}", "def main(bank):\n"
+                  "    return ana.sql_exec(\"INSERT INTO finance.receipt (method, txn_key, occurred_at, amount, bank_account, "
+                  "sources, status, reason, explanation) SELECT 'pix', 'test:' || $1 || ':' || g, now() - g * interval '1 minute', "
+                  "10 + g % 500, $1, ARRAY['statement'], CASE WHEN g % 10 = 0 THEN 'stopped' ELSE 'posted' END, "
+                  "CASE WHEN g % 10 = 0 THEN 'payer_unknown' END, 'carga de teste' FROM generate_series(1, 10000) g\", bank)\n",
+                  exposed=True)
+        self.assertEqual(self.ok(f"test.rec_many_{SUFFIX}", bank=bank), 10000)
+        times = []
+        for view in ("stopped", "all", "posted", "stopped", "all"):
+            t0 = time.time()
+            r = self.ok("finance.receipts", view=view, bank_account=bank)
+            times.append((time.time() - t0) * 1000)
+        self.assertEqual((r["total"], r["shown"], r["more"]), (10000, 100, True))
+        times.sort()
+        print(f"\n  lista de recebimentos (10 mil): mediana {times[2]:.0f} ms, pior {times[-1]:.0f} ms", file=sys.stderr)
+        self.assertLess(times[2], 1000, times)       # the screen's whole round trip (plan: list p95 < 300 ms on the server)
+
+
 # ---------------------------------------------------------------- spec 079
 LOG_PROGRAM = (
     "def main():\n"
@@ -8189,6 +8449,32 @@ class TestDiskEndurance(Base):
     def order_field_change(self, number, i):
         self.run_ok(f"test.disk{SUFFIX}.order_note", {"number": number, "note": f"observação {i}"})
 
+    # Spec 080 (T-080-07): a PIX on the statement, identified by the payer's CPF and settled — the whole receipt path.
+    def receipt_setup(self):
+        type(self).receipt_round = getattr(type(self), "receipt_round", 0) + 1
+        tag = f"{SUFFIX}{self.receipt_round}"
+        doc = cpf(f"{SUFFIX[-5:]}{self.receipt_round:03d}9"[-9:])
+        party = self.run_ok("base.save_party", {"name": f"Disco Recebimento {tag}", "kind": "customer", "tax_id": doc})["id"]
+        account = f"1.1.89.{tag}"
+        psql(f"INSERT INTO finance.account (code, description, nature) VALUES ('{account}', 'Banco disco {tag}', 'asset') "
+             "ON CONFLICT (code) DO NOTHING")
+        bank = f"D{tag}"
+        self.run_ok("finance.save_bank_account", {"code": bank, "name": f"Banco disco {tag}", "account": account})
+        self.run_ok("inventory.stock_in", {"product": "ACUCAR-1", "quantity": 10, "document": f"DISK-R{tag}"})
+        amounts = []
+        for i in range(10):
+            o = self.run_ok("sales.create_order", {"customer": party, "items": [
+                {"product": "ACUCAR-1", "quantity": 1, "price": f"{800 + i}.{SUFFIX[-2:]}"}]})
+            self.run_ok("sales.invoice_order", {"number": o["number"]})
+            amounts.append(psql(f"SELECT amount::text FROM finance.bill WHERE document = 'ORD-{o['number']}' AND kind = 'receivable'"))
+        return {"bank": bank, "doc": doc, "amounts": amounts, "tag": tag}
+
+    def receipt_in(self, c, i):
+        r = self.run_ok("finance.import_statement", {"bank_account": c["bank"], "format": "lines", "lines": [
+            {"date": ana_today().isoformat(), "amount": c["amounts"][i], "description": "PIX RECEBIDO",
+             "id": f"DSK{c['tag']}-{i}", "payer_document": c["doc"], "payer_name": "Pagador Disco"}]})
+        self.assertEqual(r["receipts"]["posted"], 1, r)
+
     def test_ca_063_01_writing_within_budget(self):
         self.idle = self.idle_rate()
         got = {"idle_wal_bytes_per_hour": round(self.idle * 3600)}
@@ -8204,6 +8490,7 @@ class TestDiskEndurance(Base):
             "change_order_field": (self.order_field_setup, self.order_field_change, 10, 2.0),
             "change_order_field_watched": (self.order_watched_setup, self.order_field_change, 10, 2.0),
             "change_party_watched_other": (self.party_watched_setup, self.party_change, 10, 2.0),
+            "receipt_identified": (self.receipt_setup, self.receipt_in, 10, 2.0),
         }
         for name, (setup, op, n, settle) in ops.items():
             got[name] = self.measure(setup, op, n, settle=settle, trials=1 if name == "import_1000_parties" else 2)
