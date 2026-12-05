@@ -41,7 +41,7 @@ list(IncludeInactive) ->
 get(Name) ->
     ana_db:one(
         "SELECT name, description, kind, exposed, public, restricted, min_role, active, in_menu, version, source, "
-        "       params, docs, warning, limits, lint, updated_at, updated_by, "
+        "       params, docs, warning, limits, lint, updated_at, updated_by, has_check, "
         "       (seed_hash IS NOT NULL AND seed_hash <> encode(sha256(convert_to(source, 'UTF8')), 'hex')) AS customized "
         "FROM ana_system.program WHERE name = $1", [Name]).
 
@@ -133,9 +133,9 @@ write(C, Name, Fields, Source, Insp, Who) ->
             ok = exec(C,
                 "INSERT INTO ana_system.program (name, description, kind, exposed, restricted, min_role, "
                 "  active, version, source, params, docs, warning, updated_by, limits, in_menu, lint, portal, public, "
-                "  writing, uses) "
+                "  writing, uses, has_check) "
                 "VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, "
-                "        COALESCE($18::text[], '{}'), COALESCE($19::text[], '{}'))",
+                "        COALESCE($18::text[], '{}'), COALESCE($19::text[], '{}'), $20)",
                 [Name, maps:get(<<"description">>, Fields, <<>>),
                  maps:get(<<"kind">>, Fields, <<"program">>),
                  maps:get(<<"exposed">>, Fields, false),
@@ -146,7 +146,7 @@ write(C, Name, Fields, Source, Insp, Who) ->
                  maps:get(<<"limits">>, Fields, #{}), maps:get(<<"in_menu">>, Fields, true), field(lint, Insp),
                  maps:get(<<"portal">>, Fields, false) =:= true,
                  maps:get(<<"public">>, Fields, false) =:= true andalso maps:get(<<"exposed">>, Fields, false) =:= true,
-                 field(writing, Insp), field(uses, Insp)]),
+                 field(writing, Insp), field(uses, Insp), has_check(Insp)]),
             ok = new_version(C, Name, 1, Source, Comment, Who),
             ok = set_category(C, Name, Source),
             notify(C, Name),
@@ -172,7 +172,9 @@ write(C, Name, Fields, Source, Insp, Who) ->
                         "  public = CASE WHEN COALESCE($4, exposed) THEN COALESCE($18, public) ELSE false END, "
                         %% Spec 056: what the program writes and uses (catalog of "Ensaiar").
                         "  writing = CASE WHEN $9 IS NULL THEN writing ELSE COALESCE($19::text[], '{}') END, "
-                        "  uses = CASE WHEN $9 IS NULL THEN uses ELSE COALESCE($20::text[], '{}') END "
+                        "  uses = CASE WHEN $9 IS NULL THEN uses ELSE COALESCE($20::text[], '{}') END, "
+                        %% Spec 081 (D5): the screen asks the check only of routines that have one.
+                        "  has_check = CASE WHEN $9 IS NULL THEN has_check ELSE $21 END "
                         "WHERE name = $1",
                         [Name, maps:get(<<"description">>, Fields, null),
                          maps:get(<<"kind">>, Fields, null),
@@ -184,7 +186,7 @@ write(C, Name, Fields, Source, Insp, Who) ->
                          field(warning, Insp), Who, maps:get(<<"limits">>, Fields, null),
                          maps:get(<<"in_menu">>, Fields, null), field(lint, Insp),
                          maps:get(<<"portal">>, Fields, null), maps:get(<<"public">>, Fields, null),
-                         field(writing, Insp), field(uses, Insp)]),
+                         field(writing, Insp), field(uses, Insp), has_check(Insp)]),
                     _ = Changed andalso (ok =:= new_version(C, Name, NV, Source, Comment, Who)),
                     ok = set_category(C, Name, Source),
                     notify(C, Name),
@@ -256,15 +258,16 @@ refresh_params() ->
     %% Also refreshes the static SQL findings (spec 019): the rules evolve with the product.
     %% Written only when something changed (P15).
     N = length([ok || #{<<"name">> := Name, <<"source">> := Source, <<"kind">> := Kind} <- Rows,
-                      #{params := P, lint := L, writing := Wr, uses := Us} <- [inspection(Source, Kind)],
+                      #{params := P, lint := L, writing := Wr, uses := Us} = Insp <- [inspection(Source, Kind)],
                       {ok, 1} <- [ana_db:exec("UPDATE ana_system.program SET params = COALESCE($2, params), "
                                               "lint = COALESCE($3, '[]'::jsonb), writing = COALESCE($4::text[], writing), "
-                                              "uses = COALESCE($5::text[], uses) WHERE name = $1 "
+                                              "uses = COALESCE($5::text[], uses), has_check = $6 WHERE name = $1 "
                                               "AND (params IS DISTINCT FROM COALESCE($2, params) "
                                               "     OR lint IS DISTINCT FROM COALESCE($3, '[]'::jsonb) "
                                               "     OR writing IS DISTINCT FROM COALESCE($4::text[], writing) "
-                                              "     OR uses IS DISTINCT FROM COALESCE($5::text[], uses))",
-                                              [Name, P, L, Wr, Us])],
+                                              "     OR uses IS DISTINCT FROM COALESCE($5::text[], uses) "
+                                              "     OR has_check IS DISTINCT FROM $6)",
+                                              [Name, P, L, Wr, Us, has_check(Insp)])],
                       _ <- [invalidate(Name)], _ <- [catch ana_variants:validate_program(Name)]]),
     {ok, N}.
 
@@ -274,7 +277,7 @@ inspection(Source, Kind) ->
     case ana_py:inspect(Source) of
         {ok, #{<<"ok">> := false, <<"error">> := #{<<"line">> := L, <<"message">> := M}}} ->
             #{warning => unicode:characters_to_binary(io_lib:format("linha ~p: ~ts", [L, M])),
-              params => null, docs => null, lint => null, writing => null, uses => null};
+              params => null, docs => null, lint => null, writing => null, uses => null, has_check => false};
         {ok, #{<<"ok">> := true} = R} ->
             Warning = case R of
                 #{<<"error">> := #{<<"line">> := L, <<"message">> := M}} ->
@@ -287,11 +290,16 @@ inspection(Source, Kind) ->
               params => maps:get(<<"params">>, R, null),
               docs => maps:get(<<"docs">>, R, null),
               lint => maps:get(<<"lint">>, R, null),
-              writing => maps:get(<<"writing">>, R, null), uses => maps:get(<<"uses">>, R, null)};
+              writing => maps:get(<<"writing">>, R, null), uses => maps:get(<<"uses">>, R, null),
+              has_check => maps:get(<<"has_check">>, R, false) =:= true};
         {error, Reason} ->
             logger:warning("inspection unavailable: ~0p", [Reason]),
-            #{warning => null, params => null, docs => null, lint => null, writing => null, uses => null}
+            #{warning => null, params => null, docs => null, lint => null, writing => null, uses => null,
+              has_check => false}
     end.
+
+has_check(undefined) -> false;
+has_check(Insp) -> maps:get(has_check, Insp, false).
 
 field(_, undefined) -> null;
 field(K, M) -> maps:get(K, M, null).

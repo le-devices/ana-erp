@@ -11,7 +11,7 @@ from ana_lib.projects import access
 PARAMS = {
     "project": {"type": "str", "required": True, "label": "projeto", "lookup": {"program": "projects.lookup", "params": {"kind": "projects"}}},
     "start": {"type": "date", "label": "de"},
-    "end": {"type": "date", "label": "até"},
+    "end": {"min": {"field": "start"}, "type": "date", "label": "até"},
     "approved_only": {"type": "bool", "default": True, "label": "só aprovados"},
 }
 

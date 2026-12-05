@@ -264,7 +264,9 @@
     const formHost = el("div", { class: "form-host" });
     function makeForm(init, v) {
       form = R.paramsForm(r.params, { submitLabel: simName ? "Salvar (F8)" : "Executar (F8)", onSubmit: () => execute(), initial: init, lookup,
-                                      simulate: !!simName });
+                                      simulate: !!simName,
+                                      // Spec 081 (D5): only routines with their own check are asked, after a pause in typing.
+                                      check: r.has_check ? (params, signal) => API.checkProgram(r.name, params, signal) : null });
       variant = v || null;
       if (variant) { form.lock(variant.locked); form.hide(variant.hidden); }
       const runBtn = form.node.querySelector(".run-button");
@@ -343,6 +345,9 @@
           status.textContent = "não concluída";
           status.className = "run-state error";
           const why = window.AnaErrors.describe(res.error);
+          // Spec 081: a parameter the runtime refused is marked on its own field.
+          const d = res.error.data;
+          if (res.error.code === "INVALID_PARAMETER" && d && (d.errors || d.field)) form.showErrors(d.errors || [{ field: d.field, message: res.error.message }]);
           output.append(el("div", { class: "end error" }, el("strong", { text: why.title }),
             why.action ? el("div", { text: why.action }) : null,
             why.technical ? el("div", { class: "muted small", text: why.technical }) : null));

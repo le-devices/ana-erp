@@ -11,7 +11,7 @@ from ana_lib.docs.common import link as doc_link
 
 PARAMS = {
     "start": {"type": "date", "label": "de (vazio = 30 dias)"},
-    "end": {"type": "date", "label": "até (vazio = hoje)"},
+    "end": {"min": {"field": "start"}, "type": "date", "label": "até (vazio = hoje)"},
 }
 
 

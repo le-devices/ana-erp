@@ -113,7 +113,7 @@ Fora da fila atual acima, escolha o **primeiro item da lista cuja `tasks.md` ain
    - `docker run --rm -v $PWD:/app -w /app erlang:27 rebar3 compile` (sem avisos; `warnings_as_errors` está ligado)
    - `docker run --rm -v $PWD:/app -v ana-plt:/root/.cache/rebar3 -w /app erlang:27 sh -c 'rebar3 eunit && rebar3 dialyzer'`
    - `python3 -m unittest discover -s tests/runtime`
-   - `python3 -m unittest discover -s tests/integration` (rode duas vezes: deve repetir sem falhas)
+   - `python3 -m unittest discover -s tests/integration` (rode duas vezes: deve repetir sem falhas). Nesta máquina (L-024): só as classes do item, com `nice`, `sensors` entre rodadas (parar acima de 90 °C); a bateria inteira roda no CI. Mudou `priv/python` ou `priv/www`: `up -d --build`, não `restart`
    - `python3 -m unittest discover -s tests/trails` (trilhas de processo de ponta a ponta: conciliações iguais antes e depois)
    - `docker run --rm --network host -v $PWD/tests/studio:/t -w /t node:22-alpine sh -c "npm i --silent --no-save jsdom@24 >/dev/null 2>&1 && node smoke.mjs"`
    - `tests/cluster/run.sh` (dois nós: agendamento exatamente uma vez, troca de líder, distribuição Erlang)

@@ -30,11 +30,19 @@ if [ -n "$PY" ]; then
   echo ok
 fi
 
-JS=$(echo "$CHANGED" | grep -E '^(priv/www|tests/studio)/.*\.m?js$' || true)
+JS=$(echo "$CHANGED" | grep -E '^(priv/www|tests/studio)/.*\.m?js$' | tr '\n' ' ' || true)   # one line: it goes inside sh -c (L-025)
 if [ -n "$JS" ]; then
   step "Sintaxe dos scripts do Estúdio alterados"
   # shellcheck disable=SC2086
-  docker run --rm --cpus 0.5 -v "$PWD":/w -w /w node:22-alpine sh -c "for f in $JS; do [ -f \$f ] && node --check \$f || exit 1; done" \
+  docker run --rm --cpus 0.5 -v "$PWD":/w -w /w node:22-alpine sh -c "for f in $JS; do if [ -f \$f ]; then node --check \$f || exit 1; fi; done" \
+    && echo ok || fail=1
+fi
+
+if echo "$CHANGED" | grep -qE '^(priv/www/conditions\.js|tests/fixtures/conditions_cases\.json|tests/studio/conditions_test\.mjs)$'; then
+  # Spec 081 (D2): the Studio's evaluator against the same cases as the core's, the library's and the runtime's (these
+  # three run in EUnit and in the runtime tests above) — one rule, four places, never two answers.
+  step "Condições do Estúdio contra os casos comuns"
+  docker run --rm --cpus 0.5 -v "$PWD":/repo:ro -w /repo/tests/studio node:22-alpine node conditions_test.mjs \
     && echo ok || fail=1
 fi
 

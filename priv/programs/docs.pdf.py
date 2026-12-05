@@ -13,7 +13,7 @@ PARAMS = {
                          ["receipt", "Recibo (título pago)"], ["statement", "Extrato do cliente"], ["purchase_order", "Ordem de compra"], ["footprint", "Pegada de carbono do pedido"]]},
     "key": {"type": "str", "required": True, "label": "número (extrato: cliente)", "order": 2},
     "start": {"type": "date", "label": "extrato: de", "order": 3},
-    "end": {"type": "date", "label": "extrato: até", "order": 4},
+    "end": {"min": {"field": "start"}, "type": "date", "label": "extrato: até", "order": 4},
     "regenerate": {"type": "bool", "default": False, "label": "gerar de novo", "order": 5},
 }
 

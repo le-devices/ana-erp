@@ -13,7 +13,7 @@ from ana_lib.carbon import common
 
 PARAMS = {
     "date_from": {"type": "date", "required": True, "label": "de", "order": 1},
-    "date_to": {"type": "date", "label": "até (padrão: hoje)", "order": 2},
+    "date_to": {"min": {"field": "date_from"}, "type": "date", "label": "até (padrão: hoje)", "order": 2},
     "apply": {"type": "bool", "default": False, "label": "gravar (sem marcar, só mostra o efeito)", "order": 3},
     "reason": {"type": "str", "label": "motivo (para gravar)", "order": 4},
 }
@@ -25,7 +25,7 @@ def main(date_from, date_to=None, apply=False, reason=None):
     if isinstance(date_from, str):
         date_from = datetime.date.fromisoformat(date_from[:10])
     if end < date_from:
-        raise ana.ParamError("o início vem antes do fim")
+        raise ana.ParamError("o fim vem antes do início")
     rows = ana.sql("SELECT category, count(*) FILTER (WHERE old_kg IS DISTINCT FROM new_kg) AS changed, count(*) AS facts, "
                    "COALESCE(sum(old_kg), 0) AS before, COALESCE(sum(new_kg), 0) AS after "
                    "FROM carbon.recalc_preview($1, $2) GROUP BY category ORDER BY category", date_from, end)

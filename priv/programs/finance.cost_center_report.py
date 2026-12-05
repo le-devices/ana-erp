@@ -9,7 +9,7 @@ from decimal import Decimal
 
 PARAMS = {
     "start": {"type": "date", "label": "de (vazio = início do ano)"},
-    "end": {"type": "date", "label": "até (vazio = hoje)"},
+    "end": {"min": {"field": "start"}, "type": "date", "label": "até (vazio = hoje)"},
     "cost_center": {"type": "str", "label": "só este centro (com os filhos)",
                     "lookup": {"program": "finance.lookup", "params": {"kind": "cost_centers"}}},
 }

@@ -15,6 +15,7 @@
 -module(ana_assistant).
 
 -export([config/1, save_config/2, catalog/1, ask/3, decide/3, conversation/2, audit/1, mask/1, extract/2]).
+-export([schema/1]).            % spec 081 (RF-081-06): EUnit
 
 -define(API_VERSION, <<"2026-10-21">>).
 -define(FALLBACK_BETA, <<"server-side-fallback-2026-07-01">>).
@@ -146,16 +147,60 @@ prop(S) ->
                       end;
         <<"dict">> -> #{<<"type">> => <<"object">>};
         <<"date">> -> #{<<"type">> => <<"string">>, <<"description">> => <<"data AAAA-MM-DD">>};
+        %% Spec 081 (D6): values, intervals and exceptions.
+        <<"range">> -> #{<<"type">> => <<"object">>,
+                         <<"properties">> => #{<<"include">> => #{<<"type">> => <<"array">>},
+                                               <<"exclude">> => #{<<"type">> => <<"array">>}},
+                         <<"description">> => <<"faixa: {include: [valor | {from, to}], exclude: [...]}">>};
         _ -> #{<<"type">> => <<"string">>}
     end,
     Label = iolist_to_binary([maps:get(<<"label">>, S, <<>>),
-                              case maps:get(<<"help">>, S, null) of null -> <<>>; H -> [<<" — "/utf8>>, H] end]),
+                              case maps:get(<<"help">>, S, null) of null -> <<>>; H -> [<<" — "/utf8>>, H] end,
+                              rules_text(S)]),
     WithLabel = case Label of <<>> -> Base; _ -> Base#{<<"description">> => Label} end,
+    WithLimits = maps:merge(WithLabel, limits(Type, S)),
     case maps:get(<<"choices">>, S, null) of
         Cs when is_list(Cs), Cs =/= [] ->
-            WithLabel#{<<"enum">> => [case C of [V | _] -> V; V -> V end || C <- Cs]};
-        _ -> WithLabel
+            WithLimits#{<<"enum">> => [case C of [V | _] -> V; V -> V end || C <- Cs]};
+        _ -> WithLimits
     end.
+
+%% Spec 081 (RF-081-06): the declared rules, said to the model in the parameter's description ...
+rules_text(S) ->
+    [case maps:get(K, S, null) of
+         null -> <<>>;
+         C -> [What, cond_text(C), <<")">>]
+     end || {K, What} <- [{<<"show_when">>, <<" (só vale quando "/utf8>>},
+                          {<<"required_when">>, <<" (obrigatório quando "/utf8>>}]] ++
+    [case maps:get(K, S, null) of
+         #{<<"field">> := F} -> [What, F, <<")">>];
+         _ -> <<>>
+     end || {K, What} <- [{<<"min">>, <<" (não menor que "/utf8>>}, {<<"max">>, <<" (não maior que "/utf8>>}]].
+
+cond_text(Rules) when is_list(Rules) ->
+    lists:join(<<" e ">>, [[F, <<" ">>, Op, case maps:get(<<"value">>, R, null) of
+                                                null -> <<>>;
+                                                V -> [<<" ">>, iolist_to_binary(json:encode(V))]
+                                            end] || R = #{<<"field">> := F, <<"op">> := Op} <- Rules,
+                                                    is_binary(F), is_binary(Op)]);
+cond_text(#{} = C) ->
+    Any = lists:join(<<" ou ">>, [cond_text(Cr) || Cr <- maps:get(<<"any">>, C, []), is_list(Cr)]),
+    case [R || R <- maps:get(<<"except">>, C, []), is_map(R)] of
+        [] -> Any;
+        Ex -> [Any, <<", exceto ">>, cond_text(Ex)]
+    end;
+cond_text(_) -> <<>>.
+
+%% ... and the fixed limits as JSON Schema.
+limits(Type, S) ->
+    Num = Type =:= <<"int">> orelse Type =:= <<"float">>,
+    Str = not Num andalso Type =/= <<"bool">> andalso Type =/= <<"list">> andalso Type =/= <<"dict">>,
+    maps:from_list(
+        [{J, V} || Num, {K, J} <- [{<<"min">>, <<"minimum">>}, {<<"max">>, <<"maximum">>}],
+                   V <- [maps:get(K, S, null)], is_number(V)] ++
+        [{J, V} || Str, {K, J} <- [{<<"min_length">>, <<"minLength">>}, {<<"max_length">>, <<"maxLength">>},
+                                   {<<"pattern">>, <<"pattern">>}],
+                   V <- [maps:get(K, S, null)], V =/= null]).
 
 %% ------------------------------------------------------------------ a question
 

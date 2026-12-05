@@ -409,6 +409,19 @@ button.link:hover strong { color: var(--accent); }
 .data-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .params-form select.loading { opacity: .6; }
 .params-form .help { font-size: 12px; color: var(--text-2); }
+/* Spec 081: errors on the field, the routine's check, ranges as tags */
+.params-form .field-error { font-size: 12px; color: var(--danger); }
+.params-form .field-error:empty { display: none; }
+.params-form [aria-invalid="true"] { border-color: var(--danger); }
+.params-form .check-warnings:empty { display: none; }
+.params-form .check-warnings p { margin: 0; font-size: 12px; }
+.params-form .check-error { color: var(--danger); }
+.params-form .check-warning { color: var(--warn); }
+.params-form .range-editor { display: grid; gap: 6px; }
+.params-form .range-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.params-form .range-tag { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 12px; font-size: 12px; color: var(--text); }
+.params-form .range-tag.except { border-style: dashed; }
+.params-form .range-add { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .run-state.busy { color: var(--text-2); }
 .small { font-size: 12px; }
 @media (max-width: 1100px) {

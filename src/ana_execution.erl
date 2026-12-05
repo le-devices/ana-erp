@@ -60,6 +60,8 @@
     read_only = false :: boolean(),          % simulation or restricted license: nothing is kept after the run
     %% Spec 052: the caller asks a read-only transaction (the assistant's queries — the database refuses any write).
     force_read_only = false :: boolean(),
+    %% Spec 081 (D5): the screen's check of a routine leaves no execution row (it is asked at every pause in typing).
+    record = true :: boolean(),
     rule_chain = <<>> :: binary(),          % spec 051: rules whose actions led to this run (loop detection)
     %% Spec 064 (D4, D5): a test entry in place of main, line coverage, and an earlier version of the program
     %% (only in a rehearsal: everything undone).
@@ -298,6 +300,7 @@ init(#{id := Id, program := Program, params := Params, user := User,
                       andalso maps:get(rehearse, Op, false) =/= true,
              rehearse = maps:get(rehearse, Op, false) =:= true,
              force_read_only = maps:get(read_only, Op, false) =:= true,
+             record = maps:get(record, Op, true) =/= false,
              rule_chain = iolist_to_binary(lists:join(<<",">>, [integer_to_binary(I) || I <- maps:get(rule_chain, Op, []),
                                                                                        is_integer(I)])),
              entry = case maps:get(entry, Op, undefined) of E when is_binary(E) -> E; _ -> undefined end,
@@ -1434,6 +1437,7 @@ crash_trace(Class, Reason, Stack) ->
         _ -> B
     end.
 
+audit_start(#st{record = false}) -> ok;
 audit_start(St) ->
     case ana_db:exec(
            "INSERT INTO ana_system.execution (id, program, version, username, origin, debug, status, params, "
@@ -1446,6 +1450,7 @@ audit_start(St) ->
         {error, E} -> logger:error("audit (start) failed: ~0p", [E]), ok
     end.
 
+audit_end(#st{record = false}, _Status, _Duration, _Result, _Error) -> ok;
 audit_end(St, Status, Duration, Result, Error) ->
     Sql = "INSERT INTO ana_system.execution (id, program, version, username, origin, debug, "
           "  status, params, finished_at, duration_ms, result, error, output, "

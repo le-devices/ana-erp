@@ -35,8 +35,11 @@ Faltam quatro coisas que a pessoa sente no uso:
   "start"}`), `min_length`, `max_length`, `pattern` (expressão regular inteira, tamanho limitado) e `message` com a
   frase para a pessoa. Erros dizem o campo pelo rótulo e o que fazer.
 - **D5 — Conferência da própria rotina, só leitura.** Uma rotina pode declarar `check(**params)`, que devolve
-  avisos e erros por campo. Roda numa transação **somente leitura** (o banco recusa qualquer escrita), com tempo
-  curto, quando a pessoa para de digitar e de novo antes de `main`; erro impede a execução, aviso só informa.
+  avisos e erros por campo. Roda **só lendo**: num ponto de salvamento sempre desfeito, com teto de 2 s por comando
+  (`statement_timeout`); toda chamada que grava ou age fora (`sql_exec`, `send_email`, `schedule_job`…) é recusada
+  na entrada (`CHECK_READ_ONLY`) e uma linha gravada por SQL comum é percebida e recusada (`CHECK_WRITES`). Roda
+  quando a pessoa para de digitar (sem `main` e sem registro de execução) e de novo antes de `main`; erro impede a
+  execução, aviso só informa e fica no registro.
 - **D6 — Faixa como tipo.** Tipo `range`: valores, intervalos ("de… até…") e exceções, guardado como JSON e
   convertido pelo runtime numa condição SQL **com parâmetros** (`ana.range_sql`) — nunca texto colado na consulta.
   Na tela, uma linha de etiquetas: "valor", "de–até" e "exceto", com a consulta do campo (lookup) para escolher.

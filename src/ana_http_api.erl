@@ -134,7 +134,7 @@ route(<<"POST">>, [<<"me">>, <<"password">>], Req) ->
 route(<<"GET">>, [<<"routines">>], Req) ->
     ana_http:require(Req, ?USER, fun(U = #{username := Who}) ->
         {ok, Rows} = ana_db:rows(
-            "SELECT p.name, p.description, p.docs, p.params, p.min_role, p.restricted, p.exposed, p.category, p.confirm, "
+            "SELECT p.name, p.description, p.docs, p.params, p.min_role, p.restricted, p.exposed, p.category, p.confirm, p.has_check, "
             "  (SELECT c.code FROM ana_system.command c WHERE c.program = p.name ORDER BY c.code LIMIT 1) AS command, "
             "  EXISTS (SELECT 1 FROM ana_system.user_favorite f WHERE f.program = p.name AND f.username = $1) AS favorite, "
             %% Spec 056 (RF-056-03): routines that write offer "Ensaiar".
@@ -366,6 +366,23 @@ route(<<"POST">>, [<<"programs">>, Name, <<"run">>], Req) ->
                 true -> run(Name, U, Req);
                 false -> ana_http:reply_error(403, <<"FORBIDDEN">>, <<"papel insuficiente">>, Req)
             end
+    end);
+%% Spec 081 (D5, RF-081-03): the declared rules and the routine's own check, without main, only reading, undone,
+%% with no execution row — asked by the screen when the person stops typing. Same permission as running.
+route(<<"POST">>, [<<"programs">>, Name, <<"check">>], Req) ->
+    ana_http:require(Req, ?USER, fun(U) ->
+        with_body(Req, fun(B, R) when is_map(B) ->
+            Params = case maps:get(<<"params">>, B, #{}) of P when is_map(P) -> P; _ -> #{} end,
+            case ana_execution:run(Name, Params, U, #{origin => <<"studio">>, read_only => true,
+                                                     record => false, entry => <<"__check__">>}) of
+                {ok, #{result := #{<<"errors">> := _} = Res}} -> ana_http:json(200, Res, R);
+                {ok, _} -> ana_http:json(200, #{errors => [], warnings => []}, R);
+                {error, #{<<"code">> := C} = E} when C =:= <<"FORBIDDEN">>; C =:= <<"PROGRAM_NOT_FOUND">> ->
+                    ana_http:json(case C of <<"FORBIDDEN">> -> 403; _ -> 404 end, #{error => E}, R);
+                {error, E} -> ana_http:json(422, #{error => E}, R)
+            end;
+            (_, R) -> invalid(R)
+        end)
     end);
 route(<<"GET">>, [<<"portal">>, <<"programs">>], Req) ->
     ana_http:require_any(Req, fun(_) ->
