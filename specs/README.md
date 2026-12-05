@@ -22,6 +22,10 @@ constituição  →  spec.md  →  plan.md  →  tasks.md  →  código + testes
 4. **Código e testes** — comentários e nomes de testes citam o ID
    (ex.: `test_ca_002_03_rollback_on_error`).
 
+5. **Lições** — todo problema encontrado termina com a correção e uma linha
+   no [registro de lições](lessons.md): causa raiz, solução, guarda contra a
+   repetição e onde mais se aplicou (constituição, P22).
+
 Mudou o comportamento? Atualize primeiro a spec, depois o código.
 As specs são escritas em português; identificadores citados nelas estão em
 inglês, como no código (constituição, P2a).

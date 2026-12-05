@@ -249,6 +249,42 @@ class TestExecution(unittest.TestCase):
         end, _ = run(source, handler=handler)
         self.assertEqual(end["result"], ["OVER_RECEIPT", "23514"])           # still an ana.SqlError
 
+    def test_database_rule_keeps_its_code_with_any_sqlstate(self):
+        """Lessons register L-002: FORBIDDEN, VALUE_NOT_FOUND… raised with insufficient_privilege, no_data_found,
+        foreign_key_violation or invalid_parameter_value reached the program as a bare "SQL" error."""
+        for state, msg in (("42501", "FORBIDDEN: só o dono altera"), ("P0002", "VALUE_NOT_FOUND: valor x não existe"),
+                           ("23503", "VALUE_IN_USE: usado em 2 regras"), ("22023", "VALUE_EXPRESSION: expressão inválida")):
+            class Violation(Exception):
+                sqlstate = state
+
+            def handler(op, args, exc=Violation, text=msg):
+                raise exc(text)
+            source = ("def main():\n    try:\n        ana.sql('x')\n    except ana.SqlError as e:\n"
+                      "        return [e.code, e.sqlstate]\n")
+            end, _ = run(source, handler=handler)
+            self.assertEqual(end["result"], [msg.split(":")[0], state])
+        # What PostgreSQL writes itself stays a SQL error.
+        class Native(Exception):
+            sqlstate = "23503"
+
+        def native(op, args):
+            raise Native('insert or update on table "x" violates foreign key constraint "y"')
+        end, _ = run("def main():\n    ana.sql_exec('insert into x values (1)')\n", handler=native)
+        self.assertEqual(end["error"]["code"], "SQL")
+
+    def test_l_002_every_coded_raise_has_a_code_the_runtime_reads(self):
+        """Guard (L-002): a RAISE with "CODE: message" in a migration uses a code the runtime recognizes."""
+        import glob
+        import re
+        root = os.path.join(os.path.dirname(__file__), "..", "..", "priv", "migrations")
+        raises = re.compile(r"RAISE\s+(?:EXCEPTION\s+)?'([A-Za-z][A-Za-z0-9_]*): ", re.I)
+        rule = re.compile(r"[A-Z][A-Z0-9_]{2,40}")
+        bad = []
+        for f in glob.glob(os.path.join(root, "*.sql")):
+            with open(f, encoding="utf-8") as fh:
+                bad += [(os.path.basename(f), c) for c in raises.findall(fh.read()) if not rule.fullmatch(c)]
+        self.assertEqual(bad, [])
+
     def test_python_exception_becomes_structured_error(self):
         end, _ = run("def main():\n    return 1/0\n")
         self.assertEqual(end["error"]["code"], "EXCEPTION")

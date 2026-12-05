@@ -1,0 +1,76 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 André Luis Pereira dos Santos
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Constitution P22 (lessons L-004, L-005, L-006): what the CI would find late, found before the push — in minutes and
+# with the CPU capped (the machine also runs other services). Checks only; changes nothing and starts no stack.
+#   compile without warnings, EUnit, dialyzer, runtime tests (with the guards of the lessons register),
+#   syntax of every changed Python program and Studio script, the migrations' coded RAISEs (L-002) and, when a
+#   migration changed, every migration applied from scratch on a throwaway database (L-011).
+# Usage: scripts/check-local.sh [base]   (base: what to compare with, default dev)
+set -eu
+cd "$(dirname "$0")/.."
+BASE=${1:-dev}
+CHANGED=$( (git diff --name-only "$BASE"...HEAD; git diff --name-only; git ls-files --others --exclude-standard) | sort -u)
+fail=0
+step() { printf '\n== %s\n' "$1"; }
+
+step "Erlang: compilação, EUnit e dialyzer"
+docker run --rm --cpus 1 -v "$PWD":/app -v "$HOME/.cache/rebar3":/root/.cache/rebar3 -w /app erlang:27 \
+  sh -c 'rebar3 compile && rebar3 eunit && rebar3 dialyzer' >/tmp/ana-check-erlang.log 2>&1 \
+  && tail -3 /tmp/ana-check-erlang.log || { tail -40 /tmp/ana-check-erlang.log; fail=1; }
+
+step "Runtime Python e guardas do registro de lições"
+nice python3 -m unittest discover -s tests/runtime >/tmp/ana-check-runtime.log 2>&1 \
+  && tail -3 /tmp/ana-check-runtime.log || { tail -40 /tmp/ana-check-runtime.log; fail=1; }
+
+PY=$(echo "$CHANGED" | grep -E '^(priv/programs|priv/python|tests)/.*\.py$' || true)
+if [ -n "$PY" ]; then
+  step "Sintaxe dos programas Python alterados"
+  for f in $PY; do [ -f "$f" ] && { python3 -m py_compile "$f" || fail=1; }; done
+  echo ok
+fi
+
+JS=$(echo "$CHANGED" | grep -E '^(priv/www|tests/studio)/.*\.m?js$' || true)
+if [ -n "$JS" ]; then
+  step "Sintaxe dos scripts do Estúdio alterados"
+  # shellcheck disable=SC2086
+  docker run --rm --cpus 0.5 -v "$PWD":/w -w /w node:22-alpine sh -c "for f in $JS; do [ -f \$f ] && node --check \$f || exit 1; done" \
+    && echo ok || fail=1
+fi
+
+if echo "$CHANGED" | grep -qE '^priv/migrations/.*\.sql$'; then
+  # L-011: a migration that does not apply stops the whole node at start — found here, not in the CI. All migrations,
+  # in order, each in its own transaction (as ana_migrate), on a throwaway database of the same image (memory only).
+  step "Migrações aplicadas do zero num banco descartável"
+  NAME="ana-check-db-$$"
+  docker run -d --rm --name "$NAME" --cpus 1 --tmpfs /var/lib/postgresql/data \
+    -e POSTGRES_PASSWORD=check -e ANA_DB_PASSWORD=check -v "$PWD/docker/initdb.sql":/docker-entrypoint-initdb.d/initdb.sql:ro \
+    citusdata/citus:12.1 postgres -c shared_preload_libraries=citus,pg_prewarm -c fsync=off >/dev/null
+  # The image's entrypoint runs initdb.sql on a temporary server and then restarts it: being answered is not enough,
+  # the final server is the one after "init process complete" (L-015).
+  i=0; until docker logs "$NAME" 2>&1 | grep -q 'init process complete' || [ $i -ge 90 ]; do i=$((i+1)); sleep 1; done
+  until docker exec "$NAME" psql -U ana -d ana -Atc 'SELECT 1' >/dev/null 2>&1 || [ $i -ge 90 ]; do i=$((i+1)); sleep 1; done
+  if [ $i -ge 90 ]; then echo "o banco descartável não subiu em 90 s"; docker logs --tail 5 "$NAME" 2>&1; fi
+  # The same preparation as ana_migrate:prepare/1 (some migrations read the applied list).
+  docker exec "$NAME" psql -U ana -d ana -q -c "CREATE SCHEMA IF NOT EXISTS ana_system;
+    CREATE TABLE IF NOT EXISTS ana_system.migration (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE IF NOT EXISTS ana_system.migration_flag (name text NOT NULL, flag text NOT NULL, PRIMARY KEY (name, flag))" >/dev/null
+  mfail=0
+  for f in priv/migrations/*.sql; do
+    if ! { cat "$f"; printf "\n;INSERT INTO ana_system.migration (name) VALUES ('%s');\n" "$(basename "$f" .sql)"; } |
+         docker exec -i "$NAME" psql -U ana -d ana -q -v ON_ERROR_STOP=1 -1 >/tmp/ana-check-migration.log 2>&1; then
+      echo "falhou: $f"; tail -5 /tmp/ana-check-migration.log; mfail=1; break
+    fi
+  done
+  docker rm -f "$NAME" >/dev/null 2>&1 || true
+  [ "$mfail" = 0 ] && echo "ok ($(ls priv/migrations/*.sql | wc -l) migrações)" || fail=1
+fi
+
+if echo "$CHANGED" | grep -qE '^priv/www/'; then
+  printf '\nAviso (L-006): o Estúdio vai embutido na imagem — reconstrua a pilha antes do smoke local.\n'
+fi
+if echo "$CHANGED" | grep -qE '^priv/programs/'; then
+  printf 'Aviso: sementes alteradas viram atualização do produto — aceite-as no ambiente local antes dos testes de integração.\n'
+fi
+
+[ "$fail" = 0 ] && printf '\nTudo verde.\n' || { printf '\nFALHOU: corrija antes de enviar.\n'; exit 1; }

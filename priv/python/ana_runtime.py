@@ -252,7 +252,10 @@ class SqlError(Error):
                              {"sqlstate": sqlstate})
             self.sqlstate = sqlstate
             return
-        rule = _DB_RULE.fullmatch(message or "") if sqlstate in ("23514", "P0001") else None
+        # A business rule of the database ("CODE: message", raised by our functions and triggers) keeps its code
+        # whatever SQLSTATE it was raised with (check_violation, insufficient_privilege, no_data_found…): the
+        # messages PostgreSQL writes itself are lowercase and never take this form (lessons register, L-002).
+        rule = _DB_RULE.fullmatch(message or "") if sqlstate else None
         if rule:
             super().__init__(rule.group(1), rule.group(2), {"sqlstate": sqlstate, "detail": detail})
         else:
