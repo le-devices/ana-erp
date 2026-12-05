@@ -51,6 +51,7 @@
           { label: "Quando", value: (x) => fmtDate(x.started_at) },
           { label: "Rotina", value: (x) => (routine(x.program) ? title(routine(x.program)) : x.program) },
           { label: "Situação", value: (x) => el("span", { class: "status-chip status-" + x.status, text: STATUS_LABEL[x.status] || x.status }) },
+          { label: "Mensagens", value: (x) => window.AnaUI.logLevel(x) },                  // spec 079
           { label: "Duração (ms)", value: (x) => x.duration_ms ?? "…", class: "num" },
         ], executions.slice(0, 10), { empty: "Nenhuma execução ainda.",
           onRow: (x) => routine(x.program) && window.AnaStudio.go(`#/ops/${R.moduleOf(x.program)}/${x.program}`) })));
@@ -254,7 +255,7 @@
     const resultJson = el("pre", { class: "json" });
     const status = el("span", { class: "run-state" });
     const historyBox = el("div");
-    const detail = el("pre", { class: "preview json" });
+    const detail = el("div", { class: "exec-detail" }, el("p", { class: "muted", text: "Escolha uma execução no histórico para ver o registro." }));
     // RF-020-13: a definition (rule, condition…) is edited on the left and simulated on the right, nothing saved.
     const simName = (Object.entries(r.params || {}).find(([, sp]) => sp && sp.simulate) || [])[0];
     // Spec 045: the form is rebuilt when a variant is chosen (its values filled, locked and hidden fields applied).
@@ -330,6 +331,14 @@
         if (res.variant && res.variant.warnings && res.variant.warnings.length) toast(res.variant.warnings.join("; "));
         const events = res.events || (res.error && res.error.events) || [];
         for (const ev of events) if (ev.type === "output") R.drawOutput(output, ev, ctx);
+        // Spec 079: with messages, the log block (counters that filter the lines above, technical details) on top.
+        const end = events.find((ev) => ev.type === "end") || {};
+        if (end.level_counts) {
+          const block = window.AnaUI.executionLog({ ...end, ...(end.usage || {}), summary: null, version: res.version },
+                                                  { lines: output });
+          const sum = output.querySelector(":scope > .log-summary");
+          if (sum) sum.after(block); else output.prepend(block);
+        }
         if (res.error) {
           status.textContent = "não concluída";
           status.className = "run-state error";
@@ -428,6 +437,7 @@
       historyBox.replaceChildren(table([
         { label: "Quando", value: (x) => fmtDate(x.started_at) },
         { label: "Status", value: (x) => el("span", { class: "status-" + x.status, text: x.status + (x.error ? ` (${x.error})` : "") }) },
+        { label: "Mensagens", value: (x) => window.AnaUI.logLevel(x) },                    // spec 079
         { label: "ms", value: (x) => x.duration_ms ?? "…", class: "num" },
       ], rows.slice(0, 15), { empty: "Você ainda não executou esta rotina.",
         // Spec 050: the empty history offers the next step. A routine with simulation saves with its main
@@ -438,7 +448,13 @@
               const b = form.node.querySelector(".run-button");
               if (b && !b.disabled) b.click(); else form.node.querySelector("input, select, textarea")?.focus();
             } },
-        onRow: async (x) => { detail.textContent = JSON.stringify(await API.execution(x.id), null, 2); } }));
+        // Spec 079: the log of that execution (summary, counters, messages, technical details), not the raw JSON.
+        onRow: async (x) => {
+          try {
+            const full = await API.execution(x.id);
+            detail.replaceChildren(el("h3", { text: `Execução de ${fmtDate(full.started_at)}` }), window.AnaUI.executionLog(full));
+          } catch (e) { detail.replaceChildren(el("p", { class: "error", text: errorText(e) })); }
+        } }));
     }
 
     // ---- Spec 045: variants — named parameters, chosen, saved, published and set as default right here.

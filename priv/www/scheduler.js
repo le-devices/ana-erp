@@ -52,6 +52,7 @@
     const act = (label, fn, cls = "") => el("button", { class: cls, text: label, onclick: async () => {
       try { await fn(); toast("Feito."); refresh(); } catch (e) { toast(errorText(e), true); }
     } });
+    const logBox = el("div", { class: "exec-detail" });
     return el("div", { class: "form-card" },
       el("h3", { text: job.name }),
       el("div", { class: "muted", text: `${job.program} · executa como ${job.run_as} · fuso ${job.timezone}` }),
@@ -71,9 +72,18 @@
         { label: "Prevista", value: (o) => fmtDate(o.scheduled_at) },
         { label: "Tent.", value: (o) => o.attempt, class: "num" },
         { label: "Status", value: (o) => statusPill(o.status) },
+        { label: "Mensagens", value: (o) => window.AnaUI.logLevel(o) },                    // spec 079
         { label: "ms", value: (o) => o.duration_ms ?? "", class: "num" },
         { label: "Obs.", value: (o) => (o.error && o.error.code) || o.reason || "" },
-      ], occ.slice(0, 20), { empty: "Ainda não executou." })));
+      ], occ.slice(0, 20), { empty: "Ainda não executou.",
+        // Spec 079: the log of that run (the owner of the job or an administrator sees it).
+        onRow: async (o) => {
+          if (!o.execution_id) return;
+          try {
+            const x = await API.execution(o.execution_id);
+            logBox.replaceChildren(el("h4", { text: `Execução de ${fmtDate(x.started_at)}` }), window.AnaUI.executionLog(x));
+          } catch (e) { logBox.replaceChildren(el("p", { class: "error", text: errorText(e) })); }
+        } })), logBox);
   }
 
   function jobForm(job, options, refresh) {

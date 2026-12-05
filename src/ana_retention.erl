@@ -205,7 +205,7 @@ purge_category({access, _, Setting, _, _, _}) ->
 purge_category({payload, _, Setting, Table, Col, Cond}) ->
     batches(iolist_to_binary(["UPDATE ", Table, " SET params = NULL, result = NULL, output = NULL, "
              "  error = CASE WHEN error IS NULL THEN NULL ELSE error - 'trace' END, "
-             "  internal_trace = NULL, payload_purged_at = now() "
+             "  internal_trace = NULL, messages = NULL, summary = NULL, payload_purged_at = now() "
              "WHERE ctid = ANY(ARRAY(SELECT ctid FROM ", Table, " WHERE ", Col,
              " < now() - make_interval(days => $1) AND ", Cond, " LIMIT $2))"]),
             ana_settings:get(Setting), 0);

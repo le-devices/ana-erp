@@ -86,6 +86,7 @@
     seq = 0 :: non_neg_integer(),
     waiters = [] :: [{gen_server:from(), non_neg_integer(), reference()}],
     output = [] :: iolist(),
+    log = ana_exec_log:new() :: ana_exec_log:log(),  % spec 079: messages, counts, worst level, summary
     output_size = 0 :: non_neg_integer(),
     output_max :: non_neg_integer(),
     version :: integer() | undefined,
@@ -220,7 +221,8 @@ with_execution(Id, #{username := U} = User, Fun) ->
 recorded_status(Id, #{username := U} = User) ->
     case ana_db:one("SELECT id::text AS id, program, version, username, origin, status, "
                     "started_at, finished_at, duration_ms, params, result, error, output, debug, "
-                    "cpu_ms, max_rss_kb, sql_count, rows_read, limits "
+                    "cpu_ms, max_rss_kb, sql_count, rows_read, limits, "
+                    "messages, level_counts, worst_level, summary "   % spec 079
                     "FROM ana_system.execution WHERE id = $1::text::uuid", [Id]) of
         {ok, #{<<"username">> := Owner} = R} ->
             case Owner =:= U orelse ana_security:has_role(User, <<"admin">>) of
@@ -624,6 +626,18 @@ handle_message(#{<<"type">> := <<"request">>, <<"id">> := Id, <<"op">> := Op} = 
     end;
 handle_message(#{<<"type">> := <<"request">>, <<"id">> := Id, <<"op">> := Op} = M, St) ->
     request(Op, Id, maps:get(<<"args">>, M, #{}), St);
+handle_message(#{<<"type">> := <<"output">>, <<"kind">> := <<"log">>, <<"data">> := D}, St) when is_map(D) ->
+    %% Spec 079: the core keeps the message (level, document, detail) within its limits; the live screen gets the
+    %% message as kept, so it shows what the log will show.
+    {Kept, Log} = ana_exec_log:add(D, St#st.log),
+    Live = maps:merge(maps:with([<<"object">>, <<"key">>, <<"detail">>], Kept),
+                      #{<<"level">> => maps:get(<<"level">>, Kept), <<"message">> => maps:get(<<"text">>, Kept)}),
+    M = #{<<"kind">> => <<"log">>, <<"data">> => Live},
+    record_output(M, event(M, <<"output">>, St#st{log = Log}));
+handle_message(#{<<"type">> := <<"output">>, <<"kind">> := <<"summary">>, <<"data">> := Lines}, St) ->
+    %% Spec 079: ana.log_summary — the counts of a batch, shown apart.
+    Log = ana_exec_log:summary(Lines, St#st.log),
+    event(#{<<"kind">> => <<"summary">>, <<"data">> => maps:get(summary, Log)}, <<"output">>, St#st{log = Log});
 handle_message(#{<<"type">> := <<"output">>} = M, St) ->
     record_output(M, event(maps:with([<<"kind">>, <<"data">>], M), <<"output">>, St));
 handle_message(#{<<"type">> := <<"pause">>} = M, St) ->
@@ -1027,9 +1041,11 @@ summary(St = #st{final = Final}) ->
     Base = #{id => St#st.id, program => St#st.program, version => St#st.version,
              status => St#st.status, debug => St#st.debug, seq => St#st.seq,
              pause => null_if_undefined(St#st.last_pause)},
+    %% Spec 079: the log so far (live) or as recorded (finished) — the same fields as the recorded execution.
+    Log = ana_exec_log:columns(St#st.log, case Final of #{final_status := S} -> S; _ -> <<"running">> end),
     case Final of
-        undefined -> Base;
-        _ -> maps:merge(Base, Final)
+        undefined -> maps:merge(Base, Log);
+        _ -> maps:merge(maps:merge(Base, Log), Final)
     end.
 
 null_if_undefined(undefined) -> null;
@@ -1318,13 +1334,16 @@ finish(Status, Data, St00) ->
         false -> null
     end,
     audit_end(St, Status, Duration, Result, Error),
+    %% Spec 079: the screen gets the counts, the worst level and the summary with the end (the messages came live).
+    #{level_counts := LC, worst_level := WL, summary := LS} = ana_exec_log:columns(St#st.log, Status),
     _ = (catch observe(Status, Duration, St)),
     Final = #{final_status => Status, result => Result, error => Error,
               duration_ms => Duration, rolled_back => RolledBack, rehearsal => Rehearsal,
               usage => usage(St), limits => St#st.limits},
     St2 = event(#{<<"status">> => Status, <<"result">> => Result, <<"error">> => Error,
                   <<"duration_ms">> => Duration, <<"rolled_back">> => RolledBack orelse St#st.rehearse,
-                  <<"rehearsal">> => Rehearsal, <<"usage">> => usage(St), <<"undo">> => St#st.undo_offered},
+                  <<"rehearsal">> => Rehearsal, <<"usage">> => usage(St), <<"undo">> => St#st.undo_offered,
+                  <<"level_counts">> => LC, <<"worst_level">> => WL, <<"summary">> => LS},
                 <<"end">>,
                 St#st{stack = [], pending = undefined, conn = undefined, in_tx = false, final = Final}),
     _ = St2#st.admitted andalso release(St2#st.debug) =:= ok,
@@ -1431,16 +1450,20 @@ audit_end(St, Status, Duration, Result, Error) ->
     Sql = "INSERT INTO ana_system.execution (id, program, version, username, origin, debug, "
           "  status, params, finished_at, duration_ms, result, error, output, "
           "  cpu_ms, max_rss_kb, sql_count, rows_read, limits, client_ip, api_key_id, node, internal_trace, "
-          "  parent_execution_id, rehearsal, values_read, variant) "
+          "  parent_execution_id, rehearsal, values_read, variant, "
+          "  messages, level_counts, worst_level, summary, doc_refs) "
           "VALUES ($1::text::uuid, $2, $3, $4, $5, $6, $7, $8::text::jsonb, now(), $9, "
           "        $10::text::jsonb, $11::text::jsonb, $12, $13, $14, $15, $16, $17::text::jsonb, "
-          "        $18, $19, $20, $21, $22::text::uuid, $23, $24::text::jsonb, $25::text::jsonb) "
+          "        $18, $19, $20, $21, $22::text::uuid, $23, $24::text::jsonb, $25::text::jsonb, "
+          "        $26::text::jsonb, $27::text::jsonb, $28, $29::text::jsonb, $30::text[]) "
           "ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, finished_at = now(), "
           "  duration_ms = EXCLUDED.duration_ms, result = EXCLUDED.result, "
           "  error = EXCLUDED.error, output = EXCLUDED.output, cpu_ms = EXCLUDED.cpu_ms, "
           "  max_rss_kb = EXCLUDED.max_rss_kb, sql_count = EXCLUDED.sql_count, "
           "  rows_read = EXCLUDED.rows_read, limits = EXCLUDED.limits, "
-          "  internal_trace = EXCLUDED.internal_trace, values_read = EXCLUDED.values_read",
+          "  internal_trace = EXCLUDED.internal_trace, values_read = EXCLUDED.values_read, "
+          "  messages = EXCLUDED.messages, level_counts = EXCLUDED.level_counts, "
+          "  worst_level = EXCLUDED.worst_level, summary = EXCLUDED.summary, doc_refs = EXCLUDED.doc_refs",
     Params = [St#st.id, St#st.program, St#st.version, maps:get(username, St#st.user),
               St#st.origin, St#st.debug, Status, json_text(St#st.params),
               Duration, json_text(Result), json_text(Error),
@@ -1449,11 +1472,16 @@ audit_end(St, Status, Duration, Result, Error) ->
               json_text(case St#st.limits of M when map_size(M) =:= 0 -> null; M -> M end)]
              ++ trace(St) ++ [St#st.internal_trace, parent(St), St#st.rehearse,
                               json_text(case St#st.values_read of R when map_size(R) =:= 0 -> null; R -> R end),
-                              json_text(St#st.variant)],
+                              json_text(St#st.variant)]
+             ++ log_params(ana_exec_log:columns(St#st.log, Status)),
     case ana_db:exec(Sql, Params) of
         {ok, _} -> ok;
         {error, E} -> logger:error("audit (end) failed: ~0p", [E])
     end.
+
+%% Spec 079: the log goes in the same row, in the same write.
+log_params(#{messages := Ms, level_counts := C, worst_level := W, summary := S, doc_refs := R}) ->
+    [json_text(Ms), json_text(C), W, json_text(S), R].
 
 json_text(null) -> null;
 json_text(V) -> iolist_to_binary(json:encode(V)).

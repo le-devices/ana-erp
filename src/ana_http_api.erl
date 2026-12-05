@@ -554,12 +554,15 @@ list_executions(U = #{username := Username}, Req) ->
     Limit = max(1, min(200, ana_http:qs_int(<<"limit">>, Req, 50))),
     Program = maps:get(<<"program">>, ana_http:qs_map(Req), null),
     All = ana_security:has_role(U, ?ADMIN) andalso ana_http:qs_int(<<"mine">>, Req, 0) =/= 1,
+    Attention = ana_http:qs_int(<<"attention">>, Req, 0) =:= 1,   % spec 079: only with error or warning
+    %% The attention condition is written literally so the planner can use execution_attention_idx (partial).
     ok_json(ana_db:rows(
-        "SELECT id::text AS id, program, version, username, origin, debug, status, started_at, "
-        "       duration_ms, error->>'code' AS error "
-        "FROM ana_system.execution "
-        "WHERE ($1 OR username = $2) AND ($3::text IS NULL OR program = $3) "
-        "ORDER BY started_at DESC LIMIT $4", [All, Username, Program, Limit]), Req).
+        ["SELECT id::text AS id, program, version, username, origin, debug, status, started_at, "
+         "       duration_ms, error->>'code' AS error, worst_level, level_counts "
+         "FROM ana_system.execution "
+         "WHERE ($1 OR username = $2) AND ($3::text IS NULL OR program = $3) ",
+         case Attention of true -> "AND worst_level IN ('error', 'warning') "; false -> "" end,
+         "ORDER BY started_at DESC LIMIT $4"], [All, Username, Program, Limit]), Req).
 
 execution_reply({ok, R}, Req) -> ana_http:json(200, R, Req);
 execution_reply({error, not_found}, Req) ->
