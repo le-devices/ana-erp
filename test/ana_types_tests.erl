@@ -49,3 +49,12 @@ to_json_test() ->
     ?assertEqual(<<"AAE=">>, ana_types:to_json(<<0, 1>>, bytea)),
     ?assertEqual(<<"1.50">>, ana_types:to_json(<<"1.50">>, {unknown_oid, 1700})),
     ?assertEqual(<<"numeric">>, ana_types:type_name({unknown_oid, 1700})).
+
+%% Lessons register L-012: a list of exact amounts reaches numeric[] as an array literal; nothing but numbers enters it.
+numeric_array_test() ->
+    T = {unknown_oid, 1231},
+    ?assertEqual(<<"{701.14,2,NULL,-0.5}">>, ana_types:coerce(T, [<<"701.14">>, 2, null, -0.5])),
+    ?assertEqual(<<"{}">>, ana_types:coerce(T, [])),
+    ?assertMatch({error, _}, ana_types:coerce_params([T], [[<<"1); DROP TABLE x; --">>]])),
+    ?assertMatch({error, _}, ana_types:coerce_params([T], [[<<"1,2">>]])),
+    ?assertEqual(<<"numeric[]">>, ana_types:type_name(T)).

@@ -1,0 +1,109 @@
+# 080 — Plano
+
+## Fases
+- **Fase 1 — o recebimento** (T-080-01..07): registro único por transação, identificação em camadas explicada,
+  situações e motivos com a ação na linha, associação do pagador que vira regra, reprocessamento por evento, tela
+  "Recebimentos" rápida, registro da execução (spec 079). Fontes: webhook do gateway, extrato (API, CSV, OFX,
+  CNAB 240) e lançamento manual.
+- **Fase 2 — as outras formas e as saídas** (T-080-08..11): arquivo de retorno de boleto (nosso número), cartão
+  (autorização), pagamentos feitos pela empresa (RF-080-08), seleção em massa com ensaio, navegação título ↔
+  recebimento nos dois sentidos (spec 035).
+
+## Lições aplicadas (P22)
+- L-011: `auth_code`, não `authorization` (palavra reservada); as migrações são aplicadas do zero antes do envio.
+- L-002: as regras do banco usam "CÓDIGO: mensagem" com `check_violation`.
+- L-005: a tela lê a forma real das respostas; o smoke usa a resposta real.
+- L-008: os filtros opcionais sobre índice parcial vão como predicado literal.
+- L-001: `occurred_at` é `timestamptz`; data e hora sem fuso vêm no fuso da instalação.
+
+## Modelo (migração 105)
+`finance.receipt` — um por transação (D1):
+
+| coluna | conteúdo |
+|---|---|
+| `id` | bigserial |
+| `direction` | `in` (fase 1); `out` na fase 2 |
+| `method` | `pix`, `boleto`, `card`, `transfer`, `deposit`, `other` |
+| `txn_key` | chave da transação, **única**: `pix:<fim a fim>`, `charge:<conector>:<id externo>`, `boleto:<nosso número>`, `card:<autorização>`, e, só sem identificador, `line:<conta>:<chave do extrato>` |
+| `occurred_at`, `amount`, `bank_account` | data e hora, valor (> 0), conta |
+| `payer_document`, `payer_name`, `payer_bank` | do pagador (D8: dado pessoal quando CPF) |
+| `end_to_end_id`, `charge_ref`, `our_number`, `auth_code` | identificadores da transação |
+| `sources` | `text[]` de onde já chegou: `gateway`, `statement`, `return_file`, `manual` |
+| `status` | `identified`, `posted`, `stopped`, `returned` |
+| `reason` | quando `stopped`: `payer_unknown`, `customer_blocked`, `no_bill`, `ambiguous`, `amount_differs`, `already_paid` |
+| `layer`, `explanation` | qual camada identificou e por quê (D3), em português |
+| `party_id`, `bill_ids` | pagador e títulos identificados (ou candidatos, quando `ambiguous`) |
+| `line_id`, `charge_id`, `entry_id` | linha do extrato, cobrança, lançamento da baixa |
+| `recheck` | marcado por evento (D4); o reprocessamento limpa |
+| `updated_at` | |
+
+`finance.payer_link` — "este documento é deste cliente" (RF-080-04): `payer_document` (único), `party_id`,
+`created_by`, `created_at`. O documento do próprio cadastro (`base.party.tax_id`) vale sem associação.
+
+Índices: `receipt_stopped_idx (reason, occurred_at DESC) WHERE status = 'stopped'`;
+`receipt_payer_stopped_idx (payer_document) WHERE status = 'stopped'`; `receipt_list_idx (occurred_at DESC)`;
+`receipt_line_idx (line_id)`; `receipt_recheck_idx (id) WHERE recheck`.
+
+**Chegar de novo** (CA-080-01): `INSERT … ON CONFLICT (txn_key) DO UPDATE` só preenche o que faltava (pagador,
+linha, cobrança, fonte nova) e **só quando algo muda** (`WHERE … IS DISTINCT FROM …`) — webhook repetido não escreve
+nada (P15). O extrato liga a linha ao recebimento que o gateway já criou pela mesma chave (fim a fim ou id externo da
+cobrança); sem identificador, a chave é a da linha.
+
+## Identificação em camadas (D3, RF-080-02)
+Uma função de conjunto (`finance.receipts.identify(ids)`, biblioteca), nunca linha a linha:
+1. **cobrança** emitida pelo ERP (`charge_ref`/id externo) → título da cobrança. Certeza.
+2. **pagador**: `payer_document` = `tax_id` de um cadastro ou um `payer_link` → cliente; o título é o único em aberto
+   desse cliente com o valor; mais de um → `ambiguous` (o de vencimento mais próximo primeiro); nenhum com o valor →
+   `amount_differs` se há títulos em aberto, `no_bill` se não há.
+3. **documento do título** no histórico + valor (regra que a conciliação já usa).
+4. **valor e data** (± tolerância): só um título → identificado com confiança menor; mais → `ambiguous`.
+Sem pagador conhecido e sem camada → `payer_unknown`. Cliente com bloqueio ativo (spec 031) → `customer_blocked`.
+Título já baixado (cobrança paga por outro caminho) → `already_paid`. A explicação gravada diz a camada e o dado
+("pelo CPF ***.456.789-** associado a Cliente X em 05/12/2026").
+
+## Lançamento
+- Com linha do extrato: a baixa usa `banking.settle_lines` (a mesma da conciliação), com a regra da camada — sem
+  segundo caminho de baixa. A linha fica conciliada e o recebimento `posted` com o lançamento.
+- Com cobrança do gateway: `finance.settle_charge` (já idempotente); o repasse no extrato continua como hoje.
+- Sem linha e sem cobrança (aviso de PIX recebido pelo banco antes do extrato): fica `identified` e é lançado quando a
+  linha chega (mesma chave).
+- A conciliação automática (`finance.reconcile`) passa a consultar o recebimento da linha: identificado → lança; parado
+  → mostra o motivo na bancada.
+
+## Reprocessamento por evento (D4, RF-080-05)
+Gatilhos no banco, estreitos e baratos (só gravam quando há recebimento parado afetado — P15):
+- `payer_link` inserido; `base.party.tax_id` alterado → `recheck` dos parados desse documento;
+- bloqueio liberado (`finance.credit_block.released_at` preenchido) → parados `customer_blocked` do cliente;
+- título a receber criado (`finance.bill` `receivable` aberto) → parados `no_bill`/`amount_differs` do cliente e
+  `payer_unknown` com o mesmo valor.
+Quando marcam algo, emitem `pg_notify('ana_wake', 'receipts')` (enviado só após o COMMIT). Um processo do núcleo
+(`ana_receipts`, árvore de finanças) assina o tópico `receipts` (spec 062), roda `finance.identify_receipts` como o robô
+`system` (P14), com temporizador de segurança de 5 min para avisos perdidos; os recebimentos marcados são tomados com
+`FOR UPDATE SKIP LOCKED`, então dois nós nunca processam o mesmo.
+
+## Tela "Recebimentos" (RF-080-06, D5)
+`finance.receipts`: contagens por situação e por motivo (contadores que filtram), filtros por forma, conta e período,
+lista paginada lida da situação gravada (nenhuma identificação ao abrir). Cada linha: data e hora, forma, pagador
+(mascarado para quem não é do financeiro — D8), valor, situação e motivo por extenso, explicação, e a ação do motivo:
+- `payer_unknown` → "Associar a um cliente" (`finance.associate_payer`, que grava a regra e reprocessa já, na mesma
+  transação, os parados do documento) ou "Cadastrar cliente" (cadastro com o documento e o nome já preenchidos);
+- `customer_blocked` → "Pedir liberação" (spec 031);
+- `ambiguous` → "Baixar <título>" para os candidatos, o mais provável primeiro;
+- `amount_differs` → "Baixar com diferença" (juros/desconto pela política) ou "Deixar para análise";
+- `already_paid` → "Deixar como crédito do cliente" ou "Devolver" (`returned`).
+
+## Registro da execução (D7)
+Cada identificação, parada e reprocessamento chama `ana.log(..., object="receipt", key=<id>)` com o nível certo e
+termina com `ana.log_summary` (spec 079).
+
+## Desempenho e escrita (CA-080-04, P15)
+- Lista de 10 mil recebimentos: meta p95 < 300 ms (página de 100 com contagens), medida na bateria.
+- Webhook repetido: 0 bytes de WAL a mais (sem mudança, sem escrita); recebimento novo: uma linha.
+- Orçamento de escrita: operação `receipt_identified` entra em `priv/disk_budget.json`.
+
+## Testes
+- Integração: CA-080-01 (três chegadas → um registro; a repetida não escreve), CA-080-02 (associação lança este e os
+  outros parados do pagador sem outra ação — pelo evento), CA-080-03 (cobrança vence o palpite por valor), CA-080-04
+  (10 mil, tempo da lista), CA-080-05 (explicação e ação por motivo), bloqueio liberado reprocessa, título novo
+  reprocessa, dados mascarados para quem não é do financeiro.
+- EUnit do `ana_receipts` (acordar, temporizador); smoke do Estúdio da tela.

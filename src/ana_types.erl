@@ -11,6 +11,7 @@
          iso_date/1, iso_timestamp/2, naive_timestamp/1]).
 
 -define(OID_NUMERIC, 1700).
+-define(OID_NUMERIC_ARRAY, 1231).
 
 %% --------------------------------------------------------------------------
 %% Type names
@@ -18,6 +19,7 @@
 
 -spec type_name(term()) -> binary().
 type_name({unknown_oid, ?OID_NUMERIC}) -> <<"numeric">>;
+type_name({unknown_oid, ?OID_NUMERIC_ARRAY}) -> <<"numeric[]">>;
 type_name({unknown_oid, 19}) -> <<"text">>;    % name
 type_name({unknown_oid, 26}) -> <<"int">>;     % oid
 type_name({unknown_oid, Oid}) -> <<"oid:", (integer_to_binary(Oid))/binary>>;
@@ -60,6 +62,10 @@ coerce(T, V) when (T =:= json orelse T =:= jsonb), (is_map(V) orelse is_list(V))
     iolist_to_binary(json:encode(V));
 coerce(T, V) when (T =:= json orelse T =:= jsonb), is_binary(V) -> V;
 coerce(T, V) when (T =:= json orelse T =:= jsonb) -> iolist_to_binary(json:encode(V));
+%% numeric[] goes as the text of an array: exact amounts (a list of Decimal) without casting through text[] in the SQL
+%% (lessons register, L-012). Only numbers enter the literal — anything else is a type error, never SQL.
+coerce({unknown_oid, ?OID_NUMERIC_ARRAY}, L) when is_list(L) ->
+    iolist_to_binary(["{", lists:join(",", [numeric_element(V) || V <- L]), "}"]);
 coerce({unknown_oid, _}, V) when is_binary(V); is_integer(V); is_float(V) -> V;
 coerce({unknown_oid, _}, true) -> <<"true">>;
 coerce({unknown_oid, _}, false) -> <<"false">>;
@@ -75,6 +81,17 @@ coerce(bytea, V) when is_binary(V) -> V;
 coerce(_, V) when is_map(V) -> throw({type, object, V});
 coerce(_T, V) when is_binary(V); is_integer(V); is_float(V); is_boolean(V) -> V;
 coerce(T, V) -> throw({type, T, V}).
+
+numeric_element(null) -> <<"NULL">>;
+numeric_element(undefined) -> <<"NULL">>;
+numeric_element(V) when is_integer(V) -> integer_to_binary(V);
+numeric_element(V) when is_float(V) -> float_to_binary(V, [short]);
+numeric_element(V) when is_binary(V) ->
+    case re:run(V, <<"^\\s*-?[0-9]+(\\.[0-9]+)?([eE][-+]?[0-9]+)?\\s*$">>, [{capture, none}]) of
+        match -> string:trim(V);
+        nomatch -> throw({type, {unknown_oid, ?OID_NUMERIC_ARRAY}, V})
+    end;
+numeric_element(V) -> throw({type, {unknown_oid, ?OID_NUMERIC_ARRAY}, V}).
 
 to_integer(_, V) when is_integer(V) -> V;
 to_integer(T, V) when is_float(V) ->

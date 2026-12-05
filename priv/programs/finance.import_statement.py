@@ -8,12 +8,17 @@ so two equal transactions on the same day are both kept). Lines go in batches of
 (one INSERT … SELECT FROM unnest each, ON CONFLICT DO NOTHING).
 
 T-017-05b: CNAB 240 (FEBRABAN bank statement: segment E transactions, batch trailer with the closing balance),
-`auto` (the format is told by the content) and `lines` (transactions already read by a bank API adapter)."""
+`auto` (the format is told by the content) and `lines` (transactions already read by a bank API adapter).
+
+Spec 080: the money that came in becomes receipts — with the payer and the PIX end-to-end id when the bank API or the
+CSV brings them — after the reconciliation took the movements (finance.receipt_rules.from_lines)."""
 
 import datetime
 import hashlib
 import re
 from decimal import Decimal, InvalidOperation
+
+from ana_lib.finance import receipt_rules
 
 PARAMS = {
     "bank_account": {"type": "str", "required": True, "label": "conta bancária", "order": 1,
@@ -22,14 +27,15 @@ PARAMS = {
                "choices": [["auto", "Reconhecer pelo conteúdo"], ["ofx", "OFX"], ["cnab240", "CNAB 240 (FEBRABAN)"],
                            ["csv", "CSV (planilha)"], ["lines", "Linhas (API do banco)"]]},
     "content": {"type": "str", "label": "conteúdo do arquivo", "order": 3},
-    "lines": {"type": "list", "label": "transações já lidas (API): [{date, amount, description, document, id}]", "order": 9},
+    "lines": {"type": "list", "label": "transações já lidas (API): [{date, amount, description, document, id, payer_document, "
+                                       "payer_name, payer_bank, end_to_end_id, charge_ref, method, time}]", "order": 9},
     "file_name": {"type": "str", "label": "nome do arquivo", "order": 4},
     "closing_balance": {"type": "decimal", "label": "saldo final do extrato (CSV; no OFX vem no arquivo)", "order": 6},
     "closing_date": {"type": "date", "label": "data do saldo final", "order": 7},
     "reconcile": {"type": "bool", "default": True, "label": "conciliar automaticamente ao importar", "order": 8},
     "csv_layout": {"type": "dict", "label": "layout do CSV", "order": 5,
-                   "help": "colunas (a partir de 0): date, amount, description, document, id; delimiter; date_format; "
-                           "decimal (',' ou '.'); skip (linhas de cabeçalho)"},
+                   "help": "colunas (a partir de 0): date, amount, description, document, id e, opcionais, payer_document, "
+                           "payer_name, end_to_end_id; delimiter; date_format; decimal (',' ou '.'); skip (linhas de cabeçalho)"},
 }
 CHUNK = 5000
 DEFAULT_LAYOUT = {"date": 0, "description": 1, "amount": 2, "document": None, "id": None,
@@ -62,7 +68,7 @@ def main(bank_account, content=None, format="auto", file_name=None, csv_layout=N
     keyed = with_keys(rows)
     statement = ana.sql_value("INSERT INTO finance.bank_statement (bank_account, source, file_name, imported_by) "
                               "VALUES ($1, $2, $3, $4) RETURNING id", acc["code"], format, file_name, ana.context.user)
-    inserted, new_ids = 0, []
+    inserted, new_ids, payer = 0, [], {}
     for start in range(0, len(keyed), CHUNK):
         part = keyed[start:start + CHUNK]
         # ana:lint-ok sql_in_loop — one INSERT per batch of 5 000 lines (the batching itself)
@@ -70,11 +76,13 @@ def main(bank_account, content=None, format="auto", file_name=None, csv_layout=N
             "INSERT INTO finance.bank_statement_line (statement_id, bank_account, posted_on, amount, description, document, "
             "  dedup_key) SELECT $1, $2, d, a::numeric, t, doc, k "
             "FROM unnest($3::date[], $4::text[], $5::text[], $6::text[], $7::text[]) AS x(d, a, t, doc, k) "
-            "ON CONFLICT (bank_account, dedup_key) DO NOTHING RETURNING id",
+            "ON CONFLICT (bank_account, dedup_key) DO NOTHING RETURNING id, dedup_key",
             statement, acc["code"], [r["date"] for r in part], [str(r["amount"]) for r in part],
             [r["description"] for r in part], [r["document"] for r in part], [r["key"] for r in part])
         inserted += len(got)
         new_ids += [g["id"] for g in got]
+        by_key = {r["key"]: r for r in part}
+        payer.update({g["id"]: by_key[g["dedup_key"]]["payer"] for g in got if by_key[g["dedup_key"]].get("payer")})
     duplicates = len(keyed) - inserted
     if format == "ofx" and closing_balance is None:
         closing_balance, closing_date = ofx_balance(content)
@@ -90,11 +98,19 @@ def main(bank_account, content=None, format="auto", file_name=None, csv_layout=N
         # Spec 038 (RF-038-06): what is certain is reconciled at once; the rest waits in the workbench.
         # Only the lines just imported (spec 042): the backlog of older open lines never slows an import down.
         result = ana.call("finance.reconcile", bank_account=acc["code"], lines=new_ids)
+    receipts = None
+    if inserted:
+        # Spec 080: the money in becomes receipts (after the reconciliation took the movements); identified now.
+        receipts = receipt_rules.from_lines(new_ids, payer, ana.context.user, post=bool(reconcile))
+        if receipts["receipts"]:
+            ana.log_summary({"Recebimentos": receipts["receipts"], "Lançados": receipts["posted"] + receipts["already_posted"],
+                             "Parados": sum(receipts["stopped"].values())})
     if inserted:
         ana.actions([{"label": "Abrir a conciliação", "program": "finance.reconciliation",
                       "params": {"bank_account": acc["code"]}, "style": "primary", "open": True}], title="Próximo passo")
     return {"statement": statement, "format": format, "lines": inserted, "duplicates": duplicates, "closing_balance": closing_balance,
-            "reconciled": result and {k: result[k] for k in ("settled", "linked", "payouts", "rules", "transfers") if k in result}}
+            "reconciled": result and {k: result[k] for k in ("settled", "linked", "payouts", "rules", "transfers") if k in result},
+            "receipts": receipts}
 
 
 def detect(content):
@@ -120,7 +136,8 @@ def parse_lines(items):
         if amount == 0:
             continue
         rows.append({"date": day, "amount": amount, "description": str(t.get("description") or "")[:300],
-                     "document": (str(t["document"]) if t.get("document") else None), "id": (str(t["id"]) if t.get("id") else None)})
+                     "document": (str(t["document"]) if t.get("document") else None), "id": (str(t["id"]) if t.get("id") else None),
+                     "payer": payer_of(t)})
     return rows
 
 
@@ -179,6 +196,18 @@ def ofx_balance(content):
     except InvalidOperation:
         return None, None
     return bal, (datetime.datetime.strptime(day.group(1), "%Y%m%d").date() if day else None)
+
+
+PAYER_FIELDS = ("payer_document", "payer_name", "payer_bank", "end_to_end_id", "charge_ref", "method", "time")
+METHODS = {"pix", "boleto", "card", "transfer", "deposit", "other"}
+
+
+def payer_of(t):
+    """Spec 080: who paid and the transaction's own id, when the bank tells them (only what is present)."""
+    p = {k: str(t[k]).strip() for k in PAYER_FIELDS if t.get(k) not in (None, "")}
+    if p.get("method") and p["method"] not in METHODS:
+        p.pop("method")
+    return p or None
 
 
 def with_keys(rows):
@@ -247,5 +276,6 @@ def parse_csv(content, layout):
         if amount == 0:
             continue
         rows.append({"date": date, "amount": amount, "description": (col("description") or "")[:300],
-                     "document": col("document") or None, "id": col("id") or None})
+                     "document": col("document") or None, "id": col("id") or None,
+                     "payer": payer_of({k: col(k) for k in PAYER_FIELDS})})
     return rows
