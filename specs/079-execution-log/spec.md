@@ -1,6 +1,6 @@
 # 079 — Registro da execução
 
-Situação: especificada (04/12/2026); plano em plan.md e tarefas em tasks.md (05/12/2026); fase 1 (T-079-01..06) em andamento.
+Situação: especificada (04/12/2026); plano em plan.md e tarefas em tasks.md (05/12/2026); fase 1 (T-079-01..06) implementada e integrada em 05/12/2026 (PR #61); fase 2 (T-079-07..09) na fila.
 
 ## Problema
 Um programa conta o que fez com `ana.log(mensagem, nível)`. Hoje o núcleo
