@@ -1,6 +1,6 @@
 # 080 — Recebimentos identificados
 
-Situação: especificada (04/12/2026); plano e tarefas a fazer.
+Situação: fase 1 implementada (PR #63, 05/12/2026); fase 2 (T-080-08..11: arquivo de retorno de boleto e cartão, saídas, seleção em massa, navegação título ↔ recebimento) a fazer.
 
 ## Problema
 A bancada de conciliação (specs 017 e 038, `finance.reconciliation`) parte
