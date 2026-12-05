@@ -43,6 +43,7 @@ if echo "$CHANGED" | grep -qE '^priv/migrations/.*\.sql$'; then
   # in order, each in its own transaction (as ana_migrate), on a throwaway database of the same image (memory only).
   step "Migrações aplicadas do zero num banco descartável"
   NAME="ana-check-db-$$"
+  trap 'docker rm -f "$NAME" >/dev/null 2>&1 || true' EXIT INT TERM    # never left running (L-018)
   docker run -d --rm --name "$NAME" --cpus 1 --tmpfs /var/lib/postgresql/data \
     -e POSTGRES_PASSWORD=check -e ANA_DB_PASSWORD=check -v "$PWD/docker/initdb.sql":/docker-entrypoint-initdb.d/initdb.sql:ro \
     citusdata/citus:12.1 postgres -c shared_preload_libraries=citus,pg_prewarm -c fsync=off >/dev/null

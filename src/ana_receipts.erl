@@ -14,7 +14,7 @@
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 -define(SAFETY_MS, 300000).
--define(ROUNDS, 20).            % at most 20 × 500 receipts per wake; more waits for the next one
+-define(ROUNDS, 20).            % 20 × 500 receipts per worker; with more, the server wakes itself again
 
 -type state() :: #{worker := reference() | undefined, again := boolean()}.
 
@@ -53,7 +53,9 @@ act({start, S}) ->
     S#{worker := Ref};
 act({wait, S}) -> S.
 
-rounds(0) -> ok;
+%% After ?ROUNDS batches with more to do (a large import), the worker ends and wakes the server again: the next batches
+%% run right after, and a leader change in between is noticed.
+rounds(0) -> ?MODULE ! {ana_event, <<"receipts">>, more}, ok;
 rounds(N) ->
     case ana_execution:run(<<"finance.identify_receipts">>, #{}, ana_task:system_user(), #{origin => <<"internal">>}) of
         {ok, #{result := #{<<"more">> := true}}} -> rounds(N - 1);

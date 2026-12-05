@@ -33,7 +33,7 @@ CREATE TABLE finance.receipt (
     explanation     text CHECK (length(explanation) <= 500),
     party_id        integer REFERENCES base.party(id),
     bill_ids        bigint[],
-    line_id         bigint REFERENCES finance.bank_statement_line(id),
+    line_id         bigint REFERENCES finance.bank_statement_line(id) ON DELETE SET NULL,
     charge_id       bigint REFERENCES finance.charge(id),
     entry_id        bigint REFERENCES finance.journal_entry(id),
     recheck         boolean NOT NULL DEFAULT false,
@@ -177,10 +177,21 @@ END $$;
 CREATE TRIGGER statement_line_receipt AFTER UPDATE OF status ON finance.bank_statement_line
     FOR EACH ROW WHEN (NEW.status IS DISTINCT FROM OLD.status) EXECUTE FUNCTION finance.receipt_follow_line();
 
+-- Open lines deleted (an import undone): the receipts that existed only because of them go too, by their own key
+-- (one statement, through the unique index); a receipt the gateway also brought stays, without the line.
+CREATE FUNCTION finance.receipt_forget_lines() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    DELETE FROM finance.receipt r USING old_lines l
+     WHERE r.txn_key = 'line:' || l.bank_account || ':' || l.dedup_key AND r.line_id IS NULL AND r.status <> 'posted';
+    RETURN NULL;
+END $$;
+CREATE TRIGGER statement_line_receipt_forget AFTER DELETE ON finance.bank_statement_line
+    REFERENCING OLD TABLE AS old_lines FOR EACH STATEMENT EXECUTE FUNCTION finance.receipt_forget_lines();
+
 -- The triggers run as the owner (they write receipts the user's role may not); nobody calls them directly.
 REVOKE ALL ON FUNCTION finance.receipts_wake(bigint), finance.receipt_recheck_link(), finance.receipt_recheck_party_ins(),
     finance.receipt_recheck_party_upd(), finance.receipt_recheck_release(), finance.receipt_recheck_bill(),
-    finance.receipt_follow_line() FROM PUBLIC;
+    finance.receipt_follow_line(), finance.receipt_forget_lines() FROM PUBLIC;
 
 GRANT SELECT, INSERT, UPDATE ON finance.receipt, finance.payer_link TO ana_exec;
 GRANT USAGE, SELECT ON SEQUENCE finance.receipt_id_seq TO ana_exec;

@@ -3,7 +3,7 @@
  "tolerance": 0.5,
  "idle_tolerance": 2.0,
  "floor_bytes": 8192,
- "note": "Orçamento de escrita (spec 063, D1): bytes de WAL por operação típica e por hora com o sistema ocioso, medidos pelo teste TestDiskEndurance. Limite = maior entre orçamento × (1 + tolerância) e orçamento + floor_bytes (o ocioso usa idle_tolerance). Baixar o orçamento é sempre bem-vindo (ANA_DISK_BUDGET=write grava o que foi medido). Spec 068: change_party, change_order_field e change_party_watched_other medidos no CI (26/11/2026); change_order_field_watched = change_order_field + a linha de evento (≈ 220 B, plan.md), porque a medição com regra ficou abaixo da sem regra (ruído). Spec 080: receipt_identified medido localmente (14.887 B; rotina curta 3.256 B local contra 5.259 B no CI) e escalado ×1,6 até a primeira medição do CI (05/12/2026).",
+ "note": "Orçamento de escrita (spec 063, D1): bytes de WAL por operação típica e por hora com o sistema ocioso, medidos pelo teste TestDiskEndurance. Limite = maior entre orçamento × (1 + tolerância) e orçamento + floor_bytes (o ocioso usa idle_tolerance). Baixar o orçamento é sempre bem-vindo (ANA_DISK_BUDGET=write grava o que foi medido). Spec 068: change_party, change_order_field e change_party_watched_other medidos no CI (26/11/2026); change_order_field_watched = change_order_field + a linha de evento (≈ 220 B, plan.md), porque a medição com regra ficou abaixo da sem regra (ruído). Spec 080: receipt_identified medido no CI (05/12/2026).",
  "idle_wal_bytes_per_hour": 228954,
  "operations": {
   "short_run": {
@@ -48,7 +48,7 @@
   },
   "receipt_identified": {
    "label": "Receber PIX pelo extrato, identificado pelo pagador e baixado",
-   "wal_bytes": 24000
+   "wal_bytes": 12422
   }
  }
 }

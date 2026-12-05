@@ -4069,6 +4069,12 @@ class TestTransports(Base):
         s, c, _ = http("GET", "/api/admin/datacopy/masking", token=self.token)
         cols = {(x["table"], x["column"]): x["kind"] for x in c["columns"]}
         self.assertEqual((cols[("base.party", "name")], cols[("base.party", "email")]), ("company", "email"))
+        # L-017: a column a CHECK limits to a closed list is a code (kept, or the copy would not load); the payer of a
+        # receipt is a person (spec 080, D8).
+        self.assertNotIn(("finance.receipt", "reason"), cols)
+        self.assertNotIn(("finance.receipt", "status"), cols)
+        self.assertEqual((cols[("finance.receipt", "payer_name")], cols[("finance.receipt", "payer_document")]),
+                         ("person", "document"))
 
 
 # ---------------------------------------------------------------- spec 030

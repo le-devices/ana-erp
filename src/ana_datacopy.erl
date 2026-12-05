@@ -546,19 +546,35 @@ kept_tables(C) ->
         "WHERE c.contype = 'f' AND tn.nspname = ANY($1::text[]) AND NOT fn.nspname = ANY($1::text[])", [?SCHEMAS]),
     [N || [N] <- Rows].
 
-rules(C) ->
+%% The rules a copy applies: the installation's own (mask_rule) over the coded columns.
+rules(C) -> maps:merge(coded(C), installation_rules(C)).
+
+installation_rules(C) ->
     {ok, #{rows := Rows}} = ana_db:query(C, "SELECT schema_name || '.' || table_name, column_name, kind FROM ana_system.mask_rule", []),
     maps:from_list([{{T, Col}, K} || [T, Col, K] <- Rows]).
+
+%% A text column that a CHECK limits to a closed list of values holds a code (a status, a reason), not a person's
+%% words: it is kept — masking it would also break the load into the copy (L-017). Read from the catalog, so every
+%% new table is covered without anyone listing it.
+coded(C) ->
+    {ok, #{rows := Rows}} = ana_db:query(C,
+        "SELECT n.nspname || '.' || t.relname, a.attname FROM pg_constraint c "
+        "JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace "
+        "JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = c.conkey[1] "
+        "WHERE c.contype = 'c' AND cardinality(c.conkey) = 1 AND n.nspname = ANY($1::text[]) "
+        "  AND pg_get_constraintdef(c.oid) ~ '= ANY \\(\\(?ARRAY\\['", [?SCHEMAS]),
+    maps:from_list([{{T, Col}, <<"keep">>} || [T, Col] <- Rows]).
 
 %% ---------------------------------------------------------------- masking catalog
 
 %% What leaves masked: every business column whose kind is not "keep" (catalog or rule).
 masking() ->
     ana_db:with_connection(fun(C) ->
-        Rules = rules(C),
-        Cols = [#{table => T, column => N, type => Ty, kind => K, rule => maps:is_key({T, N}, Rules)}
+        Own = installation_rules(C),
+        Rules = maps:merge(coded(C), Own),
+        Cols = [#{table => T, column => N, type => Ty, kind => K, rule => maps:is_key({T, N}, Own)}
                 || #{name := T, columns := Cs} <- tables(C), #{name := N, type := Ty} <- Cs,
-                   K <- [ana_mask:kind_for(T, N, Ty, Rules)], K =/= <<"keep">> orelse maps:is_key({T, N}, Rules)],
+                   K <- [ana_mask:kind_for(T, N, Ty, Rules)], K =/= <<"keep">> orelse maps:is_key({T, N}, Own)],
         {ok, #{columns => Cols, kinds => [<<"keep">>, <<"person">>, <<"company">>, <<"email">>, <<"phone">>, <<"document">>,
                                           <<"address">>, <<"geo">>, <<"text">>, <<"null">>]}}
     end).
