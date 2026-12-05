@@ -48,11 +48,12 @@ get_job(Id) ->
 
 occurrences(Id, Limit) ->
     ana_db:rows(
-        "SELECT id, scheduled_at, attempt, status, run_after, execution_id::text AS execution_id, node, "
-        "  started_at, finished_at, "
-        "  (extract(epoch FROM finished_at - started_at) * 1000)::bigint AS duration_ms, "
-        "  result, error, reason "
-        "FROM scheduler.occurrence WHERE job_id = $1 ORDER BY scheduled_at DESC, attempt DESC LIMIT $2",
+        "SELECT o.id, o.scheduled_at, o.attempt, o.status, o.run_after, o.execution_id::text AS execution_id, o.node, "
+        "  o.started_at, o.finished_at, "
+        "  (extract(epoch FROM o.finished_at - o.started_at) * 1000)::bigint AS duration_ms, "
+        "  o.result, o.error, o.reason, e.worst_level, e.level_counts "   % spec 079: the log of the execution
+        "FROM scheduler.occurrence o LEFT JOIN ana_system.execution e ON e.id = o.execution_id "
+        "WHERE o.job_id = $1 ORDER BY o.scheduled_at DESC, o.attempt DESC LIMIT $2",
         [Id, Limit]).
 
 %% RF-018-07: next N occurrences across the job's time triggers.

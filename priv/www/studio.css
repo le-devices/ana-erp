@@ -240,8 +240,35 @@ button.link:hover strong { color: var(--accent); }
 .output { font: 12.5px/1.5 var(--mono); }
 .output .text { white-space: pre-wrap; margin: 0; }
 .output .log { white-space: pre-wrap; }
-.output .log.warning, .output .log.warn { color: var(--warn); }
-.output .log.error { color: var(--danger); }
+/* Spec 079: a message — icon and level written out (never color alone), text in the text color. */
+.log { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 2px 0; }
+.log .log-icon { width: 1.2em; text-align: center; flex: none; }
+.log .log-level { font-size: 11px; text-transform: uppercase; letter-spacing: .03em; color: var(--text-2); min-width: 7.5em; flex: none; }
+.log .log-text { flex: 1 1 20em; min-width: 0; overflow-wrap: anywhere; }
+.log .log-doc { font-family: var(--mono); font-size: 11.5px; color: var(--text-2); }
+.log .log-detail { flex-basis: 100%; margin-left: 1.7em; font-size: 12px; }
+.log .log-detail pre { margin: 4px 0; white-space: pre-wrap; }
+.log.error .log-icon, .log.error .log-level, .log-worst.error { color: var(--danger); }
+.log.warning .log-icon, .log.warning .log-level, .log-worst.warning { color: var(--warn); }
+.log.success .log-icon, .log.success .log-level, .log-worst.success { color: var(--ok); }
+.log.info .log-icon { color: var(--text-2); }
+.log-worst.info { color: var(--text-2); }
+.exec-log { display: grid; gap: 10px; margin: 0 0 12px; font-family: var(--sans); font-size: 13px; }
+.log-summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin: 0 0 10px;
+  font-family: var(--sans); }
+.log-summary > div { border: 1px solid var(--border); border-radius: var(--r-sm); padding: 6px 10px; background: var(--surface); }
+.log-summary dt { font-size: 12px; color: var(--text-2); }
+.log-summary dd { margin: 0; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.log-counters { display: flex; flex-wrap: wrap; gap: 6px; }
+.log-counter { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 999px;
+  padding: 3px 10px; font-size: 12.5px; cursor: pointer; min-height: 28px; }
+.log-counter[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.log-counter:disabled { opacity: .55; cursor: default; }
+.log-counter.error span { color: var(--danger); } .log-counter.warning span { color: var(--warn); }
+.log-counter.success span { color: var(--ok); }
+.log-list { display: grid; gap: 2px; max-height: 420px; overflow: auto; }
+.log-tech dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 6px 0 0; }
+.log-tech dt { color: var(--text-2); } .log-tech dd { margin: 0; font-variant-numeric: tabular-nums; }
 .output .end { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border); }
 .output .end.ok { color: var(--ok); } .output .end.error { color: var(--danger); white-space: pre-wrap; }
 .data-table { border-collapse: collapse; margin: 6px 0 10px; font: 12px/1.4 var(--mono); }

@@ -7906,6 +7906,137 @@ class TestErlangCore(Base):
         self.assertIn("max_message_queue", ov["metrics"])                  # a growing queue can raise an alert
 
 
+# ---------------------------------------------------------------- spec 079
+LOG_PROGRAM = (
+    "def main():\n"
+    "    ana.log('lote iniciado')\n"
+    "    for k in ('3526A', '3526B'):\n"
+    "        ana.log(f'nota {k} autorizada', 'sucesso', object='nfe', key=k)\n"
+    "    for k in ('3526C', '3526D', '3526E'):\n"
+    "        ana.log(f'nota {k} com aviso', 'aviso', object='nfe', key=k, detail={'codigo': 100})\n"
+    "    ana.log('nota 3526F rejeitada', 'erro', object='nfe', key='3526F', detail={'codigo': 539})\n"
+    "    ana.log_summary({'Processados': 6, 'Com êxito': 5, 'Com erro': 1})\n"
+    "    return 6\n")
+
+
+class TestExecutionLog(Base):
+    """Spec 079 (fase 1): the execution's own log — messages with level and document, counts, worst level, summary."""
+
+    def run_logged(self, name, source, token=None):
+        self.save(name, source)
+        s, c, _ = self.run_program(name, token=token)
+        self.assertEqual(s, 200, c)
+        self.assertNotIn("error", c, c.get("error"))
+        return c
+
+    def test_ca_079_01_messages_counts_summary_and_filter(self):
+        name = f"test.exec_log_{SUFFIX}"
+        c = self.run_logged(name, LOG_PROGRAM)
+        end = [e for e in c["events"] if e["type"] == "end"][0]
+        self.assertEqual(end["level_counts"], {"info": 1, "success": 2, "warning": 3, "error": 1})
+        self.assertEqual(end["worst_level"], "error")
+        self.assertEqual([r["label"] for r in end["summary"]], ["Processados", "Com êxito", "Com erro"])
+        live = [e["data"] for e in c["events"] if e.get("kind") == "log"]
+        self.assertEqual([m["level"] for m in live], ["info", "success", "success", "warning", "warning", "warning", "error"])
+        # The detail of the execution: the messages in order, with document and detail.
+        s, x, _ = http("GET", f"/api/executions/{c['id']}", token=self.token)
+        self.assertEqual(s, 200, x)
+        self.assertEqual(len(x["messages"]), 7)
+        self.assertEqual(x["messages"][-1]["text"], "nota 3526F rejeitada")
+        self.assertEqual((x["messages"][-1]["object"], x["messages"][-1]["key"], x["messages"][-1]["detail"]),
+                         ("nfe", "3526F", {"codigo": 539}))
+        self.assertEqual(x["summary"][0], {"label": "Processados", "value": 6})
+        # The filter "só com erro ou aviso": this one is in, a run with only information is not.
+        quiet = f"test.exec_log_quiet_{SUFFIX}"
+        q = self.run_logged(quiet, "def main():\n    ana.log('tudo certo')\n    return 1\n")
+        s, rows, _ = http("GET", f"/api/executions?program={name}&attention=1", token=self.token)
+        self.assertEqual(s, 200, rows)
+        self.assertEqual([r["id"] for r in rows], [c["id"]])
+        self.assertEqual((rows[0]["worst_level"], rows[0]["level_counts"]["warning"]), ("error", 3))
+        s, rows, _ = http("GET", f"/api/executions?program={quiet}&attention=1", token=self.token)
+        self.assertEqual(rows, [])
+        s, rows, _ = http("GET", f"/api/executions?program={quiet}", token=self.token)
+        self.assertEqual((rows[0]["id"], rows[0]["worst_level"]), (q["id"], "info"))
+        s, rows, _ = http("GET", "/api/admin/audit/executions?" + urllib.parse.urlencode(
+            {"program": f"test.exec_log", "attention": "1", "limit": 50}), token=self.token)
+        self.assertEqual(s, 200, rows)
+        ids = {r["id"] for r in rows}
+        self.assertIn(c["id"], ids)
+        self.assertNotIn(q["id"], ids)
+        s, a, _ = http("GET", f"/api/admin/audit/executions/{c['id']}", token=self.token)
+        self.assertEqual((a["worst_level"], len(a["messages"]), a["doc_refs"][0]), ("error", 7, "nfe:3526A"))
+
+    def test_ca_079_02_cap_keeps_counts_exact(self):
+        name = f"test.exec_log_cap_{SUFFIX}"
+        c = self.run_logged(name, "def main():\n"
+                                  "    for i in range(700):\n"
+                                  "        ana.log(f'linha {i}', 'aviso' if i % 7 == 0 else 'info')\n"
+                                  "    ana.log('x' * 5000, 'erro', detail={'big': 'y' * 5000})\n")
+        s, x, _ = http("GET", f"/api/executions/{c['id']}", token=self.token)
+        self.assertEqual(s, 200, x)
+        self.assertEqual(x["level_counts"], {"info": 600, "warning": 100, "error": 1})
+        self.assertEqual(x["worst_level"], "error")
+        self.assertEqual(len(x["messages"]), 501)
+        self.assertIn("mais 201 mensagem(ns) não guardada(s)", x["messages"][-1]["text"])
+        # The limits the core applies on the live screen too: text and detail cut.
+        big = [e["data"] for e in c["events"] if e.get("kind") == "log" and e["data"]["level"] == "error"][0]
+        self.assertEqual(len(big["message"]), 1000)
+        self.assertEqual(big["detail"], {"truncated": True})
+
+    def test_ca_079_02_writing_only_the_bytes_of_the_messages(self):
+        """D3/spec 063: no write more — the same single write at the end, only the bytes of the messages."""
+        if not psql_available():
+            self.skipTest("psql no contêiner indisponível")
+        plain, logged = f"test.exec_log_wal0_{SUFFIX}", f"test.exec_log_wal10_{SUFFIX}"
+        self.save(plain, "def main():\n    return 1\n")
+        self.save(logged, "def main():\n    for i in range(10):\n"
+                          "        ana.log(f'nota {i} autorizada', 'sucesso', object='nfe', key=str(35260000 + i))\n"
+                          "    return 1\n")
+
+        def per_run(name, n=20):
+            best = None
+            for _ in range(2):
+                a = wal_bytes()
+                for _ in range(n):
+                    s, c, _ = self.run_program(name)
+                    self.assertEqual(s, 200, c)
+                time.sleep(1.5)
+                got = (wal_bytes() - a) / n
+                best = got if best is None else min(best, got)
+            return best
+
+        base, with_log = per_run(plain), per_run(logged)
+        print(f"\n  escrita por execução (bytes de WAL): sem mensagens {round(base)}, com 10 {round(with_log)}",
+              file=sys.stderr)
+        # 10 messages are ~1 KB of JSON; anything near a page (8 KB) more would be a write more.
+        self.assertLess(with_log - base, 8192, (base, with_log))
+
+    def test_ca_079_04_old_calls_unchanged(self):
+        name = f"test.exec_log_old_{SUFFIX}"
+        c = self.run_logged(name, "def main():\n    ana.log('olá')\n    ana.log('cuidado', 'warning')\n    print('x')\n")
+        live = [e["data"] for e in c["events"] if e.get("kind") == "log"]
+        self.assertEqual([(m["level"], m["message"]) for m in live], [("info", "olá"), ("warning", "cuidado")])
+        s, x, _ = http("GET", f"/api/executions/{c['id']}", token=self.token)
+        self.assertEqual((x["worst_level"], x["level_counts"], x["summary"]), ("warning", {"info": 1, "warning": 1}, None))
+        self.assertEqual(x["output"], "[info] olá\n[warning] cuidado\nx\n")   # the text output as it always was
+        none = f"test.exec_log_none_{SUFFIX}"
+        c = self.run_logged(none, "def main():\n    return 1\n")
+        s, x, _ = http("GET", f"/api/executions/{c['id']}", token=self.token)
+        self.assertEqual((x["worst_level"], x["messages"], x["level_counts"]), (None, None, None))
+
+    def test_ca_079_05_other_user_does_not_see_the_log(self):
+        name = f"test.exec_log_priv_{SUFFIX}"
+        c = self.run_logged(name, LOG_PROGRAM)
+        _, other = new_user("user")
+        s, x, _ = http("GET", f"/api/executions/{c['id']}", token=other)
+        self.assertEqual(s, 403, x)
+        self.assertNotIn("messages", json.dumps(x))
+        s, rows, _ = http("GET", f"/api/executions?program={name}&attention=1", token=other)
+        self.assertEqual((s, rows), (200, []))
+        s, rows, _ = http("GET", "/api/admin/audit/executions?attention=1", token=other)
+        self.assertEqual(s, 403, rows)
+
+
 # ---------------------------------------------------------------- spec 063
 BUDGET_FILE = os.path.join(REPO, "priv", "disk_budget.json")
 

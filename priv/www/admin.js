@@ -625,6 +625,7 @@
         { label: "Usuário", value: (r) => r.username },
         { label: "Origem", value: (r) => r.origin + (r.debug ? " · depuração" : "") + (r.client_ip ? ` · ${r.client_ip}` : "") },
         { label: "Status", value: (r) => el("span", { class: "status-" + r.status, text: r.status + (r.error ? ` (${r.error})` : "") }) },
+        { label: "Mensagens", value: (r) => window.AnaUI.logLevel(r) },                    // spec 079
         { label: "ms", value: (r) => r.duration_ms ?? "…", class: "num" },
         { label: "CPU ms", value: (r) => r.cpu_ms ?? "", class: "num" },
       ],
@@ -674,7 +675,12 @@
     const onRow = kind === "executions" ? (r) => showExecution(r.id, detail)
                 : kind === "trail" ? (r) => { if (r.kind === "execution") showExecution(r.ref, detail); }
                 : null;
-    const apply = () => audit(kind, Object.fromEntries(fields.map(([k, i]) => [k, i.value.trim()])));
+    // Spec 079 (RF-079-04): only the executions with an error or a warning.
+    const attention = kind === "executions"
+      ? el("input", { type: "checkbox", id: "audit-attention", checked: filters.attention === "1" }) : null;
+    const apply = () => audit(kind, { ...Object.fromEntries(fields.map(([k, i]) => [k, i.value.trim()])),
+                                      ...(attention && attention.checked ? { attention: "1" } : {}) });
+    if (attention) attention.addEventListener("change", apply);
     main().replaceChildren(
       ...header("Auditoria", "Tudo o que pessoas e robôs fazem: requisições, logins, execuções (tempo, CPU, stack traces), tarefas internas e alterações. Prazos de guarda em Retenção."),
       el("div", { class: "sub-tabs" }, AUDIT_TABS.map(([k, l]) =>
@@ -682,7 +688,8 @@
       el("div", { class: "admin-toolbar" }, fields.map(([, i]) => {
         i.addEventListener("keydown", (e) => { if (e.key === "Enter") apply(); });
         return i;
-      }), el("button", { text: "Filtrar", onclick: apply })),
+      }), attention ? el("label", { class: "check", for: "audit-attention" }, attention, " Só com erro ou aviso") : null,
+      el("button", { text: "Filtrar", onclick: apply })),
       kind === "trail" && !filters.username ? el("p", { class: "muted", text: "Informe o usuário (ou abra pela ficha dele em Usuários → Ver trilha)." }) : table(columns, rows, { onRow, screen: "admin.audit." + kind, title: "Registros" }),
       detail);
   }
@@ -701,7 +708,10 @@
         kv("CPU", x.cpu_ms != null ? `${x.cpu_ms} ms` : null), kv("Memória máx.", x.max_rss_kb != null ? `${Math.round(x.max_rss_kb / 1024)} MB` : null),
         kv("Comandos SQL", x.sql_count), kv("Linhas lidas", x.rows_read), kv("IP", x.client_ip),
         kv("Chave de API", x.api_key_id ? "#" + x.api_key_id : null), kv("Nó", x.node)),
-      x.payload_purged_at ? el("p", { class: "muted", text: `Conteúdo (parâmetros, resultado, saída e stack traces) expurgado em ${fmtDate(x.payload_purged_at)} pela política de retenção.` }) : null,
+      // Spec 079: the log (summary, counters that filter, messages); the technical numbers are already above.
+      x.worst_level || x.summary ? window.AnaUI.executionLog({ ...x, duration_ms: null, cpu_ms: null, sql_count: null,
+                                                                rows_read: null, max_rss_kb: null, node: null, version: null }) : null,
+      x.payload_purged_at ? el("p", { class: "muted", text: `Conteúdo (parâmetros, resultado, saída, mensagens e stack traces) expurgado em ${fmtDate(x.payload_purged_at)} pela política de retenção.` }) : null,
       x.parent ? el("p", {}, "Parte da execução ", el("button", { class: "link", text: x.parent, onclick: () => showExecution(x.parent, target) })) : null,
       x.parts && x.parts.length ? el("div", {}, el("h4", { text: `Partes paralelas (${x.parts.length}) · CPU total ${x.total.cpu_ms} ms · ${x.total.sql_count} SQL` }),
         table([
