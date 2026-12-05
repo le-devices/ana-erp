@@ -46,7 +46,11 @@ if echo "$CHANGED" | grep -qE '^priv/migrations/.*\.sql$'; then
   docker run -d --rm --name "$NAME" --cpus 1 --tmpfs /var/lib/postgresql/data \
     -e POSTGRES_PASSWORD=check -e ANA_DB_PASSWORD=check -v "$PWD/docker/initdb.sql":/docker-entrypoint-initdb.d/initdb.sql:ro \
     citusdata/citus:12.1 postgres -c shared_preload_libraries=citus,pg_prewarm -c fsync=off >/dev/null
-  i=0; until docker exec "$NAME" psql -U ana -d ana -Atc 'SELECT 1' >/dev/null 2>&1 || [ $i -ge 60 ]; do i=$((i+1)); sleep 1; done
+  # The image's entrypoint runs initdb.sql on a temporary server and then restarts it: being answered is not enough,
+  # the final server is the one after "init process complete" (L-015).
+  i=0; until docker logs "$NAME" 2>&1 | grep -q 'init process complete' || [ $i -ge 90 ]; do i=$((i+1)); sleep 1; done
+  until docker exec "$NAME" psql -U ana -d ana -Atc 'SELECT 1' >/dev/null 2>&1 || [ $i -ge 90 ]; do i=$((i+1)); sleep 1; done
+  if [ $i -ge 90 ]; then echo "o banco descartável não subiu em 90 s"; docker logs --tail 5 "$NAME" 2>&1; fi
   # The same preparation as ana_migrate:prepare/1 (some migrations read the applied list).
   docker exec "$NAME" psql -U ana -d ana -q -c "CREATE SCHEMA IF NOT EXISTS ana_system;
     CREATE TABLE IF NOT EXISTS ana_system.migration (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());
