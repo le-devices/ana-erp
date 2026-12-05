@@ -13,7 +13,7 @@ Você trabalha no projeto ANA ERP em /home/andre/ana-erp: um ERP com núcleo Erl
 - Experiência premium e automação por padrão (constituição P18 e P19, specs 050 e 051) valem para **toda** tarefa: cada tela nova ou alterada passa no verificador da spec 050 (quando existir), tem próximo passo, estado vazio com ação, erro com orientação, atalhos, ensaio para o que grava e valores padrão pelo contexto; cada spec declara o que a pessoa deixa de fazer (o que vira automático, política ou sugestão).
 - Interface (priv/www) segue a spec 020: fluxo de trabalho coerente e fluido (cada tela leva ao próximo passo do processo), coisas relacionadas juntas; operador em Operação, desenvolvedor em Desenvolvimento (tudo de um programa em abas do programa), administrador em Administração (grupos Pessoas e acesso / Sistema / Operação do sistema). Sem dependências externas; conteúdo dinâmico só via `textContent`.
 
-- Aprender com cada erro (constituição P22): antes de começar, leia `specs/lessons.md`. Todo problema encontrado no item (bateria vermelha, defeito, correção do dono do produto, tela confusa, medição pior, suposição errada) termina com a correção **e** uma linha nova no registro: causa raiz, solução, guarda (de preferência automática: teste, verificação, regra do verificador, restrição no banco) e onde mais a mesma causa foi procurada e corrigida. Conserte a classe, no lugar mais geral, não só o caso.
+- Aprender com cada erro (constituição P22): antes de começar, leia `specs/lessons.md`. Todo problema encontrado no item (bateria vermelha, defeito, correção do dono do produto, tela confusa, medição pior, suposição errada) termina com a correção **e** uma linha nova no registro: causa raiz, solução, guarda (de preferência automática: teste, verificação, regra do verificador, restrição no banco) e onde mais a mesma causa foi procurada e corrigida. Conserte a classe, no lugar mais geral, não só o caso. Vale também para o processo: pergunte que passo teria pegado o problema antes e torne-o automático. Toda melhoria (de código ou de processo) é medida por robustez, desempenho e confiabilidade — nenhuma pode piorar.
 
 ## Ordem das pendências
 1. 021 — consultoria: projetos de clientes de ponta a ponta (`specs/021-consulting-projects`) — o caso do dono do produto
@@ -108,7 +108,7 @@ Fora da fila atual acima, escolha o **primeiro item da lista cuja `tasks.md` ain
 1. `cd /home/andre/ana-erp && git status` — se houver alterações não commitadas que não são suas, não as descarte; trabalhe por cima e relate.
 2. Suba o ambiente: `docker compose up -d --build` e aguarde `curl -s localhost:8080/health` responder `"status":"ok"`.
 3. Implemente a spec escolhida: migração, módulos Erlang (`src/`), programas Python, rotas HTTP, telas, e testes de integração em `tests/integration/test_integration.py` (crie programas só com prefixo `test.` — o teste de módulo os remove ao final).
-4. Rode e deixe verde:
+4. Antes de enviar: `scripts/check-local.sh` (compilação, EUnit, dialyzer, runtime com as guardas das lições, sintaxe do que mudou; CPU limitada). Depois rode e deixe verde:
    - `docker run --rm -v $PWD:/app -w /app erlang:27 rebar3 compile` (sem avisos; `warnings_as_errors` está ligado)
    - `docker run --rm -v $PWD:/app -v ana-plt:/root/.cache/rebar3 -w /app erlang:27 sh -c 'rebar3 eunit && rebar3 dialyzer'`
    - `python3 -m unittest discover -s tests/runtime`

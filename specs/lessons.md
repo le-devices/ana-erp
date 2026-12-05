@@ -1,6 +1,6 @@
 # Registro de lições (constituição P22)
 
-Cada problema encontrado termina com a correção **e** a lição: causa raiz, solução, guarda contra a repetição (de
+Cada problema encontrado — no código ou no processo de desenvolvimento — termina com a correção **e** a lição: causa raiz, solução, guarda contra a repetição (de
 preferência automática) e onde mais a mesma causa foi procurada. Leia antes de começar cada item da fila; acrescente ao
 terminar. Numeração crescente; uma lição superada continua aqui, marcada como tal.
 
@@ -15,3 +15,4 @@ terminar. Numeração crescente; uma lição superada continua aqui, marcada com
 | L-007 | 05/12/2026 | Texto que não é UTF-8 derrubaria a execução (079) | `string:length/1` lança erro com binário inválido | `cut/2` lê como Latin-1 o que não for UTF-8 | `limits_on_text_detail_document_and_summary_test` (EUnit) | Literais com acento em testes Erlang levam `/utf8` (regra da fila) |
 | L-008 | 05/12/2026 | Filtro "só com erro ou aviso" escrito com parâmetro (`NOT $5 OR …`) não usaria o índice parcial | O planejador só casa um índice parcial com predicado literal | Condição escrita literalmente quando o filtro é pedido | Revisão; medir com `EXPLAIN` quando houver índice parcial | Todo filtro opcional sobre índice parcial |
 | L-009 | 03/12/2026 | Regressões aparentes de p95 na linha de base | Ruído da máquina do CI nas medições de cauda | Repetir antes de concluir | `ab_compare.py` + nova rodada antes de mexer | Toda medição de desempenho |
+| L-010 | 05/12/2026 | (processo) Problemas que a bateria do CI achou só depois do envio (L-004, L-005) e verificação local contra uma pilha velha (L-006) | Não havia um passo único e automático antes do envio; cada verificação dependia de lembrar | `scripts/check-local.sh`: compilação, EUnit, dialyzer, runtime com as guardas, sintaxe dos programas e scripts alterados e avisos de pilha e sementes — com a CPU limitada | Passo obrigatório da fila antes de pedir o envio | Todo item da fila |

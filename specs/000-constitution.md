@@ -251,8 +251,14 @@ termina com **duas** coisas: a correção e a lição. A lição vai para o
   como automatizar, um item de lista de verificação ou uma regra escrita;
 - **onde mais se aplica**: a mesma causa é procurada no que já existe e
   corrigida ali também (a lição vale para trás, não só para frente).
-Vale para código, processo de desenvolvimento, testes, telas e textos,
-desempenho, disco, segurança e documentação. A correção sobe para o lugar
+Vale para código, testes, telas e textos, desempenho, disco, segurança,
+documentação — e para **o próprio processo de desenvolvimento**: como se
+planeja, verifica, mede, revisa e entrega. Para cada problema, a pergunta
+também é "que passo do processo teria pegado isto antes, e mais barato?";
+a resposta vira passo automático (verificação local, teste, verificador),
+não lembrete. O critério de toda melhoria — de código ou de processo — é
+**robustez, desempenho e confiabilidade**: uma melhoria que custe qualquer
+um dos três não entra, e a que os aumenta vem medida (antes × depois). A correção sobe para o lugar
 mais geral possível: se a falha é de uma classe, conserta-se a classe (no
 núcleo, no padrão, no verificador), não só o caso. Cada item da fila começa
 lendo o registro e termina com o relatório das lições do item (inclusive
