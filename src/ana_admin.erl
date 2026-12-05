@@ -491,16 +491,21 @@ save_remote_system(Name, Fields, #{username := Who}) ->
 
 audit_executions(F) ->
     ana_db:rows(
-        "SELECT id::text AS id, program, version, username, origin, debug, status, started_at, "
-        "       duration_ms, cpu_ms, client_ip, node, error->>'code' AS error "
+        ["SELECT id::text AS id, program, version, username, origin, debug, status, started_at, "
+        "       duration_ms, cpu_ms, client_ip, node, error->>'code' AS error, worst_level, level_counts "
         "FROM ana_system.execution "
         "WHERE ($1::text IS NULL OR username = $1) AND ($2::text IS NULL OR program LIKE $2 || '%') "
         "  AND ($3::text IS NULL OR status = $3) "
         "  AND ($4::text IS NULL OR started_at >= $4::text::timestamptz) "
-        "  AND ($5::text IS NULL OR started_at < $5::text::timestamptz) "
-        "ORDER BY started_at DESC LIMIT $6",
+        "  AND ($5::text IS NULL OR started_at < $5::text::timestamptz) ",
+         %% Spec 079: only with error or warning, written literally so the partial index applies.
+         case attention(F) of true -> "AND worst_level IN ('error', 'warning') "; false -> "" end,
+         "ORDER BY started_at DESC LIMIT $6"],
         [filter(<<"username">>, F), filter(<<"program">>, F), filter(<<"status">>, F),
          filter(<<"from">>, F), filter(<<"to">>, F), limit(F)]).
+
+%% Spec 079 (RF-079-04): "só com erro ou aviso".
+attention(F) -> lists:member(filter(<<"attention">>, F), [<<"1">>, <<"true">>]).
 
 audit_logins(F) ->
     ana_db:rows(
@@ -569,7 +574,8 @@ audit_execution(Id) ->
     case ana_db:one(
            "SELECT id::text AS id, program, version, username, origin, debug, status, started_at, finished_at, "
            "  duration_ms, params, result, error, output, cpu_ms, max_rss_kb, sql_count, rows_read, limits, "
-           "  client_ip, api_key_id, node, internal_trace, payload_purged_at, parent_execution_id::text AS parent "
+           "  client_ip, api_key_id, node, internal_trace, payload_purged_at, parent_execution_id::text AS parent, "
+           "  messages, level_counts, worst_level, summary, doc_refs "
            "FROM ana_system.execution WHERE id = $1::text::uuid", [Id]) of
         {ok, undefined} -> {error, not_found};
         {ok, R} ->

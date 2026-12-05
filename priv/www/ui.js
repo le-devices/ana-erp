@@ -338,7 +338,90 @@
   }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "hidden"] });
   document.addEventListener("DOMContentLoaded", () => enhance(document));
 
+  // ------------------------------------------------------------------ execution log (spec 079)
+  // Levels: icon and the level written out, never color alone (RF-079-05).
+  const LOG_LEVELS = [
+    ["error", "⛔", "erro", "erros"], ["warning", "⚠", "aviso", "avisos"],
+    ["success", "✓", "sucesso", "sucessos"], ["info", "ℹ", "informação", "informações"],
+  ];
+  const LOG_LEVEL = Object.fromEntries(LOG_LEVELS.map(([k, i, one, many]) => [k, { icon: i, one, many }]));
+  function normLevel(l) {
+    const v = String(l || "").trim().toLowerCase();
+    if (v === "error" || v === "erro") return "error";
+    if (v === "warning" || v === "warn" || v === "aviso") return "warning";
+    if (v === "success" || v === "sucesso" || v === "ok") return "success";
+    return "info";
+  }
+  const countText = (lv, n) => `${n} ${n === 1 ? LOG_LEVEL[lv].one : LOG_LEVEL[lv].many}`;
+
+  /** One message line, the same live and in the history: icon, level written out, text, document, detail. */
+  function logLine(m) {
+    const lv = normLevel(m.level);
+    const doc = m.object && m.key ? el("span", { class: "log-doc", text: `${m.object} ${m.key}` }) : null;
+    const detail = m.detail !== undefined && m.detail !== null
+      ? el("details", { class: "log-detail" }, el("summary", { text: "detalhe" }),
+           el("pre", { text: typeof m.detail === "string" ? m.detail : JSON.stringify(m.detail, null, 2) }))
+      : null;
+    return el("div", { class: "log " + lv, dataset: { level: lv } },
+      el("span", { class: "log-icon", "aria-hidden": "true", text: LOG_LEVEL[lv].icon }),
+      el("span", { class: "log-level", text: LOG_LEVEL[lv].one }),
+      el("span", { class: "log-text", text: m.text ?? m.message ?? "" }), doc, detail);
+  }
+
+  /** The summary of a batch (ana.log_summary): label and value, shown apart. */
+  function logSummary(rows) {
+    if (!rows || !rows.length) return null;
+    return el("dl", { class: "log-summary", "aria-label": "Resumo da execução" },
+      ...rows.map((r) => el("div", {}, el("dt", { text: r.label }),
+        el("dd", { text: typeof r.value === "number" ? r.value.toLocaleString("pt-BR") : String(r.value) }))));
+  }
+
+  /** The worst level of an execution with its counts, for lists (home, Auditoria, agendamento, histórico). */
+  function logLevel(x) {
+    const c = x && x.level_counts;
+    const w = x && x.worst_level;
+    if (!w) return el("span", { class: "muted", text: "—" });
+    const parts = c ? LOG_LEVELS.filter(([k]) => (c[k] || 0) > 0 && k !== "info").map(([k]) => countText(k, c[k])) : [];
+    return el("span", { class: "log-worst " + w, title: c ? LOG_LEVELS.filter(([k]) => c[k]).map(([k]) => countText(k, c[k])).join(" · ") : "" },
+      el("span", { "aria-hidden": "true", text: LOG_LEVEL[w].icon + " " }), parts.join(" · ") || LOG_LEVEL[w].one);
+  }
+
+  /** The log of one execution (RF-079-05): summary, counters that filter, messages and the technical details on demand.
+   *  x: {messages, level_counts, summary, worst_level, duration_ms, cpu_ms, sql_count, rows_read, max_rss_kb, node,
+   *      version, variant, status}. options.lines: a container whose .log lines the counters filter (the live output),
+   *  instead of drawing the messages again. */
+  function executionLog(x, options = {}) {
+    x = x || {};
+    const msgs = x.messages || [];
+    const counts = x.level_counts || msgs.reduce((a, m) => { const l = normLevel(m.level); a[l] = (a[l] || 0) + 1; return a; }, {});
+    const list = options.lines || el("div", { class: "log-list", role: "list" }, ...msgs.map((m) => {
+      const line = logLine(m); line.setAttribute("role", "listitem"); return line;
+    }));
+    let active = null;
+    const bar = el("div", { class: "log-counters", role: "group", "aria-label": "Filtrar mensagens por nível" });
+    const filter = () => {
+      for (const n of list.querySelectorAll(".log[data-level]")) n.hidden = !!active && n.dataset.level !== active;
+      for (const b of bar.children) b.setAttribute("aria-pressed", b.dataset.level === active ? "true" : "false");
+    };
+    for (const [k] of LOG_LEVELS) {
+      const n = counts[k] || 0;
+      bar.append(el("button", { type: "button", class: "log-counter " + k, dataset: { level: k }, disabled: n === 0,
+        "aria-pressed": "false", title: n ? `Mostrar só ${LOG_LEVEL[k].many} (clique de novo para ver todas)` : "",
+        onclick: () => { active = active === k ? null : k; filter(); } },
+        el("span", { "aria-hidden": "true", text: LOG_LEVEL[k].icon + " " }), countText(k, n)));
+    }
+    const tech = [["Duração", x.duration_ms, " ms"], ["CPU", x.cpu_ms, " ms"], ["Comandos SQL", x.sql_count, ""],
+                  ["Linhas lidas", x.rows_read, ""], ["Memória", x.max_rss_kb, " KB"], ["Nó", x.node, ""],
+                  ["Versão", x.version, ""], ["Variante", x.variant && (x.variant.name || x.variant.id), ""]]
+      .filter(([, v]) => v !== undefined && v !== null && v !== "");
+    const details = tech.length ? el("details", { class: "log-tech" }, el("summary", { text: "Detalhes técnicos" }),
+      el("dl", {}, ...tech.flatMap(([k, v, u]) => [el("dt", { text: k }), el("dd", { text: `${v}${u}` })]))) : null;
+    const none = !msgs.length && !options.lines ? el("p", { class: "muted", text: "A execução não deixou mensagens." }) : null;
+    return el("section", { class: "exec-log", "aria-label": "Registro da execução" },
+      logSummary(x.summary), bar, options.lines ? null : list, none, details);
+  }
+
   window.AnaPrefs = Prefs;
   window.AnaUI = { $, $$, el, fmtDate, errorText, toast, table, emptyCell, pill, splitter, pinnable, icon, enhance, cellText,
-                   modal, confirmDialog, offerUndo, typing };
+                   modal, confirmDialog, offerUndo, typing, executionLog, logLine, logSummary, logLevel };
 })();

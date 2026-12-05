@@ -82,6 +82,33 @@ await until(() => text("#ops-main").includes("concluído"), "routine run", jsErr
 ok(text("#ops-main").includes("3² = 9"), "saída da rotina na mesma tela");
 await until(() => d.querySelectorAll("#ops-main .grid-table tbody tr").length > 0 && !text("#ops-main").includes("ainda não executou"), "history");
 ok(true, "histórico da rotina na mesma tela");
+// Spec 079: the log of the run — counters that filter the lines (icon and level written out), and the history opens it.
+await until(() => d.querySelector("#ops-main .output .exec-log .log-counter.info"), "execution log", jsErrors);
+const infoBtn = d.querySelector("#ops-main .output .exec-log .log-counter.info");
+ok(infoBtn.textContent.includes("1 informação") && d.querySelector("#ops-main .output .log[data-level=info] .log-level"),
+   "registro da execução: contador e mensagem com o nível por extenso (spec 079)");
+infoBtn.click();
+ok(infoBtn.getAttribute("aria-pressed") === "true" && d.querySelector("#ops-main .exec-log .log-counter.error").disabled,
+   "contador filtra; nível sem mensagens desabilitado (spec 079)");
+d.querySelector("#ops-main .grid-table tbody tr").click();
+await until(() => d.querySelector("#ops-main .exec-detail .exec-log"), "history log", jsErrors);
+ok(text("#ops-main .exec-detail").includes("Detalhes técnicos"), "histórico abre o registro, não o JSON cru (spec 079)");
+{
+  const host = d.createElement("div");
+  d.body.append(host);
+  host.append(w.AnaUI.executionLog({
+    messages: [{ level: "error", text: "nota rejeitada", object: "nfe", key: "3526F", detail: { codigo: 539 } },
+               { level: "warning", text: "aviso 1" }, { level: "warning", text: "aviso 2" }, { level: "success", text: "ok" }],
+    level_counts: { error: 1, warning: 2, success: 1 }, summary: [{ label: "Processados", value: 4 }], duration_ms: 12 }));
+  const btn = (lv) => host.querySelector(`.log-counter.${lv}`);
+  btn("warning").click();
+  const visible = [...host.querySelectorAll(".log-list .log")].filter((n) => !n.hidden).map((n) => n.dataset.level);
+  ok(visible.join() === "warning,warning" && host.textContent.includes("Processados") && host.textContent.includes("nfe 3526F"),
+     "registro: resumo, documento e filtro por aviso (spec 079)");
+  btn("warning").click();
+  ok([...host.querySelectorAll(".log-list .log")].every((n) => !n.hidden), "clicar de novo mostra todas (spec 079)");
+  host.remove();
+}
 d.querySelector("#ops-main .star").click();
 await until(() => text("#ops-nav").includes("★"), "favorite");
 await go(w, "#/home");
@@ -507,6 +534,15 @@ for (const [section, marker] of [["groups", "Grupos de acesso"], ["limits", "Per
     [...d.querySelectorAll("#admin-main .sub-tabs button")].find((b) => b.textContent === "Saída").click();
     await until(() => text("#admin-main").includes("Último erro"), "outbox", jsErrors);
     ok(true, "integrações: painel, conectores com segredos só de escrita e mensagens (spec 017)");
+  }
+  if (section === "audit") {
+    // Spec 079 (RF-079-04): the worst level as a column and the filter "só com erro ou aviso".
+    const att = d.querySelector("#audit-attention");
+    ok(!!att && text("#admin-main").includes("Mensagens"), "auditoria: coluna de mensagens e filtro de atenção (spec 079)");
+    att.checked = true;
+    att.dispatchEvent(new w.Event("change"));
+    await until(() => d.querySelector("#audit-attention") && d.querySelector("#audit-attention").checked, "audit attention", jsErrors);
+    ok(true, "auditoria: só com erro ou aviso (spec 079)");
   }
   if (section === "gov") {
     // Spec 072: the A1 is loaded on the screen (file and password go to the vault); services and transmissions alongside.

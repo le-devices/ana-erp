@@ -106,6 +106,42 @@ class TestExecution(unittest.TestCase):
         self.assertEqual(tab["columns"], ["a", "b"])
         self.assertEqual(tab["rows"], [[1, None], [2, 3]])
 
+    def test_rf_079_01_log_levels_document_and_detail(self):
+        source = ("def main():\n"
+                  "    ana.log('a')\n"
+                  "    ana.log('b', 'aviso')\n"
+                  "    ana.log('c', level='erro', object='nfe', key='3526', detail={'codigo': 539})\n"
+                  "    ana.log('d', 'success', object='nfe')\n")
+        end, ev = run(source)
+        self.assertTrue(end["ok"], end)
+        logs = [e["data"] for e in ev if e.get("kind") == "log"]
+        self.assertEqual([m["message"] for m in logs], ["a", "b", "c", "d"])
+        self.assertEqual(logs[0]["level"], "info")
+        self.assertEqual(logs[1]["level"], "aviso")  # the core normalizes the synonym
+        self.assertEqual((logs[2]["object"], logs[2]["key"], logs[2]["detail"]), ("nfe", "3526", {"codigo": 539}))
+        self.assertNotIn("object", logs[3])  # a document needs both object and key
+
+    def test_rf_079_02_log_summary(self):
+        source = ("def main():\n"
+                  "    ana.log_summary({'Processados': 2}, com_exito=2, situacao='ok')\n"
+                  "    print('x')\n")
+        end, ev = run(source)
+        self.assertTrue(end["ok"], end)
+        summary = [e["data"] for e in ev if e.get("kind") == "summary"]
+        self.assertEqual(summary, [[{"label": "Processados", "value": 2}, {"label": "Com exito", "value": 2},
+                                    {"label": "Situacao", "value": "ok"}]])
+
+    def test_ca_079_04_log_outside_the_output_limit(self):
+        core = FakeCore(env={"PATH": os.environ.get("PATH", ""), "ANA_OUTPUT_MAX_KB": "1"})
+        ev = []
+        try:
+            core.run("def main():\n    for i in range(100):\n        ana.log('y' * 50, 'warning')\n")
+            end = core.until({"end"}, ev)
+        finally:
+            core.close()
+        self.assertTrue(end["ok"])
+        self.assertEqual(sum(1 for e in ev if e.get("kind") == "log" and e["data"].get("message") == "y" * 50), 100)
+
     def test_rf_021_10_rich_outputs(self):
         source = ("import datetime\n"
                   "def main():\n"

@@ -465,7 +465,15 @@
   function drawOutput(container, ev, ctx) {
     let node = null;
     if (ev.kind === "text") node = el("pre", { class: "text", text: ev.data });
-    else if (ev.kind === "log") node = el("div", { class: "log " + ev.data.level, text: `[${ev.data.level}] ${ev.data.message}` });
+    else if (ev.kind === "log") node = window.AnaUI.logLine(ev.data);                    // spec 079: icon and level
+    else if (ev.kind === "summary") {
+      // Spec 079: ana.log_summary — a new call replaces the previous one, at the top of the output.
+      const old = container.querySelector(":scope > .log-summary");
+      const s = window.AnaUI.logSummary(ev.data);
+      if (old) old.remove();
+      if (s) container.prepend(s);
+      return;
+    }
     else if (ev.kind === "table") node = drawTable(ev.data, ctx);
     else if (ev.kind === "metrics") node = drawMetrics(ev.data);
     else if (ev.kind === "chart") {

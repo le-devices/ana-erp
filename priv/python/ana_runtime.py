@@ -350,6 +350,9 @@ class Output(io.TextIOBase):
         self._buf, self._buf_size = [], 0
         self.emit("text", text)
 
+    def send_log(self, data, kind="log"):
+        self._channel.send({"type": "output", "kind": kind, "data": data})
+
     def emit(self, kind, data):
         if self._truncated:
             return
@@ -824,9 +827,27 @@ def make_ana_module(channel, output, context):
                 body["file_id"] = int(file_id)
             return channel.request("files", body)
 
-    def log(message, level="info"):
+    def log(message, level="info", object=None, key=None, detail=None):
+        """A message of the execution's log (spec 079): level error/erro, warning/aviso, success/sucesso or info;
+        `object` and `key` name the document it is about (e.g. "nfe", "3526…"); `detail` is a small dict. The core
+        keeps it within limits and counts every one; the old call ana.log(text, "warning") is the same."""
         output.flush()
-        output.emit("log", {"level": str(level), "message": str(message)})
+        data = {"level": str(level), "message": str(message)[:2000]}
+        if object is not None and key is not None:
+            data["object"], data["key"] = str(object), str(key)
+        if detail is not None:
+            data["detail"] = detail
+        # Not counted in the output limit: the log has limits of its own in the core, and its counts stay exact.
+        output.send_log(data)
+
+    def log_summary(counts=None, **named):
+        """The summary of a batch, shown apart (spec 079): ana.log_summary({"Processados": 2, "Com êxito": 2}) or
+        ana.log_summary(processados=2, com_exito=2). A new call replaces the previous one."""
+        items = list((counts or {}).items()) + [(k.replace("_", " ").capitalize(), v) for k, v in named.items()]
+        lines = [{"label": str(k), "value": v if isinstance(v, (int, float)) and not isinstance(v, bool) else str(v)}
+                 for k, v in items]
+        output.flush()
+        output.send_log(lines, kind="summary")
 
     def table(rows, title=None, empty=None, empty_action=None, empty_good=False):
         """Rows are dicts; the optional key `_actions` holds per-row actions and `_open` the
@@ -1062,6 +1083,7 @@ def make_ana_module(channel, output, context):
     m.files = Files()
     m.gov = Gov()
     m.log = log
+    m.log_summary = log_summary
     m.table = table
     m.metrics = metrics
     m.chart = chart
