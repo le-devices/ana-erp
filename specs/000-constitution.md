@@ -237,3 +237,24 @@ dado com vigência, entregue em pacotes e aceito pelo responsável tributário:
 Caso realmente fora da linguagem: um "programa de exceção" declarado na
 regra, executado com limites e registrado — e sinal para ampliar os
 mecanismos genéricos.
+
+## P22. Aprender com cada erro
+Todo problema encontrado — bateria vermelha, defeito relatado, correção do
+dono do produto, tela confusa, medição pior, retrabalho, suposição errada —
+termina com **duas** coisas: a correção e a lição. A lição vai para o
+[registro de lições](lessons.md) e responde:
+- **o que deu errado** e **a causa raiz** (não o sintoma);
+- **a solução encontrada**;
+- **a guarda**: o que impede a repetição — de preferência automática
+  (teste, verificação estática, regra do verificador de telas da spec 050,
+  restrição no banco, padrão no código do núcleo), e só quando não houver
+  como automatizar, um item de lista de verificação ou uma regra escrita;
+- **onde mais se aplica**: a mesma causa é procurada no que já existe e
+  corrigida ali também (a lição vale para trás, não só para frente).
+Vale para código, processo de desenvolvimento, testes, telas e textos,
+desempenho, disco, segurança e documentação. A correção sobe para o lugar
+mais geral possível: se a falha é de uma classe, conserta-se a classe (no
+núcleo, no padrão, no verificador), não só o caso. Cada item da fila começa
+lendo o registro e termina com o relatório das lições do item (inclusive
+"nenhuma"). Lições que mudam o jeito de trabalhar viram regra nesta
+constituição ou em `scripts/pending-work.prompt.md`.

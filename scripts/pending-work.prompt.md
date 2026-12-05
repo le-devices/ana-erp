@@ -13,6 +13,8 @@ Você trabalha no projeto ANA ERP em /home/andre/ana-erp: um ERP com núcleo Erl
 - Experiência premium e automação por padrão (constituição P18 e P19, specs 050 e 051) valem para **toda** tarefa: cada tela nova ou alterada passa no verificador da spec 050 (quando existir), tem próximo passo, estado vazio com ação, erro com orientação, atalhos, ensaio para o que grava e valores padrão pelo contexto; cada spec declara o que a pessoa deixa de fazer (o que vira automático, política ou sugestão).
 - Interface (priv/www) segue a spec 020: fluxo de trabalho coerente e fluido (cada tela leva ao próximo passo do processo), coisas relacionadas juntas; operador em Operação, desenvolvedor em Desenvolvimento (tudo de um programa em abas do programa), administrador em Administração (grupos Pessoas e acesso / Sistema / Operação do sistema). Sem dependências externas; conteúdo dinâmico só via `textContent`.
 
+- Aprender com cada erro (constituição P22): antes de começar, leia `specs/lessons.md`. Todo problema encontrado no item (bateria vermelha, defeito, correção do dono do produto, tela confusa, medição pior, suposição errada) termina com a correção **e** uma linha nova no registro: causa raiz, solução, guarda (de preferência automática: teste, verificação, regra do verificador, restrição no banco) e onde mais a mesma causa foi procurada e corrigida. Conserte a classe, no lugar mais geral, não só o caso.
+
 ## Ordem das pendências
 1. 021 — consultoria: projetos de clientes de ponta a ponta (`specs/021-consulting-projects`) — o caso do dono do produto
 2. 022 — execução paralela (`specs/022-parallel-execution`)
@@ -124,4 +126,5 @@ Fora da fila atual acima, escolha o **primeiro item da lista cuja `tasks.md` ain
 - Qual spec foi trabalhada; tarefas concluídas e pendentes.
 - Resultado de cada suíte (números).
 - Decisões tomadas que alteraram a spec, e qualquer pergunta que exija decisão do dono do produto.
+- Lições do item (constituição P22): o que deu errado, a causa, a guarda criada e onde mais foi aplicada — ou "nenhuma".
 - Próxima spec da fila.
