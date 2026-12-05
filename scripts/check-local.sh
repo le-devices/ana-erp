@@ -10,7 +10,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 BASE=${1:-dev}
-CHANGED=$( (git diff --name-only "$BASE"...HEAD; git diff --name-only; git ls-files --others --exclude-standard) | sort -u)
+CHANGED=$( (git diff --name-only "$BASE"...HEAD; git diff --name-only; git diff --name-only --cached; git ls-files --others --exclude-standard) | sort -u)
 fail=0
 step() { printf '\n== %s\n' "$1"; }
 
