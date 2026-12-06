@@ -89,6 +89,7 @@ Tarefas adiadas já concluídas (ordem acordada em out/2026): T-017-05b ✓, T-0
 21f. 074 — eSocial, DCTFWeb e FGTS Digital (`specs/074-esocial`)
 21g. 075 — obrigações acessórias e agenda fiscal, fase 1 Simples Nacional (`specs/075-tax-obligations`)
 21h. 076 — funcionalidades por perfil (`specs/076-feature-profile`), antes da 061, que parte dos perfis
+21i. 082 — criptografia pós-quântica (`specs/082-post-quantum-crypto`), fase 1 (T-082-01..04: inventário, `alg`/`kid` nos formatos, algoritmos aceitos por configuração, HTTPS da borda com X25519MLKEM768 pelo Caddy novo) — pedido do dono do produto em 06/12/2026; a fase 2 (T-082-05..08, assinatura dupla Ed25519 + ML-DSA e ligações internas) depende de OpenSSL 3.5+ e de OTP com ML-KEM/ML-DSA na imagem e vai para o item 33
 22. 061 — implantação guiada (`specs/061-guided-onboarding`)
 23. 053 — regressão automática dos processos do cliente (`specs/053-customer-regression`)
 24. 055 — fechamento contínuo (`specs/055-continuous-close`)
@@ -100,7 +101,7 @@ Tarefas adiadas já concluídas (ordem acordada em out/2026): T-017-05b ✓, T-0
 30. (059 foi para o item 21d)
 31. T-040-10b — importação em lote rápida de cadastros
 32. T-039-16b — editor BPM: arrastar da paleta, alinhar e distribuir
-33. Por último, as que dependem de infraestrutura ou decisão: filiais sem internet (058), painel do parceiro (T-057-04b), MQTT (T-054-07b), S3 (T-016-02b, T-036-07b), antivírus (T-016-04b), registro de imagem (T-036-08b), OpenTelemetry (T-019-09b), mTLS (T-017-02c), SFTP/pasta/e-mail de entrada (T-017-02b), pacotes de conectores (T-017-08b), transporte (T-034-07b..09b), API (T-010-10b..14b; a 14b exige decisão), geocodificador simulado (T-032-06b), dígito verificador da inscrição estadual por UF (T-043-02b).
+33. Por último, as que dependem de infraestrutura ou decisão: criptografia pós-quântica fase 2 (T-082-05..08), filiais sem internet (058), painel do parceiro (T-057-04b), MQTT (T-054-07b), S3 (T-016-02b, T-036-07b), antivírus (T-016-04b), registro de imagem (T-036-08b), OpenTelemetry (T-019-09b), mTLS (T-017-02c), SFTP/pasta/e-mail de entrada (T-017-02b), pacotes de conectores (T-017-08b), transporte (T-034-07b..09b), API (T-010-10b..14b; a 14b exige decisão), geocodificador simulado (T-032-06b), dígito verificador da inscrição estadual por UF (T-043-02b).
 
 Fora da fila atual acima, escolha o **primeiro item da lista cuja `tasks.md` ainda tenha tarefas `[ ]`** (exceções: a T-023-09 é o item 5; as T-019-08b, T-019-09b, T-017-02b, T-017-02c, T-017-08b, T-016-02b, T-016-04b, T-033-09b, T-034-07b, T-034-08b, T-034-09b, T-032-06b, T-035-05b, T-036-07b, T-036-08b, T-037-06b, T-010-06b, T-010-10b, T-010-11b, T-010-12b, T-010-14b, T-040-10b, T-040-11b, T-039-16b e T-039-17b ficam para depois de todos os outros itens). Se tudo estiver `[x]`, apenas rode as suítes e relate.
 19. 041 — atendimento do pedido de venda conforme a política da empresa (`specs/041-sales-fulfillment-policy`) — implementada (T-041-01..08).
