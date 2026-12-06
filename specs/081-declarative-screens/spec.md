@@ -1,6 +1,6 @@
 # 081 — Telas declarativas: campos que dependem, conferência antes de rodar, faixas e acréscimos do cliente
 
-Situação: especificada (05/12/2026); fase 1 em andamento.
+Situação: fase 1 implementada (PR #64, 05/12/2026); fase 2 (T-081-08..10) depois da 072 fase 2.
 
 ## Problema
 Toda rotina declara seus parâmetros (`PARAMS`) e o Estúdio monta o formulário a partir deles: tipos, opções,
