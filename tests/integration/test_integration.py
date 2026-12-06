@@ -16,6 +16,7 @@ import json
 import uuid
 import os
 import sys
+import threading
 import time
 import unittest
 import urllib.error
@@ -2861,12 +2862,27 @@ class TestIntegrationHub(Base):
                          "WHERE bank_account = 'CAIXA' AND status = 'open' AND description LIKE 'lote %' "
                          "AND dedup_key ~ ('^id:' || $1 || '-[0-9]+$')\", tag)\n", limits={"timeout_ms": 180000, "sql_timeout_ms": 120000})
         self.run_program(purge, {"tag": "B[0-9]+"})
+        # P22: when the import is slow, what it waits for is written down while it waits (who blocks whom, in what
+        # state, doing what) — a timeout alone says nothing.
+        done = threading.Event()
+
+        def who_blocks():
+            if not done.wait(45) and psql_available():
+                print("\nimportação de 100 mil linhas passou de 45 s; sessões:\n" + psql(
+                    "SELECT pid, state, now() - xact_start AS xact, wait_event_type, wait_event, "
+                    "pg_blocking_pids(pid) AS blocked_by, left(regexp_replace(query, '\\s+', ' ', 'g'), 300) "
+                    "FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() "
+                    "AND (state <> 'idle' OR cardinality(pg_blocking_pids(pid)) > 0) ORDER BY xact_start"), flush=True)
+        watcher = threading.Thread(target=who_blocks, daemon=True)
+        watcher.start()
         try:
             s, c, _ = self.run_program(name, {"n": 100000, "tag": f"B{SUFFIX}"})
+            done.set()
             self.assertEqual(s, 200, c)
             self.assertEqual(c["result"]["lines"], 100000)
             self.assertLess(c["result"]["seconds"], 60, c["result"])
         finally:
+            done.set()
             self.run_program(purge, {"tag": f"B{SUFFIX}"})
 
 
