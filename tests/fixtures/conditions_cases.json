@@ -1,0 +1,763 @@
+{
+ "about": "Spec 081 (D2, CA-081-05): the restricted rule (spec 020, RF-020-14) — every evaluator (core ana_flows:condition/2, library util.conditions, runtime, Studio) must give these answers.",
+ "cases": [
+  {
+   "name": "igual texto",
+   "cond": [
+    {
+     "field": "d",
+     "op": "=",
+     "value": "transport"
+    }
+   ],
+   "facts": {
+    "d": "transport"
+   },
+   "expect": true
+  },
+  {
+   "name": "igual texto diferente",
+   "cond": [
+    {
+     "field": "d",
+     "op": "=",
+     "value": "transport"
+    }
+   ],
+   "facts": {
+    "d": "pickup"
+   },
+   "expect": false
+  },
+  {
+   "name": "igual número e texto numérico",
+   "cond": [
+    {
+     "field": "n",
+     "op": "=",
+     "value": 10
+    }
+   ],
+   "facts": {
+    "n": "10"
+   },
+   "expect": true
+  },
+  {
+   "name": "igual decimal",
+   "cond": [
+    {
+     "field": "n",
+     "op": "=",
+     "value": "10.50"
+    }
+   ],
+   "facts": {
+    "n": 10.5
+   },
+   "expect": true
+  },
+  {
+   "name": "diferente",
+   "cond": [
+    {
+     "field": "d",
+     "op": "!=",
+     "value": "x"
+    }
+   ],
+   "facts": {
+    "d": "y"
+   },
+   "expect": true
+  },
+  {
+   "name": "diferente com campo ausente",
+   "cond": [
+    {
+     "field": "d",
+     "op": "!=",
+     "value": "x"
+    }
+   ],
+   "facts": {},
+   "expect": true
+  },
+  {
+   "name": "igual com campo ausente",
+   "cond": [
+    {
+     "field": "d",
+     "op": "=",
+     "value": "x"
+    }
+   ],
+   "facts": {},
+   "expect": false
+  },
+  {
+   "name": "booleano verdadeiro",
+   "cond": [
+    {
+     "field": "b",
+     "op": "=",
+     "value": true
+    }
+   ],
+   "facts": {
+    "b": true
+   },
+   "expect": true
+  },
+  {
+   "name": "booleano falso não é verdadeiro",
+   "cond": [
+    {
+     "field": "b",
+     "op": "=",
+     "value": true
+    }
+   ],
+   "facts": {
+    "b": false
+   },
+   "expect": false
+  },
+  {
+   "name": "booleano como texto",
+   "cond": [
+    {
+     "field": "b",
+     "op": "=",
+     "value": "true"
+    }
+   ],
+   "facts": {
+    "b": true
+   },
+   "expect": true
+  },
+  {
+   "name": "maior que",
+   "cond": [
+    {
+     "field": "n",
+     "op": ">",
+     "value": 5
+    }
+   ],
+   "facts": {
+    "n": 6
+   },
+   "expect": true
+  },
+  {
+   "name": "maior que igual",
+   "cond": [
+    {
+     "field": "n",
+     "op": ">",
+     "value": 5
+    }
+   ],
+   "facts": {
+    "n": 5
+   },
+   "expect": false
+  },
+  {
+   "name": "a partir de",
+   "cond": [
+    {
+     "field": "n",
+     "op": ">=",
+     "value": 5
+    }
+   ],
+   "facts": {
+    "n": 5
+   },
+   "expect": true
+  },
+  {
+   "name": "menor que texto numérico",
+   "cond": [
+    {
+     "field": "n",
+     "op": "<",
+     "value": "5"
+    }
+   ],
+   "facts": {
+    "n": "4.9"
+   },
+   "expect": true
+  },
+  {
+   "name": "até",
+   "cond": [
+    {
+     "field": "n",
+     "op": "<=",
+     "value": 5
+    }
+   ],
+   "facts": {
+    "n": 5.0
+   },
+   "expect": true
+  },
+  {
+   "name": "comparação com ausente",
+   "cond": [
+    {
+     "field": "n",
+     "op": ">",
+     "value": 5
+    }
+   ],
+   "facts": {},
+   "expect": false
+  },
+  {
+   "name": "data maior (ISO como texto)",
+   "cond": [
+    {
+     "field": "d",
+     "op": ">",
+     "value": "2026-12-01"
+    }
+   ],
+   "facts": {
+    "d": "2026-12-05"
+   },
+   "expect": true
+  },
+  {
+   "name": "data menor",
+   "cond": [
+    {
+     "field": "d",
+     "op": "<",
+     "value": "2026-12-01"
+    }
+   ],
+   "facts": {
+    "d": "2026-11-30"
+   },
+   "expect": true
+  },
+  {
+   "name": "data vazia não compara",
+   "cond": [
+    {
+     "field": "d",
+     "op": "<",
+     "value": "2026-12-01"
+    }
+   ],
+   "facts": {
+    "d": ""
+   },
+   "expect": false
+  },
+  {
+   "name": "é um de",
+   "cond": [
+    {
+     "field": "s",
+     "op": "in",
+     "value": [
+      "a",
+      "b"
+     ]
+    }
+   ],
+   "facts": {
+    "s": "b"
+   },
+   "expect": true
+  },
+  {
+   "name": "é um de, fora",
+   "cond": [
+    {
+     "field": "s",
+     "op": "in",
+     "value": [
+      "a",
+      "b"
+     ]
+    }
+   ],
+   "facts": {
+    "s": "c"
+   },
+   "expect": false
+  },
+  {
+   "name": "é um de com números",
+   "cond": [
+    {
+     "field": "n",
+     "op": "in",
+     "value": [
+      1,
+      2,
+      3
+     ]
+    }
+   ],
+   "facts": {
+    "n": "2"
+   },
+   "expect": true
+  },
+  {
+   "name": "não é nenhum de",
+   "cond": [
+    {
+     "field": "s",
+     "op": "not_in",
+     "value": [
+      "a",
+      "b"
+     ]
+    }
+   ],
+   "facts": {
+    "s": "c"
+   },
+   "expect": true
+  },
+  {
+   "name": "não é nenhum de, dentro",
+   "cond": [
+    {
+     "field": "s",
+     "op": "not_in",
+     "value": [
+      "a",
+      "b"
+     ]
+    }
+   ],
+   "facts": {
+    "s": "a"
+   },
+   "expect": false
+  },
+  {
+   "name": "entre números",
+   "cond": [
+    {
+     "field": "n",
+     "op": "between",
+     "value": [
+      1,
+      10
+     ]
+    }
+   ],
+   "facts": {
+    "n": 10
+   },
+   "expect": true
+  },
+  {
+   "name": "entre números invertidos",
+   "cond": [
+    {
+     "field": "n",
+     "op": "between",
+     "value": [
+      10,
+      1
+     ]
+    }
+   ],
+   "facts": {
+    "n": 5
+   },
+   "expect": true
+  },
+  {
+   "name": "entre fora",
+   "cond": [
+    {
+     "field": "n",
+     "op": "between",
+     "value": [
+      1,
+      10
+     ]
+    }
+   ],
+   "facts": {
+    "n": 11
+   },
+   "expect": false
+  },
+  {
+   "name": "entre datas",
+   "cond": [
+    {
+     "field": "d",
+     "op": "between",
+     "value": [
+      "2026-12-01",
+      "2026-12-31"
+     ]
+    }
+   ],
+   "facts": {
+    "d": "2026-12-15"
+   },
+   "expect": true
+  },
+  {
+   "name": "entre com vazio",
+   "cond": [
+    {
+     "field": "d",
+     "op": "between",
+     "value": [
+      "2026-12-01",
+      "2026-12-31"
+     ]
+    }
+   ],
+   "facts": {
+    "d": ""
+   },
+   "expect": false
+  },
+  {
+   "name": "contém sem caixa",
+   "cond": [
+    {
+     "field": "t",
+     "op": "contains",
+     "value": "PIX"
+    }
+   ],
+   "facts": {
+    "t": "recebido pix 123"
+   },
+   "expect": true
+  },
+  {
+   "name": "não contém",
+   "cond": [
+    {
+     "field": "t",
+     "op": "not_contains",
+     "value": "ted"
+    }
+   ],
+   "facts": {
+    "t": "recebido pix"
+   },
+   "expect": true
+  },
+  {
+   "name": "começa com sem caixa",
+   "cond": [
+    {
+     "field": "t",
+     "op": "starts",
+     "value": "rec"
+    }
+   ],
+   "facts": {
+    "t": "Recebido"
+   },
+   "expect": true
+  },
+  {
+   "name": "começa com, não",
+   "cond": [
+    {
+     "field": "t",
+     "op": "starts",
+     "value": "xyz"
+    }
+   ],
+   "facts": {
+    "t": "Recebido"
+   },
+   "expect": false
+  },
+  {
+   "name": "está vazio, ausente",
+   "cond": [
+    {
+     "field": "t",
+     "op": "empty"
+    }
+   ],
+   "facts": {},
+   "expect": true
+  },
+  {
+   "name": "está vazio, texto vazio",
+   "cond": [
+    {
+     "field": "t",
+     "op": "empty"
+    }
+   ],
+   "facts": {
+    "t": ""
+   },
+   "expect": true
+  },
+  {
+   "name": "está vazio, lista vazia",
+   "cond": [
+    {
+     "field": "t",
+     "op": "empty"
+    }
+   ],
+   "facts": {
+    "t": []
+   },
+   "expect": true
+  },
+  {
+   "name": "está vazio, zero não é vazio",
+   "cond": [
+    {
+     "field": "t",
+     "op": "empty"
+    }
+   ],
+   "facts": {
+    "t": 0
+   },
+   "expect": false
+  },
+  {
+   "name": "está preenchido",
+   "cond": [
+    {
+     "field": "t",
+     "op": "not_empty"
+    }
+   ],
+   "facts": {
+    "t": "x"
+   },
+   "expect": true
+  },
+  {
+   "name": "lista vazia vale sempre",
+   "cond": [],
+   "facts": {
+    "x": 1
+   },
+   "expect": true
+  },
+  {
+   "name": "todas as linhas (E)",
+   "cond": [
+    {
+     "field": "a",
+     "op": "=",
+     "value": 1
+    },
+    {
+     "field": "b",
+     "op": "=",
+     "value": 2
+    }
+   ],
+   "facts": {
+    "a": 1,
+    "b": 2
+   },
+   "expect": true
+  },
+  {
+   "name": "todas as linhas, uma falha",
+   "cond": [
+    {
+     "field": "a",
+     "op": "=",
+     "value": 1
+    },
+    {
+     "field": "b",
+     "op": "=",
+     "value": 2
+    }
+   ],
+   "facts": {
+    "a": 1,
+    "b": 3
+   },
+   "expect": false
+  },
+  {
+   "name": "algum critério (OU)",
+   "cond": {
+    "any": [
+     [
+      {
+       "field": "a",
+       "op": "=",
+       "value": 1
+      }
+     ],
+     [
+      {
+       "field": "b",
+       "op": "=",
+       "value": 2
+      }
+     ]
+    ]
+   },
+   "facts": {
+    "a": 0,
+    "b": 2
+   },
+   "expect": true
+  },
+  {
+   "name": "nenhum critério",
+   "cond": {
+    "any": [
+     [
+      {
+       "field": "a",
+       "op": "=",
+       "value": 1
+      }
+     ],
+     [
+      {
+       "field": "b",
+       "op": "=",
+       "value": 2
+      }
+     ]
+    ]
+   },
+   "facts": {
+    "a": 0,
+    "b": 0
+   },
+   "expect": false
+  },
+  {
+   "name": "exceção derruba",
+   "cond": {
+    "any": [
+     [
+      {
+       "field": "a",
+       "op": "=",
+       "value": 1
+      }
+     ]
+    ],
+    "except": [
+     {
+      "field": "x",
+      "op": "=",
+      "value": true
+     }
+    ]
+   },
+   "facts": {
+    "a": 1,
+    "x": true
+   },
+   "expect": false
+  },
+  {
+   "name": "exceção que não vale",
+   "cond": {
+    "any": [
+     [
+      {
+       "field": "a",
+       "op": "=",
+       "value": 1
+      }
+     ]
+    ],
+    "except": [
+     {
+      "field": "x",
+      "op": "=",
+      "value": true
+     }
+    ]
+   },
+   "facts": {
+    "a": 1,
+    "x": false
+   },
+   "expect": true
+  },
+  {
+   "name": "só exceções",
+   "cond": {
+    "any": [],
+    "except": [
+     {
+      "field": "x",
+      "op": "=",
+      "value": true
+     }
+    ]
+   },
+   "facts": {
+    "x": false
+   },
+   "expect": true
+  },
+  {
+   "name": "só exceções, vale a exceção",
+   "cond": {
+    "any": [],
+    "except": [
+     {
+      "field": "x",
+      "op": "=",
+      "value": true
+     }
+    ]
+   },
+   "facts": {
+    "x": true
+   },
+   "expect": false
+  },
+  {
+   "name": "operador desconhecido",
+   "cond": [
+    {
+     "field": "a",
+     "op": "~",
+     "value": 1
+    }
+   ],
+   "facts": {
+    "a": 1
+   },
+   "expect": false
+  },
+  {
+   "name": "forma inválida",
+   "cond": "texto",
+   "facts": {
+    "a": 1
+   },
+   "expect": false
+  }
+ ]
+}

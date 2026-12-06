@@ -16,6 +16,7 @@ import json
 import uuid
 import os
 import sys
+import threading
 import time
 import unittest
 import urllib.error
@@ -2861,12 +2862,27 @@ class TestIntegrationHub(Base):
                          "WHERE bank_account = 'CAIXA' AND status = 'open' AND description LIKE 'lote %' "
                          "AND dedup_key ~ ('^id:' || $1 || '-[0-9]+$')\", tag)\n", limits={"timeout_ms": 180000, "sql_timeout_ms": 120000})
         self.run_program(purge, {"tag": "B[0-9]+"})
+        # P22: when the import is slow, what it waits for is written down while it waits (who blocks whom, in what
+        # state, doing what) — a timeout alone says nothing.
+        done = threading.Event()
+
+        def who_blocks():
+            if not done.wait(45) and psql_available():
+                print("\nimportação de 100 mil linhas passou de 45 s; sessões:\n" + psql(
+                    "SELECT pid, state, now() - xact_start AS xact, wait_event_type, wait_event, "
+                    "pg_blocking_pids(pid) AS blocked_by, left(regexp_replace(query, '\\s+', ' ', 'g'), 300) "
+                    "FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() "
+                    "AND (state <> 'idle' OR cardinality(pg_blocking_pids(pid)) > 0) ORDER BY xact_start"), flush=True)
+        watcher = threading.Thread(target=who_blocks, daemon=True)
+        watcher.start()
         try:
             s, c, _ = self.run_program(name, {"n": 100000, "tag": f"B{SUFFIX}"})
+            done.set()
             self.assertEqual(s, 200, c)
             self.assertEqual(c["result"]["lines"], 100000)
             self.assertLess(c["result"]["seconds"], 60, c["result"])
         finally:
+            done.set()
             self.run_program(purge, {"tag": f"B{SUFFIX}"})
 
 
@@ -7910,6 +7926,124 @@ class TestErlangCore(Base):
         self.assertGreater(c["processes"], 50)
         s, ov, _ = http("GET", "/api/admin/observability/alerts", token=self.token)
         self.assertIn("max_message_queue", ov["metrics"])                  # a growing queue can raise an alert
+
+
+# ---------------------------------------------------------------- spec 081
+class TestDeclarativeScreens(Base):
+    """Spec 081 (fase 1): the parameters' own rules decided by the runtime — the same for the screen, the API, the
+    scheduler and the assistant — the routine's read-only check, and ranges turned into SQL with parameters."""
+
+    DELIVERY = ('PARAMS = {\n'
+                '    "delivery": {"type": "str", "label": "entrega", "default": "pickup",\n'
+                '                 "choices": [["pickup", "retirada"], ["transport", "transporte"]]},\n'
+                '    "carrier": {"type": "str", "label": "transportadora",\n'
+                '                "show_when": [{"field": "delivery", "op": "=", "value": "transport"}],\n'
+                '                "required_when": [{"field": "delivery", "op": "=", "value": "transport"}]},\n'
+                '    "start": {"type": "date", "label": "início"},\n'
+                '    "end": {"type": "date", "label": "fim", "min": {"field": "start"}},\n'
+                '}\n'
+                'def main(delivery=None, carrier=None, start=None, end=None):\n'
+                '    return {"delivery": delivery, "carrier": carrier}\n')
+
+    def error_of(self, name, params):
+        s, c, _ = self.run_program(name, params)
+        self.assertIn("error", c, c)
+        return c["error"]
+
+    def test_ca_081_01_hidden_field_and_required_when(self):
+        name = f"test.screen_delivery_{SUFFIX}"
+        self.save(name, self.DELIVERY, exposed=True)
+        s, c, _ = self.run_program(name, {"delivery": "pickup", "carrier": "Transportes X"})
+        self.assertEqual(c["result"], {"delivery": "pickup", "carrier": None}, c)     # never reaches the program
+        e = self.error_of(name, {"delivery": "transport"})
+        self.assertEqual((e["code"], e["message"], e["data"]["field"]), ("INVALID_PARAMETER", "informe transportadora", "carrier"))
+        s, c, _ = self.run_program(name, {"delivery": "transport", "carrier": "Transportes X"})
+        self.assertEqual(c["result"]["carrier"], "Transportes X")
+        s, c, _ = http("POST", f"/api/programs/{name}/check", {"params": {"delivery": "transport"}}, self.token)
+        self.assertEqual((s, c["errors"]), (200, [{"field": "carrier", "message": "informe transportadora"}]))
+
+    def test_ca_081_02_end_before_start(self):
+        name = f"test.screen_period_{SUFFIX}"
+        self.save(name, self.DELIVERY, exposed=True)
+        e = self.error_of(name, {"start": "2026-12-05", "end": "2026-12-01"})
+        self.assertEqual((e["message"], e["data"]["field"]), ("fim não pode ser antes de início", "end"))
+
+    def test_ca_081_03_check_reads_only_warns_and_has_a_ceiling(self):
+        name = f"test.screen_check_{SUFFIX}"
+        self.save(name, 'PARAMS = {"mode": {"type": "str", "label": "modo"}}\n'
+                        'def check(mode=None):\n'
+                        '    if mode == "write":\n'
+                        '        ana.sql("UPDATE base.party SET name = name WHERE id = (SELECT min(id) FROM base.party) RETURNING id")\n'
+                        '    if mode == "exec":\n'
+                        '        ana.sql_exec("UPDATE base.party SET name = name WHERE id = 0")\n'
+                        '    if mode == "slow":\n'
+                        '        ana.sql("SELECT pg_sleep(3)")\n'
+                        '    if mode == "email":\n'
+                        '        ana.send_email("x@exemplo.test", "a", "b")\n'
+                        '    if mode == "bad":\n'
+                        '        return {"errors": [{"field": "mode", "message": "modo não aceito"}]}\n'
+                        '    return {"warnings": ["confira o modo"]}\n'
+                        'def main(mode=None):\n'
+                        '    return {"ran": mode}\n', exposed=True)
+        s, prog, _ = http("GET", f"/api/programs/{name}", token=self.token)
+        self.assertTrue(prog["has_check"], prog)
+        self.assertEqual(self.error_of(name, {"mode": "write"})["code"], "CHECK_WRITES")
+        # A call that writes is refused at once, whatever it would look up first (here: no e-mail connector).
+        self.assertEqual(self.error_of(name, {"mode": "email"})["code"], "CHECK_READ_ONLY")
+        self.assertEqual(self.error_of(name, {"mode": "exec"})["code"], "CHECK_READ_ONLY")
+        self.assertEqual(self.error_of(name, {"mode": "slow"})["code"], "SQL")                 # statement timeout (2 s)
+        e = self.error_of(name, {"mode": "bad"})
+        self.assertEqual((e["code"], e["message"], e["data"]["field"]), ("INVALID_PARAMETER", "modo não aceito", "mode"))
+        s, c, _ = self.run_program(name, {"mode": "ok"})
+        self.assertEqual(c["result"], {"ran": "ok"}, c)
+        live = [e["data"] for e in c["events"] if e.get("kind") == "log"]
+        self.assertIn(("warning", "confira o modo"), [(m["level"], m["message"]) for m in live], live)
+        # The screen's question: no main, no execution row (it is asked at every pause in typing).
+        def executions():
+            s, x, _ = http("GET", f"/api/executions?program={name}&limit=100", token=self.token)
+            self.assertEqual(s, 200, x)
+            return len(x["items"] if isinstance(x, dict) else x)
+        before = executions()
+        self.assertGreater(before, 0)            # the runs above were recorded; the questions below are not
+        s, c, _ = http("POST", f"/api/programs/{name}/check", {"params": {"mode": "bad"}}, self.token)
+        self.assertEqual((s, c), (200, {"errors": [{"field": "mode", "message": "modo não aceito"}], "warnings": []}))
+        s, c, _ = http("POST", f"/api/programs/{name}/check", {"params": {"mode": "ok"}}, self.token)
+        self.assertEqual(c["warnings"], [{"field": None, "message": "confira o modo"}])
+        self.assertEqual(executions(), before)
+
+    def test_ca_081_04_range_is_sql_with_parameters(self):
+        name = f"test.screen_range_{SUFFIX}"
+        self.save(name, 'PARAMS = {"n": {"type": "range", "of": "int", "label": "números"},\n'
+                        '          "t": {"type": "range", "label": "textos"}}\n'
+                        'def main(n=None, t=None):\n'
+                        '    p = []\n'
+                        '    w = ana.range_sql("x", n, p)\n'
+                        '    nums = [r["x"] for r in ana.sql(f"SELECT x FROM generate_series(1, 20) x WHERE {w} ORDER BY x", *p)]\n'
+                        '    q = []\n'
+                        '    v = ana.range_sql("v", t, q)\n'
+                        '    texts = [r["v"] for r in ana.sql(f"SELECT v FROM unnest(ARRAY[\'a\', \'b\', \'c\'\'x\']) v WHERE {v} ORDER BY v", *q)]\n'
+                        '    return {"nums": nums, "texts": texts}\n', exposed=True)
+        s, c, _ = self.run_program(name, {"n": {"include": [3, {"from": 10, "to": 12}, {"from": 19}], "exclude": [11]},
+                                          "t": {"include": ["a", "c'x", "1') OR ('1'='1"], "exclude": []}})
+        self.assertEqual(c["result"], {"nums": [3, 10, 12, 19, 20], "texts": ["a", "c'x"]}, c)
+        s, c, _ = self.run_program(name, {"n": 5, "t": None})                        # one value, as before a range
+        self.assertEqual(c["result"]["nums"], [5], c)
+
+    def test_ca_081_06_rules_that_cannot_work_are_pointed_out_when_saved(self):
+        name = f"test.screen_bad_{SUFFIX}"
+        self.save(name, 'PARAMS = {"a": {"type": "str", "label": "a", "show_when": [{"field": "zz", "op": "empty"}]},\n'
+                        '          "b": {"type": "str", "label": "b", "pattern": "(["}}\n'
+                        'def main(a=None, b=None):\n    return 1\n')
+        s, prog, _ = http("GET", f"/api/programs/{name}/performance", token=self.token)
+        found = [f for f in prog["lint"] if f["rule"] == "param_rule"]
+        self.assertEqual(len(found), 2, prog["lint"])
+        self.assertTrue(all(f["line"] in (1, 2) for f in found), found)
+
+    def test_assistant_and_routines_see_the_rules(self):
+        s, routines, _ = http("GET", "/api/routines", token=self.token)
+        perf = next(r for r in routines if r["name"] == "supply.supplier_performance")
+        self.assertEqual((perf["params"]["supplier"]["type"], perf["params"]["end"]["min"]), ("range", {"field": "start"}))
+        self.assertIn("has_check", perf)
 
 
 # ---------------------------------------------------------------- spec 080

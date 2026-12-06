@@ -234,9 +234,124 @@
   /** Builds a form from PARAMS; returns {node, read(), summary()}; read() throws when invalid.
    *  options: initial (values), onSubmit, submitLabel, showTypes (development),
    *  lookup(program, params) → Promise<[{value, label}]> for fields with "lookup". */
+  // ---- Spec 081: declared limits, ranges ------------------------------------------------------------------------
+  const CHECK_WAIT_MS = 600;
+  let formSeq = 0;
+  const type_number = (t) => t === "int" || t === "float" || t === "decimal";
+  const asNumber = (t, v) => (t === "decimal" ? brNumber(v) : Number(v));
+  const brDate = (v) => (/^\d{4}-\d{2}-\d{2}/.test(String(v)) ? String(v).slice(0, 10).split("-").reverse().join("/") + String(v).slice(10).replace("T", " ") : String(v));
+  const brNum = (n) => Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 6 });
+  /** Native attributes for fixed limits (the browser helps; the message is ours, like the runtime's). */
+  function nativeLimits(input, spec, type) {
+    for (const k of ["min", "max"]) {
+      const v = spec[k];
+      if (v === undefined || v === null || typeof v === "object") continue;
+      if (input.type === "number" || input.type === "date" || input.type === "datetime-local" || input.type === "time") input[k] = String(v);
+    }
+    if (spec.max_length) input.maxLength = Number(spec.max_length);
+    if (spec.min_length) input.minLength = Number(spec.min_length);
+    if (spec.pattern && typeof spec.pattern === "string") input.pattern = spec.pattern;
+    void type;
+  }
+  /** The runtime's message for a broken limit (spec 081, D4), or "". */
+  function limitMessage(spec, name, input, inputs, decl) {
+    const v = input.value;
+    if (v === "") return "";
+    const label = spec.label || name;
+    const t = input.dataset.type;
+    const own = spec.message;
+    for (const [k, below] of [["min", true], ["max", false]]) {
+      const lim = spec[k];
+      if (lim === undefined || lim === null) continue;
+      let bound, what;
+      if (typeof lim === "object" && lim.field) {
+        const other = inputs[lim.field];
+        if (!other || other.value === "") continue;
+        bound = other.value;
+        what = (decl[lim.field] || {}).label || lim.field;
+      } else { bound = String(lim); what = type_number(t) ? brNum(asNumber(t, bound)) : brDate(bound); }
+      const x = type_number(t) ? asNumber(t, v) : v;
+      const y = type_number(t) ? asNumber(t, bound) : bound;
+      if (type_number(t) && (Number.isNaN(x) || Number.isNaN(y))) continue;
+      const wrong = below ? x < y : x > y;
+      if (!wrong) continue;
+      if (own) return own;
+      const dated = t === "date" || t === "datetime" || t === "time";
+      if (below) return dated ? `${label} não pode ser antes de ${what}` : `${label} deve ser no mínimo ${what}`;
+      return dated ? `${label} não pode ser depois de ${what}` : `${label} deve ser no máximo ${what}`;
+    }
+    if (spec.min_length && v.length < Number(spec.min_length)) return own || `${label} precisa de pelo menos ${spec.min_length} caracteres`;
+    if (spec.max_length && v.length > Number(spec.max_length)) return own || `${label} aceita no máximo ${spec.max_length} caracteres`;
+    if (spec.pattern) {
+      try { if (!new RegExp(`^(?:${spec.pattern})$`).test(v)) return own || `${label} não está no formato esperado`; } catch (_) { /* the runtime says it */ }
+    }
+    return "";
+  }
+  const itemText = (x) => (x && typeof x === "object" ? `${x.from !== undefined ? brDate(x.from) : "…"} – ${x.to !== undefined ? brDate(x.to) : "…"}` : brDate(x));
+  /** "A – M, 900; exceto 120" */
+  function rangeText(r) {
+    const inc = (r.include || []).map(itemText).join(", ");
+    const exc = (r.exclude || []).map(itemText).join(", ");
+    return [inc, exc ? `exceto ${exc}` : ""].filter(Boolean).join("; ") || "todos";
+  }
+  /** Tags editor of a range (D6): "valor", "de–até" or "exceto", with the field's own input type. */
+  function rangeEditor(spec, start, hidden, labelText, options = {}) {
+    const value = { include: [...(start.include || [])], exclude: [...(start.exclude || [])] };
+    const types = { int: "number", float: "number", decimal: "text", date: "date", datetime: "datetime-local", time: "time" };
+    const itype = types[spec.of] || "text";
+    const tags = el("div", { class: "range-tags", role: "list", "aria-label": labelText });
+    const kind = el("select", { "aria-label": `${labelText}: tipo do item` },
+      [["one", "valor"], ["interval", "de… até…"], ["except", "exceto"]].map(([v, t]) => el("option", { value: v, text: t })));
+    // With a lookup (customers, suppliers…), the person picks by name; the tag shows the name.
+    const names = new Map();
+    const pick = (aria, hide) => {
+      if (!(spec.lookup && options.lookup)) return el("input", { type: itype, "aria-label": aria, hidden: hide });
+      const sel = el("select", { "aria-label": aria, hidden: hide }, el("option", { value: "", text: "— escolha —" }));
+      return sel;
+    };
+    const a = pick(`${labelText}: valor`, false);
+    const b = pick(`${labelText}: até`, true);
+    if (spec.lookup && options.lookup) {
+      options.lookup(spec.lookup.program, { ...(spec.lookup.params || {}) }).then((opts) => {
+        for (const o of Array.isArray(opts) ? opts : []) {
+          names.set(String(o.value), o.label);
+          for (const s of [a, b]) s.append(el("option", { value: String(o.value), text: o.label }));
+        }
+        sync();
+      }).catch(() => {});
+    }
+    const shown = (x) => (x && typeof x === "object" ? `${x.from !== undefined ? shownOne(x.from) : "…"} – ${x.to !== undefined ? shownOne(x.to) : "…"}` : shownOne(x));
+    const shownOne = (v) => names.get(String(v)) || brDate(v);
+    const add = el("button", { type: "button", class: "small", text: "Acrescentar" });
+    const conv = (v) => (spec.of === "int" ? parseInt(v, 10) : spec.of === "float" ? parseFloat(v) : v);
+    const sync = () => {
+      hidden.value = JSON.stringify(value);
+      tags.replaceChildren(...[["include", ""], ["exclude", "exceto "]].flatMap(([part, prefix]) => value[part].map((x, i) =>
+        el("span", { class: "range-tag" + (part === "exclude" ? " except" : ""), role: "listitem" }, `${prefix}${shown(x)}`,
+           el("button", { type: "button", class: "link", "aria-label": `remover ${prefix}${shown(x)}`, text: "×",
+                          onclick: () => { value[part].splice(i, 1); sync(); hidden.dispatchEvent(new Event("change", { bubbles: true })); } })))));
+      if (!tags.childNodes.length) tags.append(el("span", { class: "muted", text: "todos" }));
+    };
+    kind.addEventListener("change", () => { b.hidden = kind.value !== "interval"; a.setAttribute("aria-label", `${labelText}: ${kind.value === "interval" ? "de" : "valor"}`); });
+    const push = () => {
+      if (a.value === "" && (kind.value !== "interval" || b.value === "")) return;
+      const item = kind.value === "interval" ? Object.fromEntries([["from", a.value], ["to", b.value]].filter(([, v]) => v !== "").map(([k, v]) => [k, conv(v)])) : conv(a.value);
+      value[kind.value === "except" ? "exclude" : "include"].push(item);
+      a.value = ""; b.value = "";
+      sync();
+      hidden.dispatchEvent(new Event("change", { bubbles: true }));
+      a.focus();
+    };
+    add.addEventListener("click", push);
+    a.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); push(); } });
+    sync();
+    return el("div", { class: "range-editor" }, tags, el("span", { class: "range-add" }, kind, a, b, add));
+  }
+
   function paramsForm(decl, options = {}) {
     const initial = options.initial || {};
     const form = el("form", { class: "params-form" });
+    const formId = `pf${++formSeq}`;
     form.addEventListener("submit", (e) => { e.preventDefault(); if (options.onSubmit) options.onSubmit(); });
     const freeJson = !decl;
     const json = el("textarea", { class: "params-json", rows: 6, spellcheck: "false", value: "{}" });
@@ -249,6 +364,8 @@
     const entries = Object.entries(decl || {}).map(([n, sp], i) => [n, sp || {}, (sp && sp.order !== undefined) ? sp.order : i])
       .sort((a, b) => a[2] - b[2]);
     const inputs = {};
+    const labels = {};           // the label of each field (spec 081: required follows required_when)
+    const box = (input) => input.closest(".rows-field") || input.closest("label") || input;
     const lookups = [];
     const deferred = [];         // run once every field exists (dependencies declared later in the form)
     for (const [name, spec] of entries) {
@@ -267,6 +384,7 @@
         input = el("input", { type: "checkbox", name, checked: init !== undefined ? (init === true || init === "true") : spec.default === true });
         input.dataset.type = type;
         inputs[name] = input;
+        labels[name] = label;
         form.append(el("label", { class: "check", title: spec.help || "" }, input, label));
         continue;
       }
@@ -298,6 +416,7 @@
         input.dataset.label = labelText;
         if (spec.required) input.dataset.required = "1";
         inputs[name] = input;
+        labels[name] = label;
         form.append(el("div", { class: "rows-field" }, el("span", { class: "label-line" }, label, hint), grid, input,
                        spec.help ? el("span", { class: "help", text: spec.help }) : null));
         continue;
@@ -330,7 +449,23 @@
         input.dataset.type = type;
         input.dataset.label = labelText;
         inputs[name] = input;
+        labels[name] = label;
         form.append(el("div", { class: "rows-field cond-field" }, el("span", { class: "label-line" }, label, hint), holder, input,
+                       spec.help ? el("span", { class: "help", text: spec.help }) : null));
+        continue;
+      } else if (type === "range") {
+        // Spec 081 (D6): values, intervals ("de–até") and exceptions as tags; travels as JSON in a hidden input.
+        input = el("input", { type: "hidden", name });
+        const start = typeof init === "string" && init ? JSON.parse(init) : init !== undefined ? init : (spec.default ?? { include: [], exclude: [] });
+        const startRange = Array.isArray(start) ? { include: start, exclude: [] }
+          : start && typeof start === "object" ? start : { include: [start], exclude: [] };
+        const editor = rangeEditor(spec, startRange, input, labelText, options);
+        input.dataset.type = type;
+        input.dataset.label = labelText;
+        if (spec.required) input.dataset.required = "1";
+        inputs[name] = input;
+        labels[name] = label;
+        form.append(el("div", { class: "rows-field range-field" }, el("span", { class: "label-line" }, label, hint), editor, input,
                        spec.help ? el("span", { class: "help", text: spec.help }) : null));
         continue;
       } else if (type === "list" || type === "dict") {
@@ -350,6 +485,8 @@
       input.dataset.label = labelText;
       if (spec.required) input.dataset.required = "1";
       inputs[name] = input;
+      labels[name] = label;
+      nativeLimits(input, spec, type);
       form.append(el("label", { title: spec.help || "", class: type === "datetime" ? "wide" : undefined }, el("span", { class: "label-line" }, label, hint),
                      picker || scanBtn ? el("span", { class: "picker-wrap" }, input, picker, scanBtn) : input,
                      spec.help ? el("span", { class: "help", text: spec.help }) : null));
@@ -399,6 +536,123 @@
       for (const d of deps) if (inputs[d]) inputs[d].addEventListener("change", apply);
       if (input.value === "" && deps.every((d) => inputs[d] && inputs[d].value !== "")) apply();
     }
+    // Spec 081 (D1–D5): the declared rules applied while the person types — the runtime decides, the screen warns early.
+    const live = el("p", { class: "sr-only", "aria-live": "polite" });
+    const warningsBox = el("div", { class: "check-warnings", role: "status" });
+    form.append(live, warningsBox);
+    const ruled = entries.some(([, sp]) => sp.show_when || sp.required_when);
+    const hiddenByRule = new Set();
+    function facts() {
+      const f = {};
+      for (const [name] of entries) {
+        const input = inputs[name];
+        if (!input) continue;
+        const t = input.dataset.type;
+        if (input.type === "checkbox") f[name] = input.checked;
+        else if (input.value === "") f[name] = null;
+        else if (t === "list" || t === "dict" || t === "condition" || t === "range") { try { f[name] = JSON.parse(input.value); } catch (_) { f[name] = input.value; } }
+        else f[name] = type_number(t) ? input.value.trim() : input.value;
+      }
+      return f;
+    }
+    function applyRules() {
+      if (!ruled) return;
+      const f = facts();
+      let hidden = new Set();
+      for (let i = 0; i <= entries.length; i++) {           // a hidden field counts as empty for the others
+        const seen = { ...f };
+        for (const n of hidden) seen[n] = null;
+        const now = new Set(entries.filter(([, sp]) => sp.show_when && !window.AnaConditions.holds(sp.show_when, seen)).map(([n]) => n));
+        if ([...now].every((n) => hidden.has(n)) && now.size === hidden.size) break;
+        hidden = now;
+      }
+      const seen = { ...f };
+      for (const n of hidden) seen[n] = null;
+      for (const [name, spec] of entries) {
+        const input = inputs[name];
+        if (!input) continue;
+        const b = box(input);
+        const was = hiddenByRule.has(name);
+        if (hidden.has(name) !== was) {
+          if (hidden.has(name)) hiddenByRule.add(name); else hiddenByRule.delete(name);
+          b.hidden = hidden.has(name) || b.dataset.variantHidden === "1";
+          live.textContent = `${spec.label || name}: ${hidden.has(name) ? "campo oculto" : "campo exibido"}`;
+          if (hidden.has(name)) clearError(name);
+        }
+        const required = !hidden.has(name) && (spec.required || (spec.required_when && window.AnaConditions.holds(spec.required_when, seen)));
+        if (required) input.dataset.required = "1"; else delete input.dataset.required;
+        if (labels[name]) labels[name].classList.toggle("required", !!required);
+      }
+    }
+    const errors = {};
+    function errorOf(name) {
+      if (!errors[name]) {
+        const input = inputs[name];
+        errors[name] = el("span", { class: "field-error", id: `${formId}-err-${name}`, role: "alert" });
+        box(input).append(errors[name]);
+        input.setAttribute("aria-describedby", errors[name].id);
+      }
+      return errors[name];
+    }
+    function setError(name, message) {
+      if (!inputs[name]) return;
+      errorOf(name).textContent = message;
+      inputs[name].setAttribute("aria-invalid", "true");
+    }
+    function clearError(name) {
+      if (errors[name]) errors[name].textContent = "";
+      if (inputs[name]) inputs[name].removeAttribute("aria-invalid");
+    }
+    function checkLimits(name) {
+      const spec = (decl || {})[name] || {};
+      const input = inputs[name];
+      if (!input || hiddenByRule.has(name)) return "";
+      const msg = limitMessage(spec, name, input, inputs, decl || {});
+      if (msg) setError(name, msg); else clearError(name);
+      return msg;
+    }
+    const limited = entries.filter(([, sp]) => ["min", "max", "min_length", "max_length", "pattern"].some((k) => sp[k] !== undefined && sp[k] !== null)).map(([n]) => n);
+    for (const name of limited) {
+      const spec = decl[name];
+      inputs[name].addEventListener("change", () => checkLimits(name));
+      inputs[name].addEventListener("blur", () => checkLimits(name));
+      for (const k of ["min", "max"]) {
+        const other = spec[k] && typeof spec[k] === "object" ? spec[k].field : null;
+        if (!other || !inputs[other]) continue;
+        const sync = () => { if (["date", "datetime-local", "time", "number"].includes(inputs[name].type)) inputs[name][k] = inputs[other].value; if (inputs[name].value) checkLimits(name); };
+        inputs[other].addEventListener("change", sync);
+        sync();
+      }
+    }
+    if (ruled) { form.addEventListener("change", applyRules); form.addEventListener("input", applyRules); applyRules(); }
+    // The routine's own check (D5): asked when the person stops typing, only for routines that have one.
+    let checkTimer = null;
+    let checkAbort = null;
+    let checkShown = [];
+    function showCheck(res) {
+      for (const n of checkShown) clearError(n);
+      checkShown = [];
+      for (const e of (res && res.errors) || []) {
+        if (e.field && inputs[e.field] && !hiddenByRule.has(e.field)) { setError(e.field, e.message); checkShown.push(e.field); }
+      }
+      const general = ((res && res.errors) || []).filter((e) => !e.field || !inputs[e.field]).map((e) => e.message);
+      const warns = ((res && res.warnings) || []).map((w) => (w.field && inputs[w.field] ? `${(decl[w.field] || {}).label || w.field}: ${w.message}` : w.message));
+      warningsBox.replaceChildren(...general.map((t) => el("p", { class: "check-error", text: t })), ...warns.map((t) => el("p", { class: "check-warning", text: t })));
+    }
+    if (options.check) {
+      const ask = () => {
+        clearTimeout(checkTimer);
+        checkTimer = setTimeout(async () => {
+          if (checkAbort) checkAbort.abort();
+          checkAbort = typeof AbortController === "function" ? new AbortController() : null;
+          try { showCheck(await options.check(peek(), checkAbort && checkAbort.signal)); } catch (_) { /* the runtime decides on running */ }
+        }, CHECK_WAIT_MS);
+      };
+      form.addEventListener("input", ask);
+      form.addEventListener("change", ask);
+    }
+    /** Field errors from the runtime (a refused run): each on its field, the rest above the button. */
+    function showErrors(list) { showCheck({ errors: list || [], warnings: [] }); }
     if (options.submitLabel) form.append(el("button", { class: "primary run-button", type: "submit", text: options.submitLabel }));
 
     // The values as they are, without asking for the required ones (saving a variant, spec 045).
@@ -414,16 +668,20 @@
       const r = {};
       const missing = [];
       for (const input of form.elements) {
-        if (!input.name) continue;
+        if (!input.name || hiddenByRule.has(input.name)) continue;     // spec 081 (D3): a hidden field is not sent
         const type = input.dataset.type;
         if (input.type === "checkbox") { r[input.name] = input.checked; continue; }
         if (input.value === "") { if (input.dataset.required) missing.push(input.dataset.label); continue; }
-        if (type === "list" || type === "dict" || type === "condition") r[input.name] = JSON.parse(input.value);
+        if (type === "list" || type === "dict" || type === "condition" || type === "range") r[input.name] = JSON.parse(input.value);
         else if (type === "int") r[input.name] = parseInt(input.value, 10);
         else if (type === "float") r[input.name] = parseFloat(input.value);
         else r[input.name] = input.value;
       }
       if (missing.length && !lenient) throw new Error("preencha " + missing.join(", "));
+      if (!lenient) {
+        const wrong = limited.map((n) => checkLimits(n)).filter(Boolean);
+        if (wrong.length) throw new Error(wrong.join("; "));
+      }
       return r;
     }
 
@@ -437,12 +695,13 @@
           ? (input.value !== "" ? input.options[input.selectedIndex].text : "") : input.value;
         if (spec.columns && v) { try { v = `${JSON.parse(v).length} linha(s)`; } catch (_) { /* keep */ } }
         if (spec.type === "condition" && v) { try { v = window.AnaConditions.describe(JSON.parse(v)); } catch (_) { /* keep */ } }
+        if (spec.type === "range" && v) { try { v = rangeText(JSON.parse(v)); } catch (_) { /* keep */ } }
+        if (hiddenByRule.has(name)) continue;
         if (v && v !== "[]" && v !== "{}") parts.push(`${spec.label || name}: ${v}`);
       }
       return parts.join(" · ") || "sem parâmetros";
     }
     // Spec 045 (D3): a variant locks fields (seen, not changed) or hides them; the core enforces it as well.
-    const box = (input) => input.closest(".rows-field") || input.closest("label") || input;
     function lock(names) {
       for (const n of names || []) {
         const input = inputs[n];
@@ -455,9 +714,9 @@
       }
     }
     function hide(names) {
-      for (const n of names || []) if (inputs[n]) box(inputs[n]).hidden = true;
+      for (const n of names || []) if (inputs[n]) { box(inputs[n]).hidden = true; box(inputs[n]).dataset.variantHidden = "1"; }
     }
-    return { node: form, read: () => read(false), peek, summary, lock, hide, focus: () => { const f = form.querySelector("input:not([disabled]), select:not([disabled]), textarea:not([disabled])"); if (f) f.focus(); } };
+    return { node: form, read: () => read(false), peek, summary, lock, hide, showErrors, focus: () => { const f = form.querySelector("input:not([disabled]), select:not([disabled]), textarea:not([disabled])"); if (f) f.focus(); } };
   }
 
   /** Appends one output event to a container. `ctx` (optional) runs actions:

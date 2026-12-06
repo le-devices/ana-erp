@@ -14,7 +14,7 @@ from ana_lib.carbon import common
 
 PARAMS = {
     "date_from": {"type": "date", "label": "de (padrão: 12 meses)", "order": 1},
-    "date_to": {"type": "date", "label": "até (padrão: hoje)", "order": 2},
+    "date_to": {"min": {"field": "date_from"}, "type": "date", "label": "até (padrão: hoje)", "order": 2},
 }
 
 
@@ -27,7 +27,7 @@ def main(date_from=None, date_to=None):
     end = date_to or today
     start = date_from or _month_start((end.replace(day=1) - datetime.timedelta(days=330)))
     if start > end:
-        raise ana.ParamError("o início vem antes do fim")
+        raise ana.ParamError("o fim vem antes do início")
     m0, m1 = _month_start(start), _month_start(end)
     totals = ana.sql("SELECT month, category, scope, sum(co2e_kg) AS kg FROM carbon.period_total "
                      "WHERE month BETWEEN $1 AND $2 GROUP BY month, category, scope ORDER BY month", m0, m1)

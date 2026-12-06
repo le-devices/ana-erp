@@ -188,8 +188,14 @@ class Channel:
         (size,) = struct.unpack(">I", self._read(4))
         return json.loads(self._read(size).decode("utf-8"))
 
+    # Spec 081 (D5): while a routine's check runs, only reading reaches the core.
+    CHECK_OPS = frozenset({"sql", "savepoint", "can_run", "value", "library_source"})
+    check_only = False
+
     def request(self, op, args):
         """Synchronous request to the core; returns the value or raises Error."""
+        if self.check_only and op not in self.CHECK_OPS:
+            raise Error("CHECK_READ_ONLY", f"a conferência da rotina só lê: {op} não é permitido")
         self._seq += 1
         my_id = self._seq
         t0 = time.perf_counter() if op in ("sql", "sql_batch") else None
@@ -264,8 +270,8 @@ class SqlError(Error):
 
 
 class ParamError(Error):
-    def __init__(self, message):
-        super().__init__("INVALID_PARAMETER", message)
+    def __init__(self, message, field=None):
+        super().__init__("INVALID_PARAMETER", message, {"field": field} if field else None)
 
 
 def error_from_map(m):
@@ -535,6 +541,16 @@ def make_ana_module(channel, output, context):
             f = f.f_back
         return None
 
+    def writing(fn):
+        """Spec 081 (D5): a call that writes or acts outside is refused while the routine's check runs — at once, with
+        the same message, whatever it would have looked up first (an e-mail connector, a job, a value)."""
+        def guarded(*a, **k):
+            if channel.check_only:
+                raise Error("CHECK_READ_ONLY", f"a conferência da rotina só lê: {fn.__name__} não é permitido")
+            return fn(*a, **k)
+        guarded.__name__, guarded.__doc__, guarded.__wrapped__ = fn.__name__, fn.__doc__, fn
+        return guarded
+
     def sql(query, *params):
         """Run SQL and return a list of dicts. Parameters: $1, $2, ..."""
         return build_rows(channel.request("sql", {"sql": query, "params": list(params), "at": where()}))
@@ -549,9 +565,11 @@ def make_ana_module(channel, output, context):
             return None
         return next(iter(rows[0].values()), None)
 
+    @writing
     def sql_exec(query, *params):
         return channel.request("sql", {"sql": query, "params": list(params), "at": where()}).get("affected", 0)
 
+    @writing
     def sql_batch(query, rows):
         """Run the same statement for each parameter list (P12)."""
         batch = [list(p) for p in rows]
@@ -563,6 +581,7 @@ def make_ana_module(channel, output, context):
         """Run another program in the same execution transaction (RF-002-08)."""
         return channel.request("call", {"program": program, "params": params})
 
+    @writing
     def schedule_job(name, program, params=None, cron=None, active=True, description=""):
         """Keeps a scheduler job of the program's own module (spec 039, T-039-17b): name "bpm.x" from a bpm.* program.
         cron None or active False stops it. Validated by the scheduler as for the user running the program; done
@@ -595,6 +614,7 @@ def make_ana_module(channel, output, context):
         return company_value(channel.request("value", {"name": str(name), "at": at,
                                                        "company": int(company) if company is not None else None}))
 
+    @writing
     def set_value(name, value, reason=None, valid_from=None):
         """Keeps a company value (spec 065, D4) — only a routine listed in "Mantido pelas rotinas" of the value may.
         Checked now (type, credentials) and written right after this execution's COMMIT, as a new version from today
@@ -616,6 +636,7 @@ def make_ana_module(channel, output, context):
         return channel.request("offer_undo", {"program": str(program), "params": data, "label": label,
                                               "seconds": int(seconds)})
 
+    @writing
     def simulate(days=1, per_day=6, seed=None, flows=False):
         """Starts the usage simulation (spec 067) in the background; only the routine simulation.start may."""
         return channel.request("simulation_start", {"days": int(days), "per_day": int(per_day),
@@ -635,6 +656,7 @@ def make_ana_module(channel, output, context):
             return None
         return r
 
+    @writing
     def remote(system, function, **params):
         """Call an exposed program on a registered remote system (RF-003-08)."""
         return channel.request("remote", {"system": system, "function": function, "params": params})
@@ -680,6 +702,7 @@ def make_ana_module(channel, output, context):
 
     _EMAIL = re.compile(r"[^@\s<>\"(),;:\\\[\]]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,}")
 
+    @writing
     def send_email(to, subject, text=None, html_template=None, data=None, attachments=None, cc=None, bcc=None,
                    connector=None, reply_to=None):
         """E-mail in this same transaction (spec 044): queued in the outbox and delivered by the core
@@ -1067,6 +1090,7 @@ def make_ana_module(channel, output, context):
     m.sql_value = sql_value
     m.sql_exec = sql_exec
     m.sql_batch = sql_batch
+    m.range_sql = range_sql
     m.call = call
     m.steps = steps
     m.grid = grid
@@ -1217,6 +1241,85 @@ def _to_decimal(v):
     return decimal.Decimal(s)
 
 
+RANGE_MAX_ITEMS = 200
+_COLUMN = re.compile(r"[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?")
+
+
+def _to_range(v, spec=None):
+    """Spec 081 (D6): values, intervals and exceptions — {"include": [v | {"from", "to"}], "exclude": [...]};
+    a plain list is the values; JSON text too. Items converted to the declared type ("of", default str)."""
+    if isinstance(v, str):
+        t = v.strip()
+        v = json.loads(t) if t[:1] in ("[", "{") else ([t] if t else [])
+    if isinstance(v, list):
+        v = {"include": v, "exclude": []}
+    elif not isinstance(v, dict):
+        v = {"include": [v], "exclude": []}       # one value, as before the field became a range (compatible)
+    if not isinstance(v, dict) or set(v) - {"include", "exclude"}:
+        raise ValueError
+    of = (spec or {}).get("of", "str")
+    conv = PARAM_TYPES.get(of)
+    if conv is None or of in ("list", "dict", "condition", "range"):
+        raise ValueError
+    out = {}
+    for part in ("include", "exclude"):
+        items = v.get(part) or []
+        if not isinstance(items, list) or len(items) > RANGE_MAX_ITEMS:
+            raise ValueError
+        conv_items = []
+        for it in items:
+            if isinstance(it, dict):
+                if set(it) - {"from", "to"} or (it.get("from") in (None, "") and it.get("to") in (None, "")):
+                    raise ValueError
+                conv_items.append({k: conv(it[k]) for k in ("from", "to") if it.get(k) not in (None, "")})
+            elif it in (None, ""):
+                raise ValueError
+            else:
+                conv_items.append(conv(it))
+        out[part] = conv_items
+    return out
+
+
+def _range_part(column, items, params):
+    """One side of a range as SQL with parameters: = ANY($n) for the values, BETWEEN / >= / <= for intervals."""
+    terms = []
+    values = [x for x in items if not isinstance(x, dict)]
+    if values:
+        params.append(values)
+        terms.append(f"{column} = ANY(${len(params)})")
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        if "from" in it and "to" in it:
+            params.extend([it["from"], it["to"]])
+            terms.append(f"{column} BETWEEN ${len(params) - 1} AND ${len(params)}")
+        elif "from" in it:
+            params.append(it["from"])
+            terms.append(f"{column} >= ${len(params)}")
+        else:
+            params.append(it["to"])
+            terms.append(f"{column} <= ${len(params)}")
+    return terms
+
+
+def range_sql(column, value, params):
+    """Spec 081 (D6): the condition of a range parameter on `column`, with its values appended to `params` (never
+    pasted into the text). Empty range = every row. Example:
+        p = [company]; where = ana.range_sql("c.code", customers, p)
+        ana.sql(f"SELECT … FROM base.party c WHERE c.company_id = $1 AND {where}", *p)"""
+    if not isinstance(column, str) or not _COLUMN.fullmatch(column):
+        raise Error("INVALID_PARAMETER", f"range_sql: coluna inválida: {column!r}")
+    if not isinstance(params, list):
+        raise Error("INVALID_PARAMETER", "range_sql: params deve ser a lista de parâmetros da consulta")
+    value = value if isinstance(value, dict) else _to_range(value or [])
+    include = _range_part(column, value.get("include") or [], params)
+    exclude = _range_part(column, value.get("exclude") or [], params)
+    sql = "(" + " OR ".join(include) + ")" if include else "TRUE"
+    if exclude:
+        sql += f" AND NOT COALESCE(({' OR '.join(exclude)}), false)"        # a NULL column is not "excepted"
+    return f"({sql.strip()})"
+
+
 PARAM_TYPES = {
     "int": _to_int,
     "float": float,
@@ -1230,6 +1333,7 @@ PARAM_TYPES = {
     "list": _to_list,
     "dict": _to_dict,
     "condition": _to_condition,
+    "range": _to_range,
 }
 
 
@@ -1260,7 +1364,197 @@ def _check_rows(name, spec, rows):
                 raise ParamError(f"{label}, linha {i}: {cs.get('label') or col} não é do tipo {cs.get('type', 'str')}") from None
 
 
+# ---------------------------------------------------------------------------
+# Restricted rule (spec 020, RF-020-14) — the same answers as ana_flows:condition/2, util.conditions and the
+# Studio (spec 081, D2): checked by all of them against tests/fixtures/conditions_cases.json.
+# ---------------------------------------------------------------------------
+
+def _c_num(v):
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return v
+    if isinstance(v, str):
+        try:
+            return int(v)
+        except ValueError:
+            try:
+                return float(v)
+            except ValueError:
+                return None
+    if isinstance(v, decimal.Decimal):
+        return float(v)
+    return None
+
+
+def _c_text(v):
+    if v is None:
+        return ""
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, float) and v.is_integer():
+        return repr(v)
+    return str(v)
+
+
+def _c_same(a, b):
+    x, y = _c_num(a), _c_num(b)
+    if x is not None and y is not None:
+        return x == y
+    return _c_text(a) == _c_text(b)
+
+
+def _c_blank(v):
+    return v is None or v == "" or v == []
+
+
+def _c_compare(op, x, y):
+    return {"<": x < y, "<=": x <= y, ">": x > y, ">=": x >= y}.get(op, False)
+
+
+def _c_rule(r, facts):
+    if not isinstance(r, dict):
+        return False
+    a, op, v = facts.get(r.get("field")), r.get("op"), r.get("value")
+    if op == "empty":
+        return _c_blank(a)
+    if op == "not_empty":
+        return not _c_blank(a)
+    if op in ("in", "not_in") and isinstance(v, list):
+        hit = any(_c_same(a, x) for x in v)
+        return hit if op == "in" else not hit
+    if op == "=":
+        return _c_same(a, v)
+    if op == "!=":
+        return not _c_same(a, v)
+    if op in ("contains", "not_contains"):
+        hit = _c_text(v).lower() in _c_text(a).lower()
+        return hit if op == "contains" else not hit
+    if op == "starts":
+        return _c_text(a).lower().startswith(_c_text(v).lower())
+    if op == "between" and isinstance(v, list) and len(v) == 2:
+        x, lo, hi = _c_num(a), _c_num(v[0]), _c_num(v[1])
+        if None not in (x, lo, hi):
+            return min(lo, hi) <= x <= max(lo, hi)
+        return not _c_blank(a) and _c_text(v[0]) <= _c_text(a) <= _c_text(v[1])
+    if op not in ("<", "<=", ">", ">="):
+        return False
+    x, y = _c_num(a), _c_num(v)
+    if x is not None and y is not None:
+        return _c_compare(op, x, y)
+    if isinstance(a, str) and isinstance(v, str) and a != "":
+        return _c_compare(op, a, v)          # ISO dates compare as text
+    return False
+
+
+def condition_holds(cond, facts):
+    if isinstance(cond, list):
+        return all(_c_rule(r, facts) for r in cond)
+    if not isinstance(cond, dict):
+        return False
+    any_ = [c for c in cond.get("any") or [] if isinstance(c, list)]
+    except_ = [r for r in cond.get("except") or [] if isinstance(r, dict)]
+    return ((not any_ or any(all(_c_rule(r, facts) for r in c) for c in any_))
+            and not any(_c_rule(r, facts) for r in except_))
+
+
+# ---------------------------------------------------------------------------
+# Parameters (spec 005; spec 081: fields that depend on others, declared limits)
+# ---------------------------------------------------------------------------
+
+PATTERN_MAX = 200
+_PATTERNS = {}
+
+
+def _fact(v):
+    """A converted value as the rule reads it (JSON-like): dates in ISO, decimals as text."""
+    if isinstance(v, (datetime.date, datetime.time)):
+        return v.isoformat()
+    if isinstance(v, decimal.Decimal):
+        return str(v)
+    return v
+
+
+def _shown(v):
+    """A value in the person's words (Brazilian notation)."""
+    if isinstance(v, datetime.datetime):
+        return v.strftime("%d/%m/%Y %H:%M")
+    if isinstance(v, datetime.date):
+        return v.strftime("%d/%m/%Y")
+    if isinstance(v, (int, float, decimal.Decimal)) and not isinstance(v, bool):
+        t = format(v, ",f") if isinstance(v, decimal.Decimal) else f"{v:,}"
+        return t.replace(",", "X").replace(".", ",").replace("X", ".")
+    return str(v)
+
+
+def _hidden_fields(declaration, facts):
+    """Fields whose show_when does not hold; a hidden field counts as empty for the others (until stable)."""
+    hidden = set()
+    for _ in range(len(declaration) + 1):
+        seen = {k: (None if k in hidden else v) for k, v in facts.items()}
+        now = {name for name, spec in declaration.items()
+               if isinstance(spec, dict) and spec.get("show_when") is not None
+               and not condition_holds(spec["show_when"], seen)}
+        if now == hidden:
+            return hidden
+        hidden = now
+    return hidden
+
+
+def _check_limits(name, spec, value, out, declaration, conv):
+    label = spec.get("label") or name
+    own = spec.get("message")
+    for key, below in (("min", True), ("max", False)):
+        lim = spec.get(key)
+        if lim is None:
+            continue
+        if isinstance(lim, dict) and "field" in lim:
+            other = lim["field"]
+            bound = out.get(other)
+            if bound is None:
+                continue
+            what = (declaration.get(other) or {}).get("label") or other
+        else:
+            try:
+                bound = conv(lim)
+            except (ValueError, TypeError, decimal.InvalidOperation):
+                raise ParamError(f"{label}: limite {key} inválido na declaração", name) from None
+            what = _shown(bound)
+        try:
+            wrong = value < bound if below else value > bound
+        except TypeError:
+            raise ParamError(f"{label}: limite {key} não é comparável com o valor", name) from None
+        if wrong:
+            if own:
+                raise ParamError(own, name)
+            dated = isinstance(value, (datetime.date, datetime.time))
+            if below:
+                raise ParamError(f"{label} não pode ser antes de {what}" if dated else f"{label} deve ser no mínimo {what}", name)
+            raise ParamError(f"{label} não pode ser depois de {what}" if dated else f"{label} deve ser no máximo {what}", name)
+    if isinstance(value, str):
+        n = len(value)
+        if spec.get("min_length") is not None and n < int(spec["min_length"]):
+            raise ParamError(own or f"{label} precisa de pelo menos {int(spec['min_length'])} caracteres", name)
+        if spec.get("max_length") is not None and n > int(spec["max_length"]):
+            raise ParamError(own or f"{label} aceita no máximo {int(spec['max_length'])} caracteres", name)
+        pattern = spec.get("pattern")
+        if pattern:
+            rx = _PATTERNS.get(pattern)
+            if rx is None:
+                if not isinstance(pattern, str) or len(pattern) > PATTERN_MAX:
+                    raise ParamError(f"{label}: padrão inválido na declaração", name)
+                try:
+                    rx = _PATTERNS[pattern] = re.compile(pattern)
+                except re.error:
+                    raise ParamError(f"{label}: padrão inválido na declaração", name) from None
+            if not rx.fullmatch(value):
+                raise ParamError(own or f"{label} não está no formato esperado", name)
+
+
 def validate_params(declaration, received):
+    """Converts and checks the parameters before main (spec 081, D1: the one place that decides — the screen only
+    warns early). Order: types; show_when (a hidden field's value is dropped, D3); required and required_when;
+    limits; choices."""
     if declaration is None:
         return dict(received)
     if not isinstance(declaration, dict):
@@ -1268,30 +1562,49 @@ def validate_params(declaration, received):
     unknown = set(received) - set(declaration)
     if unknown:
         raise ParamError("parâmetros desconhecidos: " + ", ".join(sorted(unknown)))
-    out = {}
+    values = {}
     for name, spec in declaration.items():
         spec = spec or {}
         kind = spec.get("type", "str")
         if name not in received or received[name] is None:
-            if spec.get("required"):
-                raise ParamError(f"parâmetro obrigatório ausente: {name}")
-            if "default" in spec:
-                out[name] = spec["default"]
             continue
         conv = PARAM_TYPES.get(kind)
         if conv is None:
             raise ParamError(f"tipo desconhecido para {name}: {kind}")
         try:
-            out[name] = conv(received[name])
-        except (ValueError, TypeError, decimal.InvalidOperation):
-            raise ParamError(f"parâmetro {name} não é do tipo {kind}") from None
-        if kind == "list" and isinstance(spec.get("columns"), dict):
+            values[name] = _to_range(received[name], spec) if kind == "range" else conv(received[name])
+        except (ValueError, TypeError, decimal.InvalidOperation, json.JSONDecodeError):
+            raise ParamError(f"parâmetro {spec.get('label') or name} não é do tipo {kind}", name) from None
+    ruled = any(isinstance(sp, dict) and (sp.get("show_when") is not None or sp.get("required_when") is not None)
+                for sp in declaration.values())
+    facts = {name: _fact(values.get(name, (declaration[name] or {}).get("default"))) for name in declaration} if ruled else {}
+    hidden = _hidden_fields(declaration, facts) if ruled else set()
+    seen = {k: (None if k in hidden else v) for k, v in facts.items()}
+    out = {}
+    for name, spec in declaration.items():
+        spec = spec or {}
+        if name in hidden or name not in values:
+            if name not in hidden and (spec.get("required") or (
+                    spec.get("required_when") is not None and condition_holds(spec["required_when"], seen))):
+                label = spec.get("label")
+                raise ParamError(f"informe {label}" if label else f"parâmetro obrigatório ausente: {name}", name)
+            if "default" in spec:
+                out[name] = spec["default"]
+            continue
+        out[name] = values[name]
+        if spec.get("type", "str") == "list" and isinstance(spec.get("columns"), dict):
             _check_rows(name, spec, out[name])
+    for name, spec in declaration.items():
+        spec = spec or {}
+        if name not in values or name in hidden:
+            continue
+        if any(spec.get(k) is not None for k in ("min", "max", "min_length", "max_length", "pattern")):
+            _check_limits(name, spec, out[name], out, declaration, PARAM_TYPES[spec.get("type", "str")])
         choices = spec.get("choices")
         if choices:
             allowed = [c[0] if isinstance(c, (list, tuple)) else c for c in choices]
             if out[name] not in allowed:
-                raise ParamError(f"parâmetro {name}: valor fora das opções ({', '.join(map(str, allowed))})")
+                raise ParamError(f"parâmetro {name}: valor fora das opções ({', '.join(map(str, allowed))})", name)
     return out
 
 
@@ -1533,6 +1846,65 @@ class Coverage:
 TEST_NAME = re.compile(r"^test_[a-z0-9_]{1,60}$")
 
 
+CHECK_SQL_TIMEOUT_MS = 2000
+_WRITES_SQL = ("SELECT COALESCE(sum(n_tup_ins + n_tup_upd + n_tup_del), 0)::bigint AS n "
+               "FROM pg_stat_xact_all_tables")
+
+
+def _check_items(items, kind):
+    out = []
+    for it in items or []:
+        if isinstance(it, dict) and it.get("message"):
+            out.append({"field": it.get("field"), "message": str(it["message"])[:500]})
+        elif isinstance(it, str) and it:
+            out.append({"field": None, "message": it[:500]})
+        else:
+            raise Error("INVALID_CHECK", f"check: cada item de {kind} é um texto ou {{field, message}}")
+    return out[:50]
+
+
+def run_check(fn, params, channel):
+    """Spec 081 (D5): the routine's own check, only reading — inside a SAVEPOINT that is always rolled back, with a
+    short statement timeout, the core reachable only for reading, and any row written detected and refused.
+    Returns {"errors": [{field, message}], "warnings": [...]}."""
+    name = channel.request("savepoint", {"action": "create"})
+    channel.check_only = True
+    try:
+        channel.request("sql", {"sql": f"SET LOCAL statement_timeout = {CHECK_SQL_TIMEOUT_MS}", "params": []})
+        before = channel.request("sql", {"sql": _WRITES_SQL, "params": []})
+        r = fn(**params)
+        after = channel.request("sql", {"sql": _WRITES_SQL, "params": []})
+    finally:
+        channel.check_only = False
+        channel.request("savepoint", {"action": "rollback", "name": name})   # also undoes SET LOCAL
+    if build_rows(after)[0]["n"] != build_rows(before)[0]["n"]:
+        raise Error("CHECK_WRITES", "a conferência da rotina (check) não pode gravar")
+    if r is None:
+        return {"errors": [], "warnings": []}
+    if not isinstance(r, dict):
+        raise Error("INVALID_CHECK", "check devolve None ou {errors, warnings}")
+    return {"errors": _check_items(r.get("errors"), "errors"), "warnings": _check_items(r.get("warnings"), "warnings")}
+
+
+def own_check(module_globals):
+    """The routine's check is a function written in the program itself — never one imported with that name
+    (util.tax_id has a check(value) of its own)."""
+    fn = module_globals.get("check")
+    code = getattr(fn, "__code__", None)
+    return fn if callable(fn) and code is not None and code.co_filename == module_globals.get("__file__") else None
+
+
+def check_entry(module_globals, raw, channel):
+    """The screen's question (POST /api/programs/:name/check): the declared rules and the routine's check, as field
+    errors — never main."""
+    try:
+        params = validate_params(module_globals.get("PARAMS"), raw or {})
+    except ParamError as e:
+        return {"errors": [{"field": (e.data or {}).get("field"), "message": e.message}], "warnings": []}
+    fn = own_check(module_globals)
+    return run_check(fn, params, channel) if fn else {"errors": [], "warnings": []}
+
+
 def run_entry(entry, module_globals):
     """Spec 064 (D4): the declared cases (TESTS) and the test functions, or one test function run in place of main."""
     if entry == "__list_tests__":
@@ -1594,6 +1966,11 @@ def run(channel, msg, output_limit):
             debugger.run_debugged(lambda: exec(code, module_globals))
         else:
             exec(code, module_globals)
+        if entry == "__check__":
+            result = check_entry(module_globals, msg.get("params"), channel)
+            output.flush()
+            channel.send({"type": "end", "ok": True, "result": to_json_safe(result), "coverage": None})
+            return
         if entry:
             result = run_entry(entry, module_globals)
             if coverage:
@@ -1606,6 +1983,13 @@ def run(channel, msg, output_limit):
         if not callable(main):
             raise Error("NO_MAIN", "o programa não define main(**params)")
         params = validate_params(module_globals.get("PARAMS"), msg.get("params") or {})
+        if own_check(module_globals):
+            checked = run_check(own_check(module_globals), params, channel)
+            if checked["errors"]:
+                first = checked["errors"][0]
+                raise Error("INVALID_PARAMETER", first["message"], {"field": first["field"], "errors": checked["errors"]})
+            for w in checked["warnings"]:
+                ana_mod.log(w["message"], "warning")
         if debugger:
             result = debugger.run_debugged(lambda: main(**params), bool(msg.get("stop_on_entry")))
         else:
@@ -1704,7 +2088,7 @@ def inspect(channel, msg):
     import ast
     source = msg.get("source", "")
     resp = {"type": "inspection", "ok": True, "params": None,
-            "docs": None, "error": None, "has_main": False}
+            "docs": None, "error": None, "has_main": False, "has_check": False}
     try:
         tree = ast.parse(source)
     except SyntaxError as e:
@@ -1713,6 +2097,8 @@ def inspect(channel, msg):
         return
     resp["docs"] = ast.get_docstring(tree)
     for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name == "check":
+            resp["has_check"] = True          # spec 081 (D5): written in the program, never imported
         if isinstance(node, ast.FunctionDef) and node.name == "main":
             resp["has_main"] = True
             if not resp["docs"]:
@@ -1909,6 +2295,30 @@ def lint_sql(tree, source=""):
                          "suggestion": suggestion, "sql": " ".join(text.split())[:200],
                          "tables": sorted({t.lower() for t in TABLE_RE.findall(text)})})
 
+    # Spec 081 (D6): text made by ana.range_sql holds only $n placeholders and a checked column — safe to join.
+    def is_range_sql(n):
+        return isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "range_sql" \
+            and isinstance(n.func.value, ast.Name) and n.func.value.id == "ana"
+    safe_names = {t.id for n in ast.walk(tree) if isinstance(n, ast.Assign) and is_range_sql(n.value)
+                  for t in n.targets if isinstance(t, ast.Name)}
+    unsafe_names = {t.id for n in ast.walk(tree) if isinstance(n, (ast.Assign, ast.AugAssign, ast.AnnAssign))
+                    and not (isinstance(n, ast.Assign) and is_range_sql(n.value))
+                    for t in (n.targets if isinstance(n, ast.Assign) else [n.target]) if isinstance(t, ast.Name)}
+    safe_names -= unsafe_names                       # a name also assigned from something else is not safe
+
+    def dynamic_parts(arg):
+        if isinstance(arg, ast.JoinedStr):
+            return [v.value for v in arg.values if isinstance(v, ast.FormattedValue)]
+        if isinstance(arg, ast.BinOp):
+            return dynamic_parts(arg.left) + dynamic_parts(arg.right)
+        if isinstance(arg, ast.Constant):
+            return []
+        return [arg]
+
+    def only_range_sql(arg):
+        parts = dynamic_parts(arg)
+        return bool(parts) and all(is_range_sql(x) or isinstance(x, ast.Name) and x.id in safe_names for x in parts)
+
     def visit(node, in_loop, params=frozenset()):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
             a = node.args
@@ -1925,7 +2335,9 @@ def lint_sql(tree, source=""):
                     or isinstance(arg, ast.Call) and isinstance(arg.func, ast.Attribute) and arg.func.attr == "format":
                 text = _literal_parts(arg)
                 used = {n.id for n in ast.walk(arg) if isinstance(n, ast.Name)}
-                if used & params:
+                if (isinstance(arg, (ast.JoinedStr, ast.BinOp))) and only_range_sql(arg):
+                    pass
+                elif used & params:
                     add(node, "dynamic_sql", "serious",
                         "Valor recebido pela função entra no texto do SQL: risco de injeção de SQL e o plano não é reaproveitado.",
                         "Passe os valores como parâmetros ($1, $2…); para nomes de colunas, escolha de uma lista fixa.", text)
@@ -1979,7 +2391,7 @@ CATEGORY = {"dynamic_sql": "security", "hardcoded_secret": "security", "eval_exe
             "no_where": "robustness", "swallowed_exception": "robustness", "generic_error": "robustness",
             "endless_loop": "robustness",
             "error_code": "standards", "param_label": "standards", "foreign_terms": "standards",
-            "write_in_loop": "disk"}
+            "write_in_loop": "disk", "param_rule": "robustness", "check_writes": "robustness"}
 SEVERITY_ORDER = {"info": 0, "warning": 1, "serious": 2, "critical": 3}
 SECRET_NAME_RE = re.compile(r"(passw|passwd|senha|secret|segredo|token|api_?key|private_?key|credential)", re.I)
 FORBIDDEN_MODULES = {"os", "subprocess", "socket", "shutil", "urllib", "http", "requests", "ctypes", "multiprocessing",
@@ -1994,6 +2406,88 @@ FOREIGN_TERMS_RE = re.compile(r"\b(ABAP|BAPI|IDoc|mandante|LUW|transaction code|
 def fingerprint(rule, line_text):
     import hashlib
     return hashlib.sha1((rule + "|" + " ".join(line_text.split())).encode()).hexdigest()[:16]
+
+
+def _cond_fields(cond):
+    """The fields a restricted rule reads."""
+    if isinstance(cond, list):
+        return [r.get("field") for r in cond if isinstance(r, dict)]
+    if isinstance(cond, dict):
+        return [r.get("field") for c in cond.get("any") or [] if isinstance(c, list) for r in c if isinstance(r, dict)] + \
+               [r.get("field") for r in cond.get("except") or [] if isinstance(r, dict)]
+    return [None]
+
+
+def params_rule_problems(dict_node):
+    """Spec 081 (D8): [(key node, message)] for the declared rules of PARAMS that cannot work."""
+    import ast
+    try:
+        decl = ast.literal_eval(dict_node)
+    except (ValueError, SyntaxError):
+        return []
+    if not isinstance(decl, dict):
+        return []
+    keys = {k.value: k for k in dict_node.keys if isinstance(k, ast.Constant)}
+    out = []
+    deps = {}
+    for name, spec in decl.items():
+        if not isinstance(spec, dict):
+            continue
+        node = keys.get(name)
+        for rule in ("show_when", "required_when"):
+            if spec.get(rule) is None:
+                continue
+            fields = _cond_fields(spec[rule])
+            for f in fields:
+                if f not in decl:
+                    out.append((node, f"{name}: {rule} cita o campo {f!r}, que não existe em PARAMS"))
+                elif f == name:
+                    out.append((node, f"{name}: {rule} depende do próprio campo"))
+            if rule == "show_when":
+                deps[name] = {f for f in fields if f in decl and f != name}
+        if spec.get("required") and spec.get("required_when") is not None:
+            out.append((node, f"{name}: required_when num campo que já é obrigatório"))
+        pattern = spec.get("pattern")
+        if pattern is not None:
+            if not isinstance(pattern, str) or len(pattern) > PATTERN_MAX:
+                out.append((node, f"{name}: pattern deve ser um texto de até {PATTERN_MAX} caracteres"))
+            else:
+                try:
+                    re.compile(pattern)
+                except re.error as e:
+                    out.append((node, f"{name}: pattern inválido ({e})"))
+        for k in ("min", "max"):
+            lim = spec.get(k)
+            if isinstance(lim, dict) and lim.get("field") not in decl:
+                out.append((node, f"{name}: {k} cita o campo {lim.get('field')!r}, que não existe em PARAMS"))
+        lo, hi = spec.get("min"), spec.get("max")
+        if lo is not None and hi is not None and not isinstance(lo, dict) and not isinstance(hi, dict):
+            try:
+                if PARAM_TYPES.get(spec.get("type", "str"), str)(lo) > PARAM_TYPES.get(spec.get("type", "str"), str)(hi):
+                    out.append((node, f"{name}: min maior que max"))
+            except (ValueError, TypeError, decimal.InvalidOperation):
+                out.append((node, f"{name}: min ou max não é do tipo {spec.get('type', 'str')}"))
+    # A cycle of show_when (A shows by B, B by A) never settles.
+    state = {}
+
+    def visit(n, path):
+        if state.get(n) == 1:
+            return path[path.index(n):] + [n]
+        if state.get(n) == 2:
+            return None
+        state[n] = 1
+        for d in deps.get(n, ()):
+            cyc = visit(d, path + [n])
+            if cyc:
+                return cyc
+        state[n] = 2
+        return None
+    for n in deps:
+        cyc = visit(n, [])
+        if cyc:
+            out.append((keys.get(cyc[0]), "show_when circular: " + " → ".join(cyc)))
+            break
+    return out
 
 
 def lint_program(tree, source=""):
@@ -2098,6 +2592,17 @@ def lint_program(tree, source=""):
                 if isinstance(v, ast.Dict) and not any(isinstance(x, ast.Constant) and x.value == "label" for x in v.keys):
                     add(k or node, "param_label", "info", "Parâmetro sem rótulo: a tela mostra o nome técnico.",
                         "Inclua \"label\": \"texto para a pessoa\".")
+        # ---------------- declared screen rules (spec 081, D8)
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "PARAMS" for t in node.targets) \
+                and isinstance(node.value, ast.Dict):
+            for problem in params_rule_problems(node.value):
+                add(problem[0] or node, "param_rule", "serious", problem[1],
+                    "Corrija a regra: ela vale na tela, na API, no agendador e no assistente.")
+        if isinstance(node, ast.FunctionDef) and node.name == "check" and node in tree.body:
+            writing = program_effects(tree)[0]
+            if "check" in writing:
+                add(node, "check_writes", "critical", "A conferência da rotina (check) grava: ela roda a cada pausa na digitação e antes de main.",
+                    "check só lê e devolve {errors, warnings}; grave em main.")
     for n, text in enumerate(lines, start=1):
         if FOREIGN_TERMS_RE.search(text) and "foreign_terms" not in accepted.get(n, ()) and "foreign_terms" not in accepted.get(n - 1, ()):
             extra.append({"line": n, "rule": "foreign_terms", "severity": "warning",

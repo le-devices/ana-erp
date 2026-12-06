@@ -12,7 +12,7 @@ PARAMS = {
     "key": {"type": "str", "label": "chave do documento (ou parte dela)", "order": 1},
     "cnpj": {"type": "str", "label": "CNPJ do emitente", "order": 2},
     "date_from": {"type": "date", "label": "de", "order": 3},
-    "date_to": {"type": "date", "label": "até", "order": 4},
+    "date_to": {"min": {"field": "date_from"}, "type": "date", "label": "até", "order": 4},
     "status": {"type": "str", "label": "situação", "order": 5,
                "choices": [["authorized", "autorizado"], ["rejected", "rejeitado"], ["failed", "não pôde ir"]]},
     "obligation": {"type": "str", "label": "obrigação (nfe, nfse…)", "order": 6},
@@ -27,7 +27,7 @@ def main(key=None, cnpj=None, date_from=None, date_to=None, status=None, obligat
     end = date_to or ana.sql_value("SELECT current_date")
     start = date_from or (end - datetime.timedelta(days=90))
     if start > end:
-        raise ana.ParamError("o início vem antes do fim")
+        raise ana.ParamError("o fim vem antes do início")
     digits = "".join(ch for ch in (cnpj or "") if ch.isdigit())
     if cnpj and len(digits) != 14:
         raise ana.ParamError("CNPJ com 14 dígitos")

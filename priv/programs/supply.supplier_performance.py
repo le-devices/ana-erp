@@ -8,14 +8,18 @@ import datetime
 
 PARAMS = {
     "start": {"type": "date", "label": "de (vazio = últimos 12 meses)"},
-    "end": {"type": "date", "label": "até (vazio = hoje)"},
-    "supplier": {"type": "int", "label": "fornecedor", "lookup": {"program": "supply.lookup", "params": {"kind": "suppliers"}}},
+    "end": {"min": {"field": "start"}, "type": "date", "label": "até (vazio = hoje)"},
+    # Spec 081 (D6): one supplier, several, or all but some — one value still works (variants, schedules, the API).
+    "supplier": {"type": "range", "of": "int", "label": "fornecedores (vazio = todos)",
+                 "lookup": {"program": "supply.lookup", "params": {"kind": "suppliers"}}},
 }
 
 
 def main(start=None, end=None, supplier=None):
     end = end or datetime.date.today()
     start = start or end - datetime.timedelta(days=365)
+    p = [start, end]
+    suppliers = ana.range_sql("o.supplier_id", supplier, p)
     rows = ana.sql(
         "WITH rl AS (SELECT r.order_id, rl.order_line, max(r.received_at)::date AS last_date, "
         "              sum(rl.quantity) AS qty, sum(rl.quantity * rl.price) / sum(rl.quantity) AS avg_price "
@@ -24,7 +28,7 @@ def main(start=None, end=None, supplier=None):
         "lines AS (SELECT o.supplier_id, l.quantity, l.price, l.promised_date, o.sent_at::date AS sent, rl.last_date, "
         "            rl.qty, rl.avg_price, l.received_qty >= l.quantity AS complete "
         "          FROM rl JOIN supply.purchase_order_line l ON l.order_id = rl.order_id AND l.line = rl.order_line "
-        "          JOIN supply.purchase_order o ON o.id = l.order_id WHERE $3::int IS NULL OR o.supplier_id = $3) "
+        "          JOIN supply.purchase_order o ON o.id = l.order_id WHERE " + suppliers + ") "
         "SELECT p.name, count(*) AS lines, "
         "  round(100.0 * count(*) FILTER (WHERE complete AND (promised_date IS NULL OR last_date <= promised_date)) "
         "        / NULLIF(count(*) FILTER (WHERE complete), 0), 1) AS on_time_pct, "
@@ -34,7 +38,7 @@ def main(start=None, end=None, supplier=None):
         "  count(*) FILTER (WHERE avg_price <> price) AS price_divergences, "
         "  round(sum(qty * avg_price), 2) AS purchased "
         "FROM lines JOIN base.party p ON p.id = lines.supplier_id GROUP BY p.name ORDER BY purchased DESC NULLS LAST",
-        start, end, supplier)
+        *p)
     table = [{"fornecedor": r["name"], "linhas recebidas": r["lines"], "no prazo %": r["on_time_pct"],
               "prazo real (dias)": r["actual_days"], "prazo prometido (dias)": r["promised_days"],
               "divergências de quantidade": r["qty_divergences"], "divergências de preço": r["price_divergences"],

@@ -82,6 +82,7 @@ Tarefas adiadas já concluídas (ordem acordada em out/2026): T-017-05b ✓, T-0
 21c0. ✓ Issue #57 (04/12/2026, PR #60): data e hora sem fuso enviada a um timestamptz era lida como UTC (3 h antes no Brasil; a agenda de campo marcava errado) — agora no fuso da instalação, na ida e na volta; o uso simulado agenda o técnico depois da última janela
 21c1. ✓ 079 fase 1 (PR #61, 05/12/2026; fase 2 — T-079-07..09, do documento às mensagens e rotinas do produto — vai junto da 059) — registro da execução (`specs/079-execution-log`): mensagens com nível e documento, contagens e pior nível na lista de execuções, contadores que filtram, resumo do lote — antes da 059, para os documentos fiscais já nascerem com o registro (pedido do dono do produto em 04/12/2026)
 21c2. ✓ 080 fase 1 (PR #63, 05/12/2026; fase 2 — T-080-08..11, retorno de boleto e cartão, saídas, seleção em massa, navegação título ↔ recebimento — depois da 072 fase 2) — 080 — recebimentos identificados (`specs/080-identified-receipts`): um registro por transação (sem duplicar), pagador e identificadores do PIX, boleto e cartão, motivo da parada com a ação que resolve, reprocessamento automático pelo evento, lista rápida — depois da 079, que registra cada reprocessamento (pedido do dono do produto em 04/12/2026)
+21c3. 081 — telas declarativas (`specs/081-declarative-screens`): fase 1 (campos que dependem, limites, conferência só leitura, faixas, verificador) agora, enquanto a 072 fase 2 espera o e-CPF A1; fase 2 (campos da empresa em documentos por ponto de extensão) depois da 072 fase 2 e antes da 080 fase 2 (pedido do dono do produto em 05/12/2026)
 21d. 059 — documentos fiscais eletrônicos (`specs/059-electronic-invoices`): NFS-e nacional primeiro; NF-e e NFC-e depois da 049 fase 2
 21e. 073 — folha de pagamento, fase 1 (`specs/073-payroll`); casos de teste conferidos por um especialista antes da primeira instalação com empregados
 21f. 074 — eSocial, DCTFWeb e FGTS Digital (`specs/074-esocial`)
@@ -112,7 +113,7 @@ Fora da fila atual acima, escolha o **primeiro item da lista cuja `tasks.md` ain
    - `docker run --rm -v $PWD:/app -w /app erlang:27 rebar3 compile` (sem avisos; `warnings_as_errors` está ligado)
    - `docker run --rm -v $PWD:/app -v ana-plt:/root/.cache/rebar3 -w /app erlang:27 sh -c 'rebar3 eunit && rebar3 dialyzer'`
    - `python3 -m unittest discover -s tests/runtime`
-   - `python3 -m unittest discover -s tests/integration` (rode duas vezes: deve repetir sem falhas)
+   - `python3 -m unittest discover -s tests/integration` (rode duas vezes: deve repetir sem falhas). Nesta máquina (L-024): só as classes do item, com `nice`, `sensors` entre rodadas (parar acima de 90 °C); a bateria inteira roda no CI. Mudou `priv/python` ou `priv/www`: `up -d --build`, não `restart`
    - `python3 -m unittest discover -s tests/trails` (trilhas de processo de ponta a ponta: conciliações iguais antes e depois)
    - `docker run --rm --network host -v $PWD/tests/studio:/t -w /t node:22-alpine sh -c "npm i --silent --no-save jsdom@24 >/dev/null 2>&1 && node smoke.mjs"`
    - `tests/cluster/run.sh` (dois nós: agendamento exatamente uma vez, troca de líder, distribuição Erlang)

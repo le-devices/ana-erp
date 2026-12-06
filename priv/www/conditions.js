@@ -205,5 +205,53 @@
     };
   }
 
-  window.AnaConditions = { builder, describe, normalize, compact, OPS };
+  // Evaluation (spec 081, D2): the same answers as the core (ana_flows:condition/2), the runtime and util.conditions —
+  // checked by all of them against tests/fixtures/conditions_cases.json. The screen uses it to show and require
+  // fields while the person types; the runtime decides.
+  const NUMERIC = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+  function num(v) {
+    if (typeof v === "boolean" || v === null || v === undefined) return null;
+    if (typeof v === "number") return Number.isFinite(v) ? v : null;
+    if (typeof v === "string") { const t = v.trim(); return NUMERIC.test(t) ? Number(t) : null; }
+    return null;
+  }
+  const text = (v) => (v === null || v === undefined ? "" : typeof v === "boolean" ? (v ? "true" : "false") : String(v));
+  function same(a, b) { const x = num(a), y = num(b); return x !== null && y !== null ? x === y : text(a) === text(b); }
+  const blank = (v) => v === null || v === undefined || v === "" || (Array.isArray(v) && v.length === 0);
+  function cmp(op, x, y) { return op === "<" ? x < y : op === "<=" ? x <= y : op === ">" ? x > y : op === ">=" ? x >= y : false; }
+  function ruleHolds(r, facts) {
+    if (!r || typeof r !== "object" || Array.isArray(r)) return false;
+    const a = Object.prototype.hasOwnProperty.call(facts, r.field) ? facts[r.field] : null;
+    const op = r.op, v = r.value;
+    if (op === "empty") return blank(a);
+    if (op === "not_empty") return !blank(a);
+    if ((op === "in" || op === "not_in") && Array.isArray(v)) { const hit = v.some((x) => same(a, x)); return op === "in" ? hit : !hit; }
+    if (op === "=") return same(a, v);
+    if (op === "!=") return !same(a, v);
+    if (op === "contains" || op === "not_contains") {
+      const hit = text(a).toLowerCase().includes(text(v).toLowerCase());
+      return op === "contains" ? hit : !hit;
+    }
+    if (op === "starts") return text(a).toLowerCase().startsWith(text(v).toLowerCase());
+    if (op === "between" && Array.isArray(v) && v.length === 2) {
+      const x = num(a), lo = num(v[0]), hi = num(v[1]);
+      if (x !== null && lo !== null && hi !== null) return Math.min(lo, hi) <= x && x <= Math.max(lo, hi);
+      return !blank(a) && text(v[0]) <= text(a) && text(a) <= text(v[1]);
+    }
+    if (!["<", "<=", ">", ">="].includes(op)) return false;
+    const x = num(a), y = num(v);
+    if (x !== null && y !== null) return cmp(op, x, y);
+    if (typeof a === "string" && typeof v === "string" && a !== "") return cmp(op, a, v);   // ISO dates as text
+    return false;
+  }
+  function holds(cond, facts) {
+    facts = facts || {};
+    if (Array.isArray(cond)) return cond.every((r) => ruleHolds(r, facts));
+    if (!cond || typeof cond !== "object") return false;
+    const any = (cond.any || []).filter(Array.isArray);
+    const except = (cond.except || []).filter((r) => r && typeof r === "object" && !Array.isArray(r));
+    return (!any.length || any.some((c) => c.every((r) => ruleHolds(r, facts)))) && !except.some((r) => ruleHolds(r, facts));
+  }
+
+  window.AnaConditions = { builder, describe, normalize, compact, holds, OPS };
 })();

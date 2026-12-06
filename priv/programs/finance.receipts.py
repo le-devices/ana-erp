@@ -23,7 +23,7 @@ PARAMS = {
                            ["deposit", "depósito"], ["other", "outro"]]},
     "bank_account": {"type": "str", "label": "conta", "lookup": {"program": "finance.lookup", "params": {"kind": "bank_accounts"}}},
     "start": {"type": "date", "label": "de"},
-    "end": {"type": "date", "label": "até"},
+    "end": {"min": {"field": "start"}, "type": "date", "label": "até"},
     "page": {"type": "int", "default": 1, "label": "página"},
 }
 PAGE = 100

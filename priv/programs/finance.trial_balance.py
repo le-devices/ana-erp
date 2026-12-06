@@ -5,7 +5,7 @@ from ana_lib.util.format import money
 
 PARAMS = {
     "start": {"type": "date", "label": "de"},
-    "end": {"type": "date", "label": "até"},
+    "end": {"min": {"field": "start"}, "type": "date", "label": "até"},
     "cost_center": {"type": "str", "label": "centro de custo (com os filhos)",
                     "lookup": {"program": "finance.lookup", "params": {"kind": "cost_centers"}}},
 }
