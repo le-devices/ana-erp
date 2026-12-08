@@ -180,6 +180,11 @@ jobs:
           docker compose logs --tail 200
           exit 1
 
+      # P22 (21c4, L-026): long transactions and lock waits are recorded in every run, green or red.
+      - name: Start the session watch
+        if: matrix.suite == 'integration' || matrix.suite == 'trails'
+        run: scripts/session-watch.sh start "$PWD/sessions.log"
+
       - name: Run ${{ matrix.suite }}
         env:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
@@ -202,6 +207,22 @@ jobs:
           name: core-ab
           path: ab/
           retention-days: 30
+
+      - name: Session watch summary
+        if: always() && (matrix.suite == 'integration' || matrix.suite == 'trails')
+        run: |
+          mkdir -p sessions
+          scripts/session-watch.sh stop "$PWD/sessions.log" | tee sessions/summary.txt
+          mv sessions.log sessions/ 2>/dev/null || true
+          docker logs ana-erp-db-1 2>&1 | grep -E -A3 'still waiting|acquired .*Lock|deadlock|lock not available|duration: [0-9]{5,}' \
+            > sessions/lock-waits.txt || true
+          { echo '### Sessões longas e esperas por trava'; echo '```'; head -60 sessions/summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always() && (matrix.suite == 'integration' || matrix.suite == 'trails')
+        with:
+          name: sessions-${{ matrix.suite }}
+          path: sessions/
+          retention-days: 14
 
       - name: Collect logs
         if: failure()
