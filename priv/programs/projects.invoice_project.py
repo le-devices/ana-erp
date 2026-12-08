@@ -11,6 +11,7 @@ Accounts come from finance.default_account (P13).
 import datetime
 from decimal import Decimal, ROUND_HALF_UP
 
+from ana_lib.docs import fields as company_fields
 from ana_lib.projects import access
 from ana_lib.tax import engine
 from ana_lib.util.format import money
@@ -120,6 +121,10 @@ def main(project, through=None, payment_days=30):
         ana.sql_exec("UPDATE projects.milestone SET status = 'invoiced', invoice_id = $2 WHERE id = ANY($1)",
                      [m["id"] for m in milestones], inv["id"])
 
+    # Spec 081 fase 2 (D7a): the company's fields of the invoice, filled and checked by its program (may refuse).
+    extra = company_fields.fill("project_invoice", inv["id"], {
+        "id": inv["id"], "number": inv["number"], "project": p["code"], "customer_id": p["customer_id"], "through": through,
+        "total": total, "net_amount": net, "bill": bill})
     ana.table([{"origem": l[0], "descrição": l[1], "qtd": l[2], "unitário": money(l[3]), "valor": money(l[4])}
                for l in lines], title=f"Fatura {inv['number']}")
     pdf = store_pdf(p, inv["number"], lines, total, calc, net, payment_days)
@@ -128,7 +133,7 @@ def main(project, through=None, payment_days=30):
               "taxes": [{"tax": t["tax"], "name": t["name"], "amount": t.get("amount", Decimal(0)),
                          "withheld": t.get("withheld", Decimal(0)), "charged": t.get("charged", Decimal(0))}
                         for t in calc["taxes"]],
-              "tax_calculation": calc_id}
+              "tax_calculation": calc_id, "company_fields": extra}
     ana.extend("after_invoice_project", {**result, "project": p["code"]})
     return result
 

@@ -649,12 +649,25 @@
     try {
       const r = await call("master.settings", {});
       const m = state.meta;
-      const ent = el("select", {}, ...m.entities.filter((e) => ["party", "product"].includes(e.name)).map((e) => el("option", { value: e.name, text: e.plural })));
+      // Spec 081 fase 2: the company's fields also on the product's documents (never "required" there: the company's
+      // program at the document's extension point checks them).
+      const docs = new Set((r.documents || []).map((d) => d.entity));
+      const ent = el("select", {},
+        el("optgroup", { label: "Cadastros" }, ...m.entities.filter((e) => ["party", "product"].includes(e.name)).map((e) => el("option", { value: e.name, text: e.plural }))),
+        el("optgroup", { label: "Documentos" }, ...(r.documents || []).map((d) => el("option", { value: d.entity, text: d.label }))));
       const name = el("input", { type: "text", placeholder: "nome técnico (ex.: segmento)" });
       const label = el("input", { type: "text", placeholder: "rótulo na tela (ex.: Segmento)" });
       const type = el("select", {}, ...[["text", "Texto"], ["int", "Número inteiro"], ["decimal", "Número"], ["bool", "Sim/não"], ["date", "Data"], ["choice", "Lista de opções"]].map(([v, l]) => el("option", { value: v, text: l })));
       const choices = el("input", { type: "text", placeholder: "opções separadas por vírgula" });
       const req = el("input", { type: "checkbox" });
+      const reqHint = el("span", { class: "muted", id: "custom-req-hint", text: "" });
+      const syncReq = () => {
+        const doc = docs.has(ent.value);
+        req.disabled = doc; if (doc) req.checked = false;
+        reqHint.textContent = doc ? "Num documento, quem confere é o programa da empresa no ponto de extensão (Administração → Extensões)." : "";
+      };
+      ent.addEventListener("change", syncReq);
+      req.setAttribute("aria-describedby", "custom-req-hint");
       main().replaceChildren(el("h1", { text: "Configuração dos cadastros" }),
         el("h3", { text: "Aprovação de campos sensíveis" }),
         el("div", { class: "table-box" }, el("table", { class: "data-table" },
@@ -668,9 +681,9 @@
               } })));
           })))),
         el("h3", { text: "Campos próprios da empresa" }),
-        el("p", { class: "muted", text: "Acrescente campos a clientes e itens sem mudar o banco: aparecem na ficha, na lista de importação e na exportação." }),
+        el("p", { class: "muted", text: "Acrescente campos a clientes, itens e documentos sem mudar o banco. Nos cadastros aparecem na ficha, na importação e na exportação; nos documentos, na seção \"Campos da empresa\" de cada documento." }),
         el("div", { class: "form-grid md-grid" }, el("label", {}, "Cadastro", ent), el("label", {}, "Nome", name), el("label", {}, "Rótulo", label),
-          el("label", {}, "Tipo", type), el("label", {}, "Opções", choices), el("label", { class: "check" }, req, "obrigatório")),
+          el("label", {}, "Tipo", type), el("label", {}, "Opções", choices), el("label", { class: "check" }, req, "obrigatório"), reqHint),
         el("div", { class: "row-buttons" }, el("button", { type: "button", class: "primary", text: "Adicionar campo", onclick: async () => {
           try {
             await call("master.settings", { entity: ent.value, field: { name: name.value, label: label.value, type: type.value, required: req.checked,
@@ -678,6 +691,7 @@
             toast("Campo criado."); state.meta = null; await meta(); settings();
           } catch (err) { toast(err.message, true); }
         } })));
+      syncReq();
     } catch (err) { main().replaceChildren(el("p", { class: "error", text: err.message })); }
   }
 

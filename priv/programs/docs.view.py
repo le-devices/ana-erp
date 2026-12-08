@@ -6,6 +6,7 @@
 its row. Portal accounts see only documents of their own company (others: not found)."""
 
 from ana_lib.docs import common
+from ana_lib.docs import fields as company
 from ana_lib.util.format import compact, money
 
 PARAMS = {
@@ -93,7 +94,7 @@ def flow_actions(flow, key):
 def view_order(key):
     n = number("order", key)
     o = ana.sql_one("SELECT o.id, o.number, o.customer_id, p.name AS customer, o.order_date, o.status, o.total, o.notes, o.payment_term, "
-                    "  w.code AS warehouse, o.created_by, o.invoiced_at, o.fulfillment FROM sales.sales_order o JOIN base.party p ON p.id = o.customer_id "
+                    "  w.code AS warehouse, o.created_by, o.invoiced_at, o.fulfillment, o.custom FROM sales.sales_order o JOIN base.party p ON p.id = o.customer_id "
                     "JOIN inventory.warehouse w ON w.id = o.warehouse_id WHERE o.number = $1", n)
     if not o:
         not_found("order", key)
@@ -131,6 +132,7 @@ def view_order(key):
                     "despachada": s["shipped_at"], "entregue": s["delivered_at"], "_open": common.link("shipment", s["number"])}
                    for s in ships], title="Expedições")
     bills = bills_table(f"ORD-{o['number']}", "Faturas e parcelas")
+    extra = company.section("order", o["number"], o["custom"])      # spec 081 fase 2
     acts = []
     if o["status"] == "OPEN" and not ana.context.party:
         acts += [{"label": "Faturar", "program": "sales.invoice_order", "params": {"number": o["number"]}, "style": "primary",
@@ -139,12 +141,13 @@ def view_order(key):
     acts += flow_actions("sales", o["number"]) + pdf_actions("order", o["number"])
     if acts:
         ana.actions(acts, title="Próximo passo")
-    return {"kind": "order", "number": o["number"], "status": o["status"], "total": o["total"], "shipments": len(ships), "bills": len(bills)}
+    return {"kind": "order", "number": o["number"], "status": o["status"], "total": o["total"], "shipments": len(ships), "bills": len(bills),
+            "company_fields": extra}
 
 
 def view_bill(key):
     b = ana.sql_one("SELECT b.id, b.kind, b.party_id, p.name AS party, b.document, b.issue_date, b.due_date, b.amount, b.status, "
-                    "  b.installment, b.installments, b.payment_method, b.payment_term, b.entry_id "
+                    "  b.installment, b.installments, b.payment_method, b.payment_term, b.entry_id, b.custom "
                     "FROM finance.bill b JOIN base.party p ON p.id = b.party_id WHERE b.id = $1", number("bill", key))
     if not b:
         not_found("bill", key)
@@ -190,11 +193,13 @@ def view_bill(key):
         acts.append({"label": "Recibo", "program": "docs.pdf", "params": {"kind": "receipt", "key": str(b["id"])}, "download": True})
     if not ana.context.party:
         settled_by(b)
+    extra = company.section("bill", b["id"], b["custom"])          # spec 081 fase 2
     acts += entry_link(b["entry_id"])
     acts.append({"label": "Todas as faturas do cliente", "program": "files.my_invoices", "params": {"customer": b["party_id"]}, "open": True})
     ana.actions(acts, title="Relacionados")
     return {"kind": "bill", "id": b["id"], "document": b["document"], "amount": b["amount"], "status": b["status"],
-            "due_date": b["due_date"], "charges": len(charges), "origin": origin and {"kind": origin[0], "key": origin[1]}}
+            "due_date": b["due_date"], "charges": len(charges), "origin": origin and {"kind": origin[0], "key": origin[1]},
+            "company_fields": extra}
 
 
 def view_service_order(key):
@@ -260,7 +265,7 @@ def view_purchase_request(key):
 
 
 def view_purchase_order(key):
-    o = ana.sql_one("SELECT o.id, o.number, p.name AS supplier, o.status, o.total, o.payment_days, w.code AS warehouse, o.sent_at "
+    o = ana.sql_one("SELECT o.id, o.number, p.name AS supplier, o.status, o.total, o.payment_days, w.code AS warehouse, o.sent_at, o.custom "
                     "FROM supply.purchase_order o JOIN base.party p ON p.id = o.supplier_id JOIN inventory.warehouse w ON w.id = o.warehouse_id "
                     "WHERE o.number = $1", number("purchase_order", key))
     if not o:
@@ -281,11 +286,12 @@ def view_purchase_order(key):
         ana.table([{"recebimento": r["id"], "nota": r["document"] or "—", "em": r["received_at"], "valor": money(r["total"]),
                     "título a pagar": st(r["status"]) if r["bill"] else "—",
                     "_open": common.link("receipt", r["id"])} for r in receipts], title="Recebimentos")
+    extra = company.section("purchase_order", o["number"], o["custom"])      # spec 081 fase 2
     acts = pdf_actions("purchase_order", o["number"])
     if o["status"] not in ("received", "cancelled", "closed"):
         acts.insert(0, {"label": "Receber", "program": "supply.receive", "params": {"order": o["number"], "_form": "1"}, "open": True})
     ana.actions(acts, title="Próximo passo")
-    return {"kind": "purchase_order", "number": o["number"], "status": o["status"]}
+    return {"kind": "purchase_order", "number": o["number"], "status": o["status"], "company_fields": extra}
 
 
 def view_work_order(key):
@@ -413,7 +419,7 @@ def settled_by(b):
 
 def view_project_invoice(key):
     i = ana.sql_one("SELECT i.id, i.number, i.issue_date, i.through_date, i.total, i.net_amount, i.status, i.bill_id, i.entry_id, "
-                    "  p.code, p.name, c.name AS customer, i.customer_id FROM projects.invoice i JOIN projects.project p ON p.id = i.project_id "
+                    "  p.code, p.name, c.name AS customer, i.customer_id, i.custom FROM projects.invoice i JOIN projects.project p ON p.id = i.project_id "
                     "JOIN base.party c ON c.id = i.customer_id WHERE i.number = $1", number("project_invoice", key))
     if not i:
         not_found("project_invoice", key)
@@ -425,11 +431,12 @@ def view_project_invoice(key):
                 "preço": money(l["unit_price"]), "valor": money(l["amount"])}
                for l in ana.sql("SELECT line, source, description, quantity, unit_price, amount FROM projects.invoice_line "
                                 "WHERE invoice_id = $1 ORDER BY line", i["id"])], title="Itens")
+    extra = company.section("project_invoice", i["number"], i["custom"])    # spec 081 fase 2
     acts = ([{"label": "Abrir o título", **common.link("bill", i["bill_id"]), "open": True}] if i["bill_id"] else []) + \
         ([{"label": "Abrir o projeto", "program": "projects.workspace", "params": {"project": i["code"]}, "open": True}] if not ana.context.party else []) + \
         (entry_link(i["entry_id"]) if not ana.context.party else [])
     ana.actions(acts, title="Relacionados")
-    return {"kind": "project_invoice", "number": i["number"], "status": i["status"]}
+    return {"kind": "project_invoice", "number": i["number"], "status": i["status"], "company_fields": extra}
 
 
 def view_statement_line(key):
@@ -475,7 +482,7 @@ def view_milestone(key):
 
 def view_receipt(key):
     """Spec 035 (T-035-05b): a purchase receipt — what arrived, its stock movements, the bill or the note it waits for."""
-    r = ana.sql_one("SELECT r.id, r.document, r.received_by, r.received_at, r.total, r.entry_id, r.bill_id, r.invoice_id, "
+    r = ana.sql_one("SELECT r.id, r.document, r.received_by, r.received_at, r.total, r.entry_id, r.bill_id, r.invoice_id, r.custom, "
                     "  o.number AS po, p.name AS supplier, w.code AS warehouse FROM supply.receipt r JOIN supply.purchase_order o ON o.id = r.order_id "
                     "JOIN base.party p ON p.id = o.supplier_id JOIN inventory.warehouse w ON w.id = o.warehouse_id WHERE r.id = $1",
                     number("receipt", key))
@@ -490,13 +497,14 @@ def view_receipt(key):
                     "JOIN base.product p ON p.id = ol.product_id WHERE l.receipt_id = $1 ORDER BY l.order_line", r["id"])
     ana.table([{"linha da ordem": l["order_line"], "item": f"{l['code']} — {l['description']}", "quantidade": compact(l["quantity"]),
                 "preço": money(l["price"]), "observação": l["note"] or ""} for l in lines], title="Itens recebidos")
+    extra = company.section("receipt", r["id"], r["custom"])                # spec 081 fase 2
     acts = [{"label": f"Ordem de compra {r['po']}", **common.link("purchase_order", r["po"]), "open": True}]
     if r["bill_id"]:
         acts.append({"label": "Título a pagar", **common.link("bill", r["bill_id"]), "open": True})
     if r["invoice_id"]:
         acts.append({"label": "Nota do fornecedor", **common.link("supplier_invoice", r["invoice_id"]), "open": True})
     ana.actions(acts + entry_link(r["entry_id"]), title="Relacionados")
-    return {"kind": "receipt", "id": r["id"], "po": r["po"], "bill": r["bill_id"]}
+    return {"kind": "receipt", "id": r["id"], "po": r["po"], "bill": r["bill_id"], "company_fields": extra}
 
 
 def view_supplier_invoice(key):

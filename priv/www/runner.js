@@ -877,7 +877,9 @@
         const f = paramsForm(a.ask, { submitLabel: a.label, lookup: ctx.lookup, onSubmit: async () => {
           let values;
           try { values = f.read(); } catch (e) { window.AnaUI.toast("Parâmetros inválidos: " + e.message, true); return; }
-          if (await execute(a, { ...(a.params || {}), ...values }, ctx)) slot.hidden = true;
+          // Spec 081 fase 2: ask_into puts the form's fields inside one parameter (fields that are data).
+          const sent = a.ask_into ? { ...(a.params || {}), [a.ask_into]: values } : { ...(a.params || {}), ...values };
+          if (await execute(a, sent, ctx)) slot.hidden = true;
         } });
         const cancel = el("button", { type: "button", class: "quiet", text: "Cancelar", onclick: () => { slot.hidden = true; } });
         target.replaceChildren(el("div", { class: "inline-form" }, el("strong", { text: a.label }), f.node, cancel));

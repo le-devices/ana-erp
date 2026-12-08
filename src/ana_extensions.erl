@@ -22,7 +22,19 @@
      [<<"through">>, <<"payment_days">>]},
     {<<"after_invoice_project">>, <<"projects.invoice_project">>, <<"Depois de faturar o projeto">>, []},
     {<<"before_settle_bill">>, <<"finance.banking">>, <<"Antes de baixar títulos pelo extrato ou cobrança (pode recusar)"/utf8>>, []},
-    {<<"after_settle_bill">>, <<"finance.banking">>, <<"Depois de baixar títulos"/utf8>>, []}]).
+    {<<"after_settle_bill">>, <<"finance.banking">>, <<"Depois de baixar títulos"/utf8>>, []},
+    %% Spec 081 fase 2 (D7a): the company's own fields of a document — filled when it is created (the bill: when the
+    %% section is saved) and checked; may refuse, which undoes the whole creation.
+    {<<"before_fields_sales_order">>, <<"sales.create_order">>,
+     <<"Campos da empresa do pedido de venda (preenche e confere; pode recusar)"/utf8>>, [<<"fields">>]},
+    {<<"before_fields_purchase_order">>, <<"supply.create_orders">>,
+     <<"Campos da empresa da ordem de compra (preenche e confere; pode recusar)"/utf8>>, [<<"fields">>]},
+    {<<"before_fields_project_invoice">>, <<"projects.invoice_project">>,
+     <<"Campos da empresa da fatura de projeto (preenche e confere; pode recusar)"/utf8>>, [<<"fields">>]},
+    {<<"before_fields_purchase_receipt">>, <<"supply.receive">>,
+     <<"Campos da empresa do recebimento de compra (preenche e confere; pode recusar)"/utf8>>, [<<"fields">>]},
+    {<<"before_fields_bill">>, <<"docs.company_fields">>,
+     <<"Campos da empresa do título, ao salvar a seção (confere; pode recusar)"/utf8>>, [<<"fields">>]}]).
 
 -spec catalog() -> [map()].
 catalog() -> [#{point => P, program => Prog, label => L, adjust => A} || {P, Prog, L, A} <- ?POINTS].

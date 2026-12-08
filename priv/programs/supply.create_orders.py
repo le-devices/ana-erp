@@ -9,6 +9,7 @@ import datetime
 from decimal import Decimal, ROUND_HALF_UP
 from ana_lib.docs.common import link as doc_link
 from ana_lib.docs import pdfs
+from ana_lib.docs import fields as company
 
 PARAMS = {
     "requests": {"type": "list", "label": "solicitações (vazio = todas as aprovadas)"},
@@ -97,6 +98,12 @@ def main(requests=None, send=True, notes=None):
                               "confirm": f"Receber tudo o que está pendente na ordem {ids[k]['number']}?"}] if send else []}
                for k, t in zip(keys, totals)]
     ana.sql_exec("UPDATE supply.purchase_request SET status = 'ordered' WHERE id = ANY($1)", [r["id"] for r in reqs])
+    # Spec 081 fase 2 (D7a): the company's fields of each order, filled and checked by its program (may refuse all).
+    for k, t in zip(keys, totals):
+        o = ids[k]
+        company.fill("purchase_order", o["id"], {"id": o["id"], "number": o["number"], "supplier_id": k[0],
+                                                 "warehouse_id": k[1], "currency": k[2], "total": t, "sent": bool(send),
+                                                 "lines": len(rows[k])})
     if send:
         for c in created:
             # ana:lint-ok sql_in_loop — one PDF per purchase order sent to its supplier

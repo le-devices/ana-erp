@@ -4,7 +4,41 @@
 - **Fase 1 — regras declaradas** (T-081-01..07): campos que dependem, limites, conferência só leitura, faixa,
   verificador ao salvar, esquema para o assistente e a API, aplicação nas rotinas do produto.
 - **Fase 2 — acréscimos do cliente** (T-081-08..10): campos da empresa em documentos, preenchidos por ponto de
-  extensão, seção na tela do produto, mantidos na atualização.
+  extensão, seção na tela do produto, mantidos na atualização (D7a).
+
+## Fase 2 (D7a)
+- Migração 108:
+  - `master.custom_field.entity` aceita `sales_order`, `purchase_order`, `project_invoice`,
+    `purchase_receipt` e `bill`; campo de documento não pode ser `required`.
+  - Coluna `custom jsonb` (objeto) nas cinco tabelas.
+  - `master.check_custom(entity, old, new)`: confere só as chaves que mudaram (tipo, opções, campo ativo,
+    texto até 500 caracteres, no máximo 50 chaves) e recusa com `CUSTOM_FIELD: <rótulo>: <motivo>`.
+  - Gatilho `BEFORE INSERT OR UPDATE OF custom` em cada documento e também em `base.party` e
+    `base.product`, que antes só eram conferidos pelo serviço.
+- Biblioteca `ana_lib.docs.company_fields`, um ponto único:
+  - `DOCS`: documento → tabela, coluna id, entidade, ponto e tipo no visualizador.
+  - `fields(kind, portal)` lê as definições ativas.
+  - `fill(kind, row_id, document)` chama `ana.extend("before_fields_<doc>", {"document", "fields"})` e grava
+    `custom = custom || fields` (só chaves conhecidas), que o banco confere.
+  - `section(kind, row)` mostra a seção e a ação.
+- Pontos novos em `ana_extensions` (ajustam `fields`): `before_fields_sales_order`,
+  `before_fields_purchase_order`, `before_fields_project_invoice`, `before_fields_purchase_receipt` e
+  `before_fields_bill`.
+- Chamadas na criação: `sales.create_order`, `supply.create_orders`, `projects.invoice_project` e
+  `supply.receive` (fora do ensaio, depois de gravar o documento).
+- `docs.view`: seção em pedido, ordem de compra, fatura de projeto, recebimento e título.
+- `docs.company_fields(kind, key, values)`: grava pela tela, com a mesma permissão de quem vê o documento,
+  roda o ponto e registra a mudança no histórico (`master.change_log`, origem "tela").
+- Configuração: `master.settings` aceita as entidades de documento, com o rótulo do documento.
+- Formulário da seção: ação com `ask` e `ask_into: "values"` (novo no runtime e no `runner.js`). Os campos do
+  formulário vão dentro de um parâmetro só, porque são dados e não estão declarados em `PARAMS`.
+- Testes (integração):
+  - CA-081-07: campo da empresa num pedido, preenchido pelo programa do cliente (`cli.*`), visto em `docs.view`
+    e mantido depois de aceitar a atualização de `sales.create_order` e `docs.view`.
+  - Recusa do ponto desfaz o pedido.
+  - O banco recusa tipo errado, opção fora da lista, campo desconhecido e campo desativado, também por SQL.
+  - Campo obrigatório em documento é recusado.
+  - Salvar pela seção roda o ponto.
 
 ## Lições aplicadas (P22)
 - L-005: a tela lê a forma real da resposta de `check`; o smoke usa a resposta real.

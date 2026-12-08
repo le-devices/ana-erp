@@ -1,6 +1,7 @@
 # 081 — Telas declarativas: campos que dependem, conferência antes de rodar, faixas e acréscimos do cliente
 
-Situação: fase 1 implementada (PR #64, 05/12/2026); fase 2 (T-081-08..10) depois da 072 fase 2.
+Situação: fase 1 implementada (PR #64, 05/12/2026); fase 2 (T-081-08..10) em andamento (08/12/2026, antes da 072 fase 2,
+que espera o e-CPF).
 
 ## Problema
 Toda rotina declara seus parâmetros (`PARAMS`) e o Estúdio monta o formulário a partir deles: tipos, opções,
@@ -47,6 +48,24 @@ Faltam quatro coisas que a pessoa sente no uso:
   documentos do produto; o programa do cliente registrado num ponto de extensão (spec 009) os preenche e confere;
   a tela do produto mostra a seção "Campos da empresa" sem mudar o programa do produto, e uma atualização do produto
   os mantém.
+- **D7a — Como a fase 2 funciona (detalhe de D7, 08/12/2026).**
+  - Documentos: pedido de venda, ordem de compra, fatura de projeto, recebimento de compra e título. Os campos
+    são definidos como os de clientes e itens (Cadastros → Configuração: nome, rótulo, tipo, opções,
+    classificação) e guardados na coluna `custom` do documento.
+  - Quem confere é o banco: um gatilho recusa campo inexistente, tipo errado e opção fora da lista, venha a
+    gravação da tela, da API, de uma rotina ou de SQL comum. Um campo desativado guarda os valores antigos e não
+    aceita novos.
+  - Preenchimento: ao criar o documento, o programa do produto chama o ponto `before_fields_<documento>`
+    (spec 009) com o documento e os campos atuais. O programa do cliente devolve `{"fields": {...}}` ou recusa
+    (ana.Error), e a recusa desfaz a criação inteira. O título nasce de muitas rotinas; nele o ponto roda quando
+    a pessoa salva a seção.
+  - Campo de documento não é "obrigatório" pela definição: obrigatoriedade num documento depende do caso e é
+    conferida pelo programa do cliente no ponto. Assim, um campo novo nunca trava as rotinas do produto.
+  - Tela: o visualizador de documentos (spec 035) mostra a seção "Campos da empresa" com os valores e a ação
+    "Alterar campos da empresa", que roda o mesmo ponto antes de gravar. O portal mostra só campos de
+    classificação comum.
+  - Atualização: os campos e os valores são dados do cliente, fora dos programas do produto; aceitar uma
+    atualização (spec 028) não os toca.
 - **D8 — Conferido ao salvar.** O verificador dos programas (spec 064) recusa condição sobre campo inexistente,
   dependência circular, `required_when` em campo já obrigatório, `pattern` que não compila ou longo demais, `min`
   maior que `max` e `check` que grava.

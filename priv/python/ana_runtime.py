@@ -917,8 +917,12 @@ def make_ana_module(channel, output, context):
         for a in items:
             if not isinstance(a, dict) or not a.get("label") or not a.get("program"):
                 raise ParamError("ação exige label e program")
-            out.append({k: a[k] for k in ("label", "program", "params", "ask", "open", "style", "confirm", "download")
-                        if k in a})
+            if a.get("ask_into") is not None and (not a.get("ask") or not str(a["ask_into"]).isidentifier()):
+                raise ParamError("ask_into exige ask e o nome de um parâmetro")
+            # ask_into (spec 081 fase 2): the inline form's fields go inside that parameter (a dict) — a form whose
+            # fields are data (the company's fields of a document) without declaring each one in PARAMS.
+            out.append({k: a[k] for k in ("label", "program", "params", "ask", "ask_into", "open", "style", "confirm",
+                                          "download") if k in a})
         return out
 
     def metrics(items, title=None):

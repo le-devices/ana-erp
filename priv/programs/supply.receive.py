@@ -14,6 +14,7 @@ The database refuses quantities above the ordered quantity plus tolerance (RNF-0
 import datetime
 from decimal import Decimal, ROUND_HALF_UP
 
+from ana_lib.docs import fields as company_fields
 from ana_lib.finance import currency
 from ana_lib.sales import fulfillment
 from ana_lib.tax import documents as tax_documents
@@ -175,8 +176,13 @@ def main(order, line=None, quantity=None, price=None, document=None, note=None, 
                             o["id"])
     status = "partially_received" if pending else "received"
     ana.sql_exec("UPDATE supply.purchase_order SET status = $2 WHERE id = $1", o["id"], status)
+    # Spec 081 fase 2 (D7a): the company's fields of the receipt, filled and checked by its program (may refuse).
+    extra = company_fields.fill("receipt", receipt, {"id": receipt, "order": o["number"], "supplier_id": o["supplier_id"],
+                                                     "document": document, "total": total, "bill": bill,
+                                                     "order_status": status})
     ana.table(rows, title=f"Recebimento {doc} — {o['supplier']}")
-    result = {"receipt": receipt, "document": doc, "order_status": status, "total": total, "entry": entry, "bill": bill}
+    result = {"receipt": receipt, "document": doc, "order_status": status, "total": total, "entry": entry, "bill": bill,
+              "company_fields": extra}
     if o["currency"] != "BRL":
         result.update({"currency": o["currency"], "exchange_rate": rate})
     # Spec 041: what was bought for a sales order (or for the work order that serves it) frees it to move on.
