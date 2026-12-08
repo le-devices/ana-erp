@@ -8284,6 +8284,60 @@ class TestStatementCache(Base):
 
 
 # ---------------------------------------------------------------- queue item 21c4 (L-026)
+class TestAdvisorRules(Base):
+    """Spec 083 fase 0 (T-083-01, RF-083-01, D5, CA-083-01): each rule of the advice engine with a case it must point
+    out and one it must not. The foreign key rule took a partial index as an index and never pointed out
+    finance.receipt.party_id (L-026)."""
+
+    def setUp(self):
+        if not psql_available():
+            self.skipTest("psql no contêiner indisponível")
+        self.schema = f"advisor_probe_{SUFFIX}"
+        psql(f"DROP SCHEMA IF EXISTS {self.schema} CASCADE; CREATE SCHEMA {self.schema}")
+
+    def tearDown(self):
+        psql(f"DROP SCHEMA IF EXISTS {self.schema} CASCADE")
+        http("POST", "/api/admin/observability/advice/run", {}, self.token)        # what pointed at it is resolved
+
+    def open_targets(self, rule):
+        s, r, _ = http("POST", "/api/admin/observability/advice/run", {}, self.token)
+        self.assertEqual(s, 200, r)
+        rows = http("GET", "/api/admin/observability/advice?status=open", token=self.token)[1]
+        return {a["target"] for a in rows if a["rule"] == rule and a["target"].startswith(self.schema + ".")}
+
+    def test_ca_083_01_foreign_key_rule_only_accepts_an_index_the_check_uses(self):
+        t = f"{self.schema}.child"
+        psql(f"CREATE TABLE {self.schema}.parent (id int PRIMARY KEY); "
+             f"INSERT INTO {self.schema}.parent SELECT g FROM generate_series(1, 50) g; "
+             f"CREATE TABLE {t} (id int PRIMARY KEY, parent_id int REFERENCES {self.schema}.parent, status text); "
+             f"INSERT INTO {t} SELECT g, g % 50 + 1, 'x' FROM generate_series(1, 2000) g; ANALYZE {t}")
+        key = f"{t}.parent_id"
+        self.assertEqual(self.open_targets("fk_without_index"), {key})                       # no index
+        psql(f"CREATE INDEX child_stopped ON {t} (parent_id) WHERE status = 'stopped'")
+        self.assertEqual(self.open_targets("fk_without_index"), {key})                       # partial: still pointed out
+        psql(f"DROP INDEX {self.schema}.child_stopped; CREATE INDEX child_nn ON {t} (parent_id) WHERE parent_id IS NOT NULL")
+        self.assertEqual(self.open_targets("fk_without_index"), set())                       # IS NOT NULL serves the check
+        psql(f"DROP INDEX {self.schema}.child_nn; CREATE INDEX child_full ON {t} (parent_id)")
+        self.assertEqual(self.open_targets("fk_without_index"), set())                       # whole index
+
+    def test_t_083_01_unused_index_rule(self):
+        t = f"{self.schema}.wide"
+        psql(f"CREATE TABLE {t} (id int PRIMARY KEY, code int); "
+             f"INSERT INTO {t} SELECT g, g FROM generate_series(1, 80000) g; CREATE INDEX wide_code ON {t} (code); ANALYZE {t}")
+        self.assertEqual(self.open_targets("unused_index"), {f"{self.schema}.wide_code"})     # > 1 MB, never read
+        psql(f"SET enable_seqscan = off; SET enable_bitmapscan = off; SELECT count(*) FROM {t} WHERE code = 7")
+        self.assertEqual(self.open_targets("unused_index"), set())                           # read once: not unused
+
+    def test_t_083_01_bloat_rule(self):
+        t = f"{self.schema}.churn"
+        psql(f"CREATE TABLE {t} (id int PRIMARY KEY) WITH (autovacuum_enabled = false); "
+             f"INSERT INTO {t} SELECT g FROM generate_series(1, 30000) g")
+        psql(f"DELETE FROM {t} WHERE id > 5000")
+        self.assertEqual(self.open_targets("bloat"), {t})                                    # 25 000 dead, 5 000 live
+        psql(f"VACUUM {t}")
+        self.assertEqual(self.open_targets("bloat"), set())                                  # vacuumed: resolved
+
+
 class TestDatabaseCostClasses(unittest.TestCase):
     """L-026: what made the battery slow, guarded by class — a foreign key without an index the check can use, and a
     function whose cost grows with the square of the rows it reads."""

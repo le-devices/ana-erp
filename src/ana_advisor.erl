@@ -224,6 +224,14 @@ lint_finding(Name, #{<<"rule">> := Rule, <<"severity">> := Sev, <<"line">> := Li
     end;
 lint_finding(_, _, _) -> none.
 
+%% An index the reference check of a foreign key can use (L-026, spec 083 D5): the key's column first and no predicate,
+%% or only `col IS NOT NULL` (true for every row the check looks for). A partial index such as WHERE status = 'x' is
+%% not used by the check: every delete in the referenced table would read the whole table. The same condition as
+%% test_l026_foreign_keys_have_usable_index. Expects i (pg_index), c (pg_constraint) and a (the key's pg_attribute).
+-define(USABLE_FK_INDEX,
+        "i.indrelid = c.conrelid AND i.indkey[0] = c.conkey[1] "
+        "AND (i.indpred IS NULL OR pg_get_expr(i.indpred, i.indrelid) = '(' || quote_ident(a.attname) || ' IS NOT NULL)')").
+
 fk_rule() ->
     {ok, Rows} = ana_db:rows(
         "SELECT c.conrelid::regclass::text AS tbl, a.attname AS col, c.conname, "
@@ -231,10 +239,11 @@ fk_rule() ->
         "FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1] "
         "JOIN pg_class cl ON cl.oid = c.conrelid "
         "WHERE c.contype = 'f' AND array_length(c.conkey, 1) = 1 AND cl.reltuples >= 1000 "
-        "  AND NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = c.conrelid AND i.indkey[0] = c.conkey[1])", []),
+        "  AND NOT EXISTS (SELECT 1 FROM pg_index i WHERE " ?USABLE_FK_INDEX ")", []),
     [{<<"fk_without_index">>, <<T/binary, ".", C/binary>>, <<"info">>,
       fmt("Chave estrangeira sem índice: ~ts.~ts", [T, C]),
-      fmt("~b linhas; junções por essa coluna e exclusões na tabela referenciada leem a tabela inteira.", [R]),
+      fmt("~b linhas; junções por essa coluna e exclusões na tabela referenciada leem a tabela inteira "
+          "(um índice parcial só serve se o predicado for \"~ts IS NOT NULL\").", [R, C]),
       fmt("CREATE INDEX CONCURRENTLY ON ~ts (~ts);", [T, C]), #{constraint => N, rows => R}}
      || #{<<"tbl">> := T, <<"col">> := C, <<"conname">> := N, <<"rows">> := R} <- Rows].
 
@@ -244,9 +253,11 @@ unused_index_rule() ->
         "  pg_relation_size(s.indexrelid) AS bytes "
         "FROM pg_stat_user_indexes s JOIN pg_index i ON i.indexrelid = s.indexrelid "
         "WHERE s.idx_scan = 0 AND NOT i.indisunique AND NOT i.indisprimary "
-        %% An index that backs a foreign key is used by deletes/updates of the referenced row.
-        "  AND NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.contype = 'f' AND c.conrelid = i.indrelid "
-        "                  AND c.conkey[1] = i.indkey[0]) "
+        %% An index that backs a foreign key is used by deletes/updates of the referenced row, which may not have
+        %% happened since the statistics were reset; a partial one the check cannot use backs nothing and is judged
+        %% like any other.
+        "  AND NOT EXISTS (SELECT 1 FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid "
+        "                  AND a.attnum = c.conkey[1] WHERE c.contype = 'f' AND " ?USABLE_FK_INDEX ") "
         "  AND pg_relation_size(s.indexrelid) > 1048576", []),
     [{<<"unused_index">>, I, <<"info">>, fmt("Índice nunca usado: ~ts", [I]),
       fmt("Ocupa ~b KB em ~ts e custa em cada gravação (contagem desde o último reinício das estatísticas).", [B div 1024, T]),
