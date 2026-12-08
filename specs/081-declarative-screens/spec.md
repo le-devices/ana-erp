@@ -1,7 +1,7 @@
 # 081 — Telas declarativas: campos que dependem, conferência antes de rodar, faixas e acréscimos do cliente
 
-Situação: fase 1 implementada (PR #64, 05/12/2026); fase 2 (T-081-08..10) em andamento (08/12/2026, antes da 072 fase 2,
-que espera o e-CPF).
+Situação: implementada — fase 1 (PR #64, 05/12/2026) e fase 2, campos da empresa nos documentos do produto (PR #66,
+08/12/2026).
 
 ## Problema
 Toda rotina declara seus parâmetros (`PARAMS`) e o Estúdio monta o formulário a partir deles: tipos, opções,
