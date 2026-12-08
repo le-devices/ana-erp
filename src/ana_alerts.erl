@@ -166,9 +166,11 @@ create_silence(B, #{username := Who}) ->
             end
     end.
 
-%% Ended, not deleted: the silence stays as history.
+%% Ended, not deleted: the silence stays as history. It ends now; ending it in the same microsecond it started (the
+%% table asks ends_at > starts_at) moves the end one microsecond on, never more: with one second, a silence ended in
+%% its first second was still in force, and ending it again succeeded (L-031).
 end_silence(Id, #{username := Who}) ->
-    case ana_db:one("UPDATE ana_system.alert_silence SET ends_at = GREATEST(now(), starts_at + interval '1 second') "
+    case ana_db:one("UPDATE ana_system.alert_silence SET ends_at = GREATEST(now(), starts_at + interval '1 microsecond') "
                     "WHERE id = $1 AND ends_at > now() RETURNING id", [Id]) of
         {ok, undefined} -> {error, not_found};
         {ok, _} ->

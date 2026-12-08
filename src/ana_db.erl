@@ -19,6 +19,8 @@
 
 -define(CACHE, ana_stmt_cache).
 -define(CACHE_MAX_PER_CONNECTION, 400).
+%% L-030: after this many rows written, the connection's cached plans are stale (see replan_after/2).
+-define(REPLAN_ROWS, 5000).
 -define(CHECKOUT_TIMEOUT, 15000).
 
 -record(st, {
@@ -217,10 +219,16 @@ transaction(Fun) ->
 -spec query(pid(), iodata(), [term()]) -> {ok, map()} | {error, map()}.
 query(C, Sql, Params) ->
     case prepare(C, Sql) of
-        {ok, #statement{types = Types} = St} ->
+        {ok, #statement{types = Types} = St0} ->
             [Params1] = local_times(C, Types, [Params]),
+            St = still_prepared(C, Sql, St0),
             case ana_types:coerce_params(Types, Params1) of
-                {ok, Values} -> result(epgsql:prepared_query(C, St, Values));
+                {ok, Values} ->
+                    Raw = epgsql:prepared_query(C, St, Values),
+                    case replan_after(C, Raw) of
+                        ok -> result(Raw);
+                        {error, _} = E -> E
+                    end;
                 {error, Msg} -> {error, #{code => <<"SQL_PARAMETER">>, message => Msg}}
             end;
         {error, _} = E -> E
@@ -265,13 +273,23 @@ to_utc(_, P, _) -> P.
 -spec batch(pid(), iodata(), [[term()]]) -> {ok, map()} | {error, map()}.
 batch(C, Sql, Batch) ->
     case prepare(C, Sql) of
-        {ok, #statement{types = Types} = St} ->
+        {ok, #statement{types = Types} = St0} ->
             Coerced = [ana_types:coerce_params(Types, P) || P <- local_times(C, Types, Batch)],
+            St = still_prepared(C, Sql, St0),
             case [M || {error, M} <- Coerced] of
                 [Msg | _] -> {error, #{code => <<"SQL_PARAMETER">>, message => Msg}};
                 [] ->
                     {_Cols, Resps} = epgsql:execute_batch(C, St, [V || {ok, V} <- Coerced]),
-                    sum_batch(Resps, 0)
+                    case sum_batch(Resps, 0) of
+                        {ok, _} = Sum ->
+                            %% Only the rows written count (a batch of reads grows no table).
+                            Written = lists:sum([N || R <- Resps, N <- written_rows(R)]),
+                            case replan_after(C, {ok, Written}) of
+                                ok -> Sum;
+                                {error, _} = E -> E
+                            end;
+                        Err -> Err
+                    end
             end;
         {error, _} = E -> E
     end.
@@ -460,6 +478,7 @@ find(C, Client, Busy) ->
 
 %% Hands the connection to the next waiter (if still alive) or keeps it.
 release(C, St = #st{queue = Q}) ->
+    ets:delete(?CACHE, {C, '$written'}),            % L-030: rows are counted per loan, not forever
     case queue:out(Q) of
         {{value, {From, Client, Ref}}, Q2} ->
             case is_process_alive(Client) of
@@ -527,6 +546,54 @@ prepare(C, Sql0) ->
                 {error, E} ->
                     {error, sql_error(E)}
             end
+    end.
+
+%% L-030: PostgreSQL keeps, per connection, the plans it made — the reference checks of the foreign keys included.
+%% A plan made while a table was small reads the whole table; after writes that grow it by thousands of rows (an
+%% import), every reference check of the next statement would scan it again: quadratic, minutes
+%% instead of seconds, depending on whether autovacuum happened to analyze the table before. After every 5 000 rows
+%% written the plans of the connection are dropped and made again for the table's present size (the same as ana_datacopy).
+replan_after(C, {ok, N, _Cols, _Rows}) when is_integer(N) -> written(C, N);
+replan_after(C, {ok, N}) when is_integer(N) -> written(C, N);
+replan_after(_, _) -> ok.
+
+written_rows({ok, N}) when is_integer(N) -> [N];
+written_rows({ok, N, _}) when is_integer(N) -> [N];
+written_rows(_) -> [].
+
+%% Rows written during one loan of the connection (a request, a run, a job), kept with the connection (the statement
+%% cache) so that every process using the loan adds to it; it goes back to 0 when the connection returns to the pool.
+%% Only a loan that writes in volume drops the plans: writes spread over many loans grow the tables slowly, and
+%% autovacuum's ANALYZE already makes their plans again. Counting them forever would drop the plans of every
+%% connection now and then, in the middle of ordinary work (the integration queue's p95 went from 15 to 50 ms in the
+%% baseline of PR #67). The counter goes back to 0 when it passes the limit, atomically; 0 after an increment says
+%% it did.
+written(_, 0) -> ok;
+written(C, N) ->
+    Key = {C, '$written'},
+    case ets:update_counter(?CACHE, Key, {2, N, ?REPLAN_ROWS - 1, 0}, {Key, 0}) of
+        0 -> discard_plans(C);
+        _ -> ok
+    end.
+
+%% DISCARD PLANS writes nothing and practically never fails; if it does (the statement was cancelled, the time limit
+%% ran out), the transaction is already aborted: the write is reported with that error, not as done, so the next
+%% statement does not fail with a puzzling "current transaction is aborted".
+discard_plans(C) ->
+    case epgsql:squery(C, "DISCARD PLANS") of
+        {error, E} -> {error, sql_error(E)};
+        _ -> ok
+    end.
+
+%% L-029: preparing another statement (the zone conversion of local_times) may reach the cache limit and run
+%% DEALLOCATE ALL, which drops the statement prepared just before it on the server. The statement is taken again from
+%% the cache — the same one when nothing was dropped (one ETS lookup), parsed again when it was.
+still_prepared(C, Sql, St) ->
+    case ets:lookup(?CACHE, {C, iolist_to_binary(Sql)}) of
+        [{_, St}] -> St;
+        _ ->
+            {ok, St1} = prepare(C, Sql),
+            St1
     end.
 
 limit_cache(C) ->

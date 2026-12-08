@@ -171,6 +171,9 @@ jobs:
         run: python -m pip install --quiet cryptography lxml
 
       - name: Start ANA (database + core)
+        env:
+          # 21c4b: the real plan of every statement slower than 20 s goes to the database log (auto_explain).
+          ANA_PG_EXPLAIN_MS: ${{ (matrix.suite == 'integration' || matrix.suite == 'trails') && '20000' || '-1' }}
         run: |
           docker compose up -d --build
           for i in $(seq 1 120); do
@@ -183,7 +186,13 @@ jobs:
       # P22 (21c4, L-026): long transactions and lock waits are recorded in every run, green or red.
       - name: Start the session watch
         if: matrix.suite == 'integration' || matrix.suite == 'trails'
-        run: scripts/session-watch.sh start "$PWD/sessions.log"
+        env:
+          WATCH_PROFILE: "1"            # 21c4b: a statement on the CPU for more than 30 s is sampled with perf
+        run: |
+          sudo apt-get install -y -qq "linux-tools-$(uname -r)" linux-tools-generic >/dev/null 2>&1 \
+            || echo "perf indisponível: a vigia segue sem a amostra de CPU"
+          sudo sysctl -q kernel.perf_event_paranoid=-1 || true
+          WATCH_PROFILE=1 scripts/session-watch.sh start "$PWD/sessions.log"
 
       - name: Run ${{ matrix.suite }}
         env:
@@ -213,9 +222,14 @@ jobs:
         run: |
           mkdir -p sessions
           scripts/session-watch.sh stop "$PWD/sessions.log" | tee sessions/summary.txt
-          mv sessions.log sessions/ 2>/dev/null || true
+          mv sessions.log sessions.log.perf-*.txt sessions/ 2>/dev/null || true
           docker logs ana-erp-db-1 2>&1 | grep -E -A3 'still waiting|acquired .*Lock|deadlock|lock not available|duration: [0-9]{5,}' \
             > sessions/lock-waits.txt || true
+          # 21c4b: the plans auto_explain wrote (statements slower than 20 s), each with the lines that follow it.
+          docker logs ana-erp-db-1 2>&1 | awk '/duration: [0-9.]+ ms +plan:/ { p = 1; n = 0 } p { print; if (++n > 120) p = 0 }' \
+            > sessions/plans.txt || true
+          [ -s sessions/plans.txt ] && { echo '### Planos dos comandos lentos (auto_explain)'; echo '```';
+            grep -E 'duration:|Query Text' sessions/plans.txt | cut -c1-300 | head -20; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           { echo '### Sessões longas e esperas por trava'; echo '```'; head -60 sessions/summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always() && (matrix.suite == 'integration' || matrix.suite == 'trails')
