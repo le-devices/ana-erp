@@ -478,6 +478,7 @@ find(C, Client, Busy) ->
 
 %% Hands the connection to the next waiter (if still alive) or keeps it.
 release(C, St = #st{queue = Q}) ->
+    ets:delete(?CACHE, {C, '$written'}),            % L-030: rows are counted per loan, not forever
     case queue:out(Q) of
         {{value, {From, Client, Ref}}, Q2} ->
             case is_process_alive(Client) of
@@ -560,9 +561,13 @@ written_rows({ok, N}) when is_integer(N) -> [N];
 written_rows({ok, N, _}) when is_integer(N) -> [N];
 written_rows(_) -> [].
 
-%% Rows written on this connection since its plans were last made, kept with the connection (the statement cache),
-%% not with the process that calls: a connection lent by the pool to several processes sums the writes of all of
-%% them. The counter goes back to 0 when it passes the limit, atomically; 0 after an increment says it did.
+%% Rows written during one loan of the connection (a request, a run, a job), kept with the connection (the statement
+%% cache) so that every process using the loan adds to it; it goes back to 0 when the connection returns to the pool.
+%% Only a loan that writes in volume drops the plans: writes spread over many loans grow the tables slowly, and
+%% autovacuum's ANALYZE already makes their plans again. Counting them forever would drop the plans of every
+%% connection now and then, in the middle of ordinary work (the integration queue's p95 went from 15 to 50 ms in the
+%% baseline of PR #67). The counter goes back to 0 when it passes the limit, atomically; 0 after an increment says
+%% it did.
 written(_, 0) -> ok;
 written(C, N) ->
     Key = {C, '$written'},
