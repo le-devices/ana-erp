@@ -2846,12 +2846,18 @@ class TestIntegrationHub(Base):
         self.assertEqual(ctx.exception.code, "CHARGE_EXISTS")
 
     def test_rnf_017_03_import_100k_lines_under_60s(self):
+        # L-030: six small imports first, on the same connection, make PostgreSQL keep the reference checks of the
+        # statement lines planned for a small table — the state that made this import take minutes in the CI now
+        # and then. The core makes them again after every 5 000 rows written.
         name = f"test.int_bulk_{SUFFIX}"
         self.save(name, "import datetime, time\n"
                         "def main(n, tag):\n"
                         "    d = datetime.date.today().strftime('%Y%m%d')\n"
                         "    trn = ''.join(f'<STMTTRN><DTPOSTED>{d}<TRNAMT>{(i % 900) + 1}.{i % 100:02d}<FITID>{tag}-{i}'\n"
                         "                  f'<MEMO>lote {i}</STMTTRN>' for i in range(n))\n"
+                        "    for k in range(6):\n"
+                        "        ana.call('finance.import_statement', bank_account='CAIXA', content='<OFX><STMTTRN>'\n"
+                        "                 f'<DTPOSTED>{d}<TRNAMT>1.{k:02d}<FITID>{tag}-{900000 + k}<MEMO>lote w{k}</STMTTRN></OFX>')\n"
                         "    t0 = time.monotonic()\n"
                         "    r = ana.call('finance.import_statement', bank_account='CAIXA', content='<OFX>' + trn + '</OFX>')\n"
                         "    return {'lines': r['lines'], 'seconds': time.monotonic() - t0}\n",

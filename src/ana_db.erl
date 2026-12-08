@@ -19,6 +19,8 @@
 
 -define(CACHE, ana_stmt_cache).
 -define(CACHE_MAX_PER_CONNECTION, 400).
+%% L-030: after this many rows written, the connection's cached plans are stale (see replan_after/2).
+-define(REPLAN_ROWS, 5000).
 -define(CHECKOUT_TIMEOUT, 15000).
 
 -record(st, {
@@ -221,7 +223,10 @@ query(C, Sql, Params) ->
             [Params1] = local_times(C, Types, [Params]),
             St = still_prepared(C, Sql, St0),
             case ana_types:coerce_params(Types, Params1) of
-                {ok, Values} -> result(epgsql:prepared_query(C, St, Values));
+                {ok, Values} ->
+                    Raw = epgsql:prepared_query(C, St, Values),
+                    replan_after(C, Raw),
+                    result(Raw);
                 {error, Msg} -> {error, #{code => <<"SQL_PARAMETER">>, message => Msg}}
             end;
         {error, _} = E -> E
@@ -273,7 +278,12 @@ batch(C, Sql, Batch) ->
                 [Msg | _] -> {error, #{code => <<"SQL_PARAMETER">>, message => Msg}};
                 [] ->
                     {_Cols, Resps} = epgsql:execute_batch(C, St, [V || {ok, V} <- Coerced]),
-                    sum_batch(Resps, 0)
+                    Sum = sum_batch(Resps, 0),
+                    case Sum of
+                        {ok, #{affected := N}} -> replan_after(C, {ok, N});
+                        _ -> ok
+                    end,
+                    Sum
             end;
         {error, _} = E -> E
     end.
@@ -529,6 +539,28 @@ prepare(C, Sql0) ->
                 {error, E} ->
                     {error, sql_error(E)}
             end
+    end.
+
+%% L-030: PostgreSQL keeps, per connection, the plans it made — the reference checks of the foreign keys included.
+%% A plan made while a table was small reads the whole table; after writes that grow it by thousands of rows (an
+%% import), every reference check of the next statement would scan it again: quadratic, minutes
+%% instead of seconds, depending on whether autovacuum happened to analyze the table before. After every 5 000 rows
+%% written the plans of the connection are dropped and made again for the table's present size (the same as ana_datacopy).
+replan_after(C, {ok, N, _Cols, _Rows}) when is_integer(N) -> written(C, N);
+replan_after(C, {ok, N}) when is_integer(N) -> written(C, N);
+replan_after(_, _) -> ok.
+
+%% Rows written on this connection since its plans were last made, counted in the caller (the process that holds the
+%% connection): many small writes grow a table as much as one large write.
+written(_, 0) -> ok;
+written(C, N) ->
+    Key = {?MODULE, written, C},
+    case N + case get(Key) of undefined -> 0; W -> W end of
+        Total when Total >= ?REPLAN_ROWS ->
+            erase(Key),
+            _ = epgsql:squery(C, "DISCARD PLANS"),
+            ok;
+        Total -> put(Key, Total), ok
     end.
 
 %% L-029: preparing another statement (the zone conversion of local_times) may reach the cache limit and run
