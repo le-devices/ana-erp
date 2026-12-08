@@ -24,6 +24,7 @@ from ana_lib.pricing import engine as pricing
 from ana_lib.util import validation as v
 from ana_lib.util.format import compact, money
 from ana_lib.docs import pdfs
+from ana_lib.docs import fields as company
 from ana_lib.sales import fulfillment as F
 
 # RF-020-10: the next steps of the sale, with this order filled in.
@@ -159,6 +160,11 @@ def main(customer, items, warehouse="CENTRAL", payment_term=None, fulfill="warn"
         ana.sql_exec("UPDATE sales.sales_order SET fulfillment = $2 WHERE id = $1", order["id"], state)
     show_plan(plans, w, order)
     total = ana.sql_value("SELECT total FROM sales.sales_order WHERE id = $1", order["id"])
+    # Spec 081 fase 2 (D7a): the company's fields of the order, filled and checked by its program (may refuse).
+    extra = company.fill("order", order["id"], {
+        "id": order["id"], "number": order["number"], "customer_id": customer, "warehouse": w["code"], "total": total,
+        "payment_term": term and term["code"], "notes": notes,
+        "items": [{"line": n, "product": p["code"], "quantity": q, "price": pr} for n, p, q, pr in lines]})
     ana.metrics([{"label": "Pedido", "value": order["number"]}, {"label": "Total", "value": money(total)},
                  {"label": "Condição", "value": term["name"] if term else "prazo padrão"},
                  {"label": "Atendimento", "value": F.STATUS[state], "status": "ok" if state == "ok" else "warn"}],
@@ -173,6 +179,7 @@ def main(customer, items, warehouse="CENTRAL", payment_term=None, fulfill="warn"
     return {"number": order["number"], "total": total, "items": len(lines), "payment_term": term and term["code"],
             "shortages": [{"product": x["p"]["code"], "missing": x["missing"]} for x in plans if x and x["missing"] > 0],
             "transfers": transfers, "fulfillment": state, "supply": supply, "lines": [summary(x) for x in plans if x],
+            "company_fields": extra,
             "pricing": pricing_view(priced, approval)}
 
 

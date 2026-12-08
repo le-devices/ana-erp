@@ -130,6 +130,17 @@ def tearDownModule():
     assert not leftovers, f"programas de teste não removidos: {leftovers}"
 
 
+def output_tables(c):
+    """The tables a run showed (ana.table), by title, each row as a dict. The event carries `columns` and the rows as
+    lists in that order (L-005, L-028): read them through here, never by guessing the shape."""
+    out = {}
+    for e in c.get("events", []):
+        if e.get("type") == "output" and e.get("kind") == "table":
+            d = e["data"]
+            out[d.get("title")] = [dict(zip(d["columns"], r)) for r in d["rows"]]
+    return out
+
+
 class Base(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -8051,6 +8062,192 @@ class TestDeclarativeScreens(Base):
         perf = next(r for r in routines if r["name"] == "supply.supplier_performance")
         self.assertEqual((perf["params"]["supplier"]["type"], perf["params"]["end"]["min"]), ("range", {"field": "start"}))
         self.assertIn("has_check", perf)
+
+
+class TestCompanyFieldsOnDocuments(Base):
+    """Spec 081 fase 2 (D7a, RF-081-07): the company's own fields on the product's documents — filled and checked by
+    the company's program at the document's extension point, checked again by the database on every write, shown in
+    the document viewer and kept when the product is updated."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        c = cls.client
+        cls.service = f"CF{SUFFIX[-6:]}"
+        c.call("base.save_product", code=cls.service, description=f"Serviço campos da empresa {SUFFIX}", price="50",
+               kind="service")
+        cls.customer = c.call("base.save_party", name=f"Cliente Campos {SUFFIX}")["id"]
+        cls.other = c.call("base.save_party", name=f"Cliente Campos Recusa {SUFFIX}")["id"]
+        cls.channel, cls.contract = f"canal{SUFFIX[-6:]}", f"contrato{SUFFIX[-6:]}"
+        cls.settings("sales_order", {"name": cls.channel, "label": f"Canal {SUFFIX}", "type": "choice",
+                                     "choices": ["Loja", "Site"]})
+        cls.settings("bill", {"name": cls.contract, "label": f"Contrato {SUFFIX}", "type": "text"})
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.settings("sales_order", {"name": cls.channel, "label": f"Canal {SUFFIX}", "type": "choice",
+                                     "choices": ["Loja", "Site"], "active": False})
+        cls.settings("bill", {"name": cls.contract, "label": f"Contrato {SUFFIX}", "type": "text", "active": False})
+
+    @classmethod
+    def settings(cls, entity, field):
+        s, c, _ = http("POST", "/api/programs/master.settings/run", {"params": {"entity": entity, "field": field}}, cls.token)
+        assert s == 200 and "error" not in c, c
+
+    def register(self, point, program):
+        s, c, _ = http("POST", "/api/admin/extensions", {"point": point, "program": program}, self.token)
+        self.assertEqual(s, 200, c)
+        return c["id"]
+
+    def unregister(self, ext):
+        http("DELETE", f"/api/admin/extensions/{ext}", token=self.token)
+
+    def run_ok(self, program, **params):
+        s, c, _ = self.run_program(program, params)
+        self.assertEqual(s, 200, c)
+        self.assertNotIn("error", c, c.get("error"))
+        return c
+
+    def section(self, c):
+        rows = output_tables(c).get("Campos da empresa")
+        return None if rows is None else {r["campo"]: r["valor"] for r in rows}
+
+    def order(self, customer):
+        return self.client.call("sales.create_order", customer=customer,
+                                items=[{"product": self.service, "quantity": 1}])
+
+    def owner_sql(self, sql):
+        import subprocess
+        r = subprocess.run(["docker", "compose", "-f", os.path.join(ROOT, "docker-compose.yml"), "exec", "-T", "db",
+                            "psql", "-U", "postgres", "-d", "ana", "-At", "-v", "ON_ERROR_STOP=1", "-c", sql],
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.strip()
+
+    def update_product_program(self, name):
+        """Spec 028: an older product version of `name` is installed (not changed here); the administrator accepts the
+        update — what a product update does to an installation."""
+        s, c, _ = http("GET", f"/api/programs/{name}", token=self.token)
+        self.assertEqual(s, 200, c)
+        s, c, _ = http("PUT", f"/api/programs/{name}", {"source": c["source"] + f"\n# versão antiga {SUFFIX}\n",
+                                                        "comment": "teste 081"}, self.token)
+        self.assertEqual(s, 200, c)
+        self.owner_sql(f"UPDATE ana_system.program SET seed_hash = encode(sha256(convert_to(source, 'UTF8')), 'hex') "
+                       f"WHERE name = '{name}'")
+        s, c, _ = http("POST", "/api/admin/product-updates/check", {}, self.token)
+        self.assertEqual(s, 200, c)
+        s, c, _ = http("POST", f"/api/admin/product-updates/{name}/accept", {"overwrite": False}, self.token)
+        self.assertEqual(s, 200, c)
+        s, c, _ = http("GET", f"/api/programs/{name}", token=self.token)
+        self.assertNotIn(f"versão antiga {SUFFIX}", c["source"])
+
+    def test_ca_081_07_order_field_filled_by_the_companys_program_shown_and_kept_after_update(self):
+        fill = f"test.fields_order_{SUFFIX}"
+        self.save(fill, "def main(point, data):\n"
+                        f"    if data['document'].get('customer_id') != {self.customer}:\n"
+                        "        return {}\n"
+                        "    fields = dict(data['fields'])\n"
+                        f"    fields['{self.channel}'] = 'Site' if data['document']['items'] else 'Loja'\n"
+                        "    return {'fields': fields}\n")
+        ext = self.register("before_fields_sales_order", fill)
+        try:
+            o = self.order(self.customer)
+            self.assertEqual(o["company_fields"], {self.channel: "Site"})
+            self.assertEqual(self.scalar(f"SELECT custom ->> '{self.channel}' FROM sales.sales_order "
+                                         f"WHERE number = {o['number']}"), "Site")
+            c = self.run_ok("docs.view", kind="order", key=str(o["number"]))
+            self.assertEqual(self.section(c), {f"Canal {SUFFIX}": "Site"})
+            self.assertEqual(c["result"]["company_fields"], {self.channel: "Site"})
+            # The product is updated: the order program and the viewer are replaced by the product's version.
+            for program in ("sales.create_order", "docs.view"):
+                self.update_product_program(program)
+            self.assertEqual(self.section(self.run_ok("docs.view", kind="order", key=str(o["number"]))),
+                             {f"Canal {SUFFIX}": "Site"})
+            self.assertEqual(self.order(self.customer)["company_fields"], {self.channel: "Site"})
+        finally:
+            self.unregister(ext)
+        # Without the company's program the order is created as before, the field empty.
+        o = self.order(self.customer)
+        self.assertEqual(o["company_fields"], {})
+        self.assertEqual(self.section(self.run_ok("docs.view", kind="order", key=str(o["number"]))), {f"Canal {SUFFIX}": "—"})
+
+    def test_rf_081_07_refusal_at_the_point_undoes_the_whole_order(self):
+        refuse = f"test.fields_refuse_{SUFFIX}"
+        self.save(refuse, "def main(point, data):\n"
+                          f"    if data['document'].get('customer_id') == {self.other}:\n"
+                          "        raise ana.Error('COMPANY_RULE', 'pedido deste cliente exige o canal de venda')\n"
+                          "    return {}\n")
+        ext = self.register("before_fields_sales_order", refuse)
+        try:
+            with self.assertRaises(AnaRemoteError) as ctx:
+                self.order(self.other)
+            self.assertIn("COMPANY_RULE", str(ctx.exception))
+            self.assertEqual(self.count("sales.sales_order", f"customer_id = {self.other}"), 0)
+            self.assertIsNone(self.order(self.customer).get("company_fields", {}).get(self.channel))   # others go on
+        finally:
+            self.unregister(ext)
+
+    def test_rf_081_07_the_database_checks_every_write(self):
+        o = self.order(self.customer)
+        where = f"WHERE number = {o['number']}"
+
+        def refused(value):
+            with self.assertRaises(RuntimeError) as ctx:
+                psql(f"UPDATE sales.sales_order SET custom = custom || '{value}'::jsonb {where}")
+            return str(ctx.exception)
+
+        self.assertIn(f"Canal {SUFFIX}: escolha uma das opções: Loja, Site", refused(f'{{"{self.channel}": "Outro"}}'))
+        self.assertIn("não é um campo da empresa", refused(f'{{"x{SUFFIX[-6:]}": "1"}}'))
+        self.assertIn("CUSTOM_FIELD", refused(f'{{"{self.channel}": 1}}'))
+        psql(f"UPDATE sales.sales_order SET custom = custom || '{{\"{self.channel}\": \"Loja\"}}'::jsonb {where}")
+        # A field is never "required" on a document: the company's program checks it at the point.
+        s, c, _ = http("POST", "/api/programs/master.settings/run",
+                       {"params": {"entity": "bill", "field": {"name": f"obr{SUFFIX[-6:]}", "label": "Obrigatório",
+                                                               "required": True}}}, self.token)
+        self.assertEqual(c["error"]["code"], "INVALID_PARAMETER", c)
+        with self.assertRaises(RuntimeError) as ctx:
+            psql(f"INSERT INTO master.custom_field (entity, name, label, type, required, created_by) "
+                 f"VALUES ('bill', 'obr{SUFFIX[-6:]}', 'Obrigatório', 'text', true, 'teste')")
+        self.assertIn("custom_field_document_optional", str(ctx.exception))
+        # A field turned off keeps its old values and takes no new one.
+        old = f"antigo{SUFFIX[-6:]}"
+        self.settings("sales_order", {"name": old, "label": f"Antigo {SUFFIX}", "type": "text"})
+        psql(f"UPDATE sales.sales_order SET custom = custom || '{{\"{old}\": \"guardado\"}}'::jsonb {where}")
+        self.settings("sales_order", {"name": old, "label": f"Antigo {SUFFIX}", "type": "text", "active": False})
+        self.assertIn("campo desativado", refused(f'{{"{old}": "novo"}}'))
+        psql(f"UPDATE sales.sales_order SET custom = custom || '{{\"{self.channel}\": \"Site\"}}'::jsonb {where}")
+        self.assertEqual(self.scalar(f"SELECT custom ->> '{old}' FROM sales.sales_order {where}"), "guardado")
+
+    def test_rf_081_07_the_section_saves_through_the_point_with_history(self):
+        o = self.order(self.customer)
+        bill = self.client.call("sales.invoice_order", number=o["number"])["bills"][0]
+        c = self.run_ok("docs.view", kind="bill", key=str(bill))
+        self.assertEqual(self.section(c), {f"Contrato {SUFFIX}": "—"})
+        act = [a for e in c["events"] if e.get("type") == "output" and e.get("kind") == "actions"
+               for a in e["data"]["items"] if a["label"] == "Alterar campos da empresa"][0]
+        self.assertEqual((act["program"], act["ask_into"], act["ask"][self.contract]["type"]),
+                         ("docs.company_fields", "values", "str"))
+        upper = f"test.fields_bill_{SUFFIX}"
+        self.save(upper, "def main(point, data):\n"
+                         "    fields = dict(data['fields'])\n"
+                         f"    v = fields.get('{self.contract}')\n"
+                         "    if v is not None and len(v) < 3:\n"
+                         "        raise ana.Error('COMPANY_RULE', 'contrato com 3 caracteres ou mais')\n"
+                         f"    fields['{self.contract}'] = v and v.upper()\n"
+                         "    return {'fields': fields}\n")
+        ext = self.register("before_fields_bill", upper)
+        try:
+            r = self.run_ok("docs.company_fields", kind="bill", key=str(bill), values={self.contract: "ct-77"})["result"]
+            self.assertEqual((r["fields"][self.contract], r["changed"]), ("CT-77", [self.contract]))
+            s, c, _ = self.run_program("docs.company_fields", {"kind": "bill", "key": str(bill), "values": {self.contract: "x"}})
+            self.assertEqual(c["error"]["code"], "COMPANY_RULE", c)
+        finally:
+            self.unregister(ext)
+        s, c, _ = self.run_program("docs.company_fields", {"kind": "bill", "key": str(bill), "values": {f"x{SUFFIX[-6:]}": "1"}})
+        self.assertEqual(c["error"]["code"], "CUSTOM_FIELD", c)
+        self.assertEqual(self.section(self.run_ok("docs.view", kind="bill", key=str(bill))), {f"Contrato {SUFFIX}": "CT-77"})
+        self.assertEqual(self.count("master.change_log", f"entity = 'bill' AND row_key = '{bill}' AND origin = 'tela' "
+                                                         f"AND changes -> 'custom.{self.contract}' IS NOT NULL"), 1)
 
 
 # ---------------------------------------------------------------- queue item 21c4b (L-029)

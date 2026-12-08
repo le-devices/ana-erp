@@ -80,6 +80,13 @@ class Data:
                 run(token, "base.save_product", {"code": code, "description": f"Item do teste de carga {code}", "price": "10"})
             if have.get(code, 0) < 100000:
                 run(token, "inventory.stock_in", {"product": code, "quantity": 1000000, "warehouse": "CENTRAL"})
+        # A fresh database (the core baseline) has no orders: "abrir documento" failed every time and was never
+        # measured (L-033). Orders of the load items are made first, so every action is measured.
+        if not self.orders and self.parties:
+            for i in range(30):
+                run(token, "sales.create_order", {"customer": self.parties[i % len(self.parties)],
+                                                  "items": [{"product": self.items[i % len(self.items)], "quantity": 1}]})
+            self.orders = [r[0] for r in q("SELECT number FROM sales.sales_order ORDER BY random() LIMIT 300")]
         self.words = ["silva", "comercial", "industria", "ltda", "tech", "servicos", "santos", "brasil", "norte", "sul"]
 
 
