@@ -21,6 +21,22 @@
 - Fila: a linha da issue entra no `pending-work.prompt.md` pelo processo normal (o assistente propõe; o dono
   autoriza).
 
+## Fase 2 — planos velhos (T-083-07..09, fila 21c6b)
+- `ana_replan` (gen_server do núcleo, sob o supervisor do banco), a cada 60 s:
+  - uma leitura de `pg_stat_user_tables` (`n_mod_since_analyze`, `reltuples`, `last_analyze`, `last_autoanalyze`);
+  - roda `ANALYZE` na tabela acima do limiar (D8), uma por vez, com `statement_timeout` próprio;
+  - registra no log técnico.
+  - Cada análise é medida no orçamento de escrita da spec 063.
+- Teste de CA-083-05: duas conexões de programa com `EXPLAIN` da mesma leitura, antes e depois da gravação.
+- Varredura (D9):
+  - consulta ao catálogo: funções em PL/pgSQL e SQL cujo código tem `INSERT`, `UPDATE` ou `DELETE`;
+  - comparada com `tests/fixtures/bulk_writing_functions.json`, como `fk_without_index.json` (lista sem itens velhos).
+- Vigia (D10):
+  - a simulação noturna sobe o banco com `ANA_PG_EXPLAIN_MS` (como a bateria, 21c4b);
+  - `perf-compare` marca "plano" quando a versão não mudou e o tempo médio ou as linhas por chamada saltam;
+  - a issue traz o trecho do log do `auto_explain` com aquela impressão.
+
 ## Lições aplicadas (P22)
 - L-026: a regra de chave estrangeira e o teste da bateria usam a mesma condição.
 - L-024: nada roda na máquina local além do banco; tudo no CI.
+- L-030: o plano velho só aparece em quem o fez; medir pela conexão que está lenta, não pela consulta isolada.

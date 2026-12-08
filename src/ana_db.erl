@@ -550,17 +550,15 @@ replan_after(C, {ok, N, _Cols, _Rows}) when is_integer(N) -> written(C, N);
 replan_after(C, {ok, N}) when is_integer(N) -> written(C, N);
 replan_after(_, _) -> ok.
 
-%% Rows written on this connection since its plans were last made, counted in the caller (the process that holds the
-%% connection): many small writes grow a table as much as one large write.
+%% Rows written on this connection since its plans were last made, kept with the connection (the statement cache),
+%% not with the process that calls: a connection lent by the pool to several processes sums the writes of all of
+%% them. The counter goes back to 0 when it passes the limit, atomically; 0 after an increment says it did.
 written(_, 0) -> ok;
 written(C, N) ->
-    Key = {?MODULE, written, C},
-    case N + case get(Key) of undefined -> 0; W -> W end of
-        Total when Total >= ?REPLAN_ROWS ->
-            erase(Key),
-            _ = epgsql:squery(C, "DISCARD PLANS"),
-            ok;
-        Total -> put(Key, Total), ok
+    Key = {C, '$written'},
+    case ets:update_counter(?CACHE, Key, {2, N, ?REPLAN_ROWS - 1, 0}, {Key, 0}) of
+        0 -> _ = epgsql:squery(C, "DISCARD PLANS"), ok;
+        _ -> ok
     end.
 
 %% L-029: preparing another statement (the zone conversion of local_times) may reach the cache limit and run
