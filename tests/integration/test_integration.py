@@ -15,6 +15,7 @@ from decimal import Decimal
 import json
 import uuid
 import os
+import re
 import sys
 import threading
 import time
@@ -8044,6 +8045,53 @@ class TestDeclarativeScreens(Base):
         perf = next(r for r in routines if r["name"] == "supply.supplier_performance")
         self.assertEqual((perf["params"]["supplier"]["type"], perf["params"]["end"]["min"]), ("range", {"field": "start"}))
         self.assertIn("has_check", perf)
+
+
+# ---------------------------------------------------------------- queue item 21c4 (L-026)
+class TestDatabaseCostClasses(unittest.TestCase):
+    """L-026: what made the battery slow, guarded by class — a foreign key without an index the check can use, and a
+    function whose cost grows with the square of the rows it reads."""
+
+    def setUp(self):
+        if not psql_available():
+            self.skipTest("psql no contêiner indisponível")
+
+    def test_l026_foreign_keys_have_usable_index(self):
+        with open(os.path.join(REPO, "tests", "fixtures", "fk_without_index.json"), encoding="utf-8") as f:
+            listed = json.load(f)["references"]
+        found = set(psql(
+            "SELECT c.conrelid::regclass::text || '.' || a.attname || ' -> ' || c.confrelid::regclass::text "
+            "FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1] "
+            "WHERE c.contype = 'f' AND cardinality(c.conkey) = 1 AND c.connamespace::regnamespace::text <> 'pg_catalog' "
+            "AND NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = c.conrelid AND i.indkey[0] = c.conkey[1] "
+            "  AND (i.indpred IS NULL OR pg_get_expr(i.indpred, i.indrelid) = '(' || quote_ident(a.attname) || ' IS NOT NULL)'))"
+        ).splitlines())
+        new = sorted(found - set(listed))
+        self.assertEqual(new, [], "chave estrangeira sem índice que a conferência possa usar: crie o índice na migração "
+                                  "ou ponha a chave em tests/fixtures/fk_without_index.json com o motivo")
+        stale = sorted(set(listed) - found)
+        self.assertEqual(stale, [], "já têm índice: tire de tests/fixtures/fk_without_index.json")
+
+    def test_l026_deleting_customers_reads_receipts_by_index(self):
+        # The plan of the check the database runs for each customer deleted (RI): by index, never the whole table.
+        plan = psql("SET enable_seqscan = off; EXPLAIN SELECT 1 FROM ONLY finance.receipt x WHERE party_id = 1 FOR KEY SHARE OF x")
+        self.assertIn("receipt_party_idx", plan)
+
+    def test_l026_read_log_grows_linearly(self):
+        # 4 000 customers created inside a transaction that is undone: the history of each is read in one call. Before
+        # L-026 this cost grew with the square of the rows (5 000 rows: 5 s here, 21 s in the battery).
+        out = psql(
+            "BEGIN; CREATE TEMP TABLE t (after bigint, t0 timestamptz); "
+            "INSERT INTO t SELECT COALESCE(max(id), 0), NULL FROM master.change_log; "
+            f"INSERT INTO base.party (kind, name, city) SELECT 'customer', 'l026-{SUFFIX}-' || g, 'Cidade ' || g "
+            "FROM generate_series(1, 4000) g; "
+            "UPDATE t SET t0 = clock_timestamp(); "
+            "SELECT r.n || ' ' || round(extract(epoch FROM clock_timestamp() - t.t0) * 1000) FROM t, LATERAL "
+            "(SELECT count(*) AS n FROM automation.read_log(t.after, '{}'::bigint[], 5000, 'party', NULL)) r; ROLLBACK")
+        line = next(l for l in out.splitlines() if re.fullmatch(r"\d+ \d+", l.strip()))   # psql also prints the tags
+        n, ms = (int(x) for x in line.split())
+        self.assertGreaterEqual(n, 4000, out)
+        self.assertLess(ms, 1500, f"read_log de {n} linhas levou {ms} ms")
 
 
 # ---------------------------------------------------------------- spec 080
