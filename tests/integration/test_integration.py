@@ -8047,6 +8047,39 @@ class TestDeclarativeScreens(Base):
         self.assertIn("has_check", perf)
 
 
+# ---------------------------------------------------------------- queue item 21c4b (L-029)
+class TestStatementCache(Base):
+    """The core keeps up to 400 prepared statements per connection and then runs DEALLOCATE ALL. A query whose
+    parameters carry a date and time without an offset prepares a second statement (the zone conversion, issue #57);
+    when that second one hit the limit, it dropped the first on the server: "prepared statement ana_N does not
+    exist" (PR #66, in finance.import_statement)."""
+
+    PROGRAM = (
+        "def main():\n"
+        "    alive = \"SELECT count(*) FROM pg_prepared_statements\"\n"
+        "    prev, dropped, i = ana.sql_value(alive), False, 0\n"
+        "    while i < 2000:\n"
+        "        i += 1\n"
+        "        ana.sql(f\"SELECT {i} AS k{i}\")              # a new statement each time\n"
+        "        now = ana.sql_value(alive)\n"
+        "        dropped = dropped or now < prev               # the cache was emptied: the zone conversion is gone too\n"
+        "        prev = now\n"
+        "        if dropped and now == 399:\n"
+        "            break\n"
+        "    # This statement is the 400th; the zone conversion it needs would be the 401st.\n"
+        "    v = ana.sql_value(f\"SELECT $1::timestamptz = '2026-12-08 10:00-03'::timestamptz AS z{i}\", \"2026-12-08T10:00:00\")\n"
+        "    return {\"statements\": i, \"reached\": dropped and now == 399, \"same_instant\": v}\n")
+
+    def test_l029_a_statement_survives_the_cache_limit_reached_by_the_zone_conversion(self):
+        name = f"test.statement_cache_{SUFFIX}"
+        self.save(name, self.PROGRAM)
+        s, c, _ = self.run_program(name)
+        self.assertEqual(s, 200, c)
+        self.assertNotIn("error", c, c.get("error"))
+        self.assertTrue(c["result"]["reached"], c["result"])               # the moment of the bug was really built
+        self.assertTrue(c["result"]["same_instant"], c["result"])          # still the installation's zone (issue #57)
+
+
 # ---------------------------------------------------------------- queue item 21c4 (L-026)
 class TestDatabaseCostClasses(unittest.TestCase):
     """L-026: what made the battery slow, guarded by class — a foreign key without an index the check can use, and a

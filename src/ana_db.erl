@@ -217,8 +217,9 @@ transaction(Fun) ->
 -spec query(pid(), iodata(), [term()]) -> {ok, map()} | {error, map()}.
 query(C, Sql, Params) ->
     case prepare(C, Sql) of
-        {ok, #statement{types = Types} = St} ->
+        {ok, #statement{types = Types} = St0} ->
             [Params1] = local_times(C, Types, [Params]),
+            St = still_prepared(C, Sql, St0),
             case ana_types:coerce_params(Types, Params1) of
                 {ok, Values} -> result(epgsql:prepared_query(C, St, Values));
                 {error, Msg} -> {error, #{code => <<"SQL_PARAMETER">>, message => Msg}}
@@ -265,8 +266,9 @@ to_utc(_, P, _) -> P.
 -spec batch(pid(), iodata(), [[term()]]) -> {ok, map()} | {error, map()}.
 batch(C, Sql, Batch) ->
     case prepare(C, Sql) of
-        {ok, #statement{types = Types} = St} ->
+        {ok, #statement{types = Types} = St0} ->
             Coerced = [ana_types:coerce_params(Types, P) || P <- local_times(C, Types, Batch)],
+            St = still_prepared(C, Sql, St0),
             case [M || {error, M} <- Coerced] of
                 [Msg | _] -> {error, #{code => <<"SQL_PARAMETER">>, message => Msg}};
                 [] ->
@@ -527,6 +529,17 @@ prepare(C, Sql0) ->
                 {error, E} ->
                     {error, sql_error(E)}
             end
+    end.
+
+%% L-029: preparing another statement (the zone conversion of local_times) may reach the cache limit and run
+%% DEALLOCATE ALL, which drops the statement prepared just before it on the server. The statement is taken again from
+%% the cache — the same one when nothing was dropped (one ETS lookup), parsed again when it was.
+still_prepared(C, Sql, St) ->
+    case ets:lookup(?CACHE, {C, iolist_to_binary(Sql)}) of
+        [{_, St}] -> St;
+        _ ->
+            {ok, St1} = prepare(C, Sql),
+            St1
     end.
 
 limit_cache(C) ->

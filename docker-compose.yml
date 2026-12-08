@@ -39,8 +39,10 @@ services:
     # RF-025-07 / spec 063 (SSD): compressed WAL, spaced checkpoints, prewarm list saved
     # only at shutdown, queries spilling over 10 MB to temporary files logged (D6). fsync / full_page_writes / synchronous_commit stay on.
     # A wait for a lock longer than 1 s is logged with the process that holds it (lesson L-026).
+    # auto_explain (21c4b): off by default (-1, no cost); the battery sets ANA_PG_EXPLAIN_MS so that every statement
+    # slower than that is logged with its real plan, time per trigger, buffers and WAL.
     command: >
-      postgres -c shared_preload_libraries=citus,pg_prewarm
+      postgres -c shared_preload_libraries=citus,pg_prewarm,auto_explain
                -c pg_prewarm.autoprewarm=on
                -c shared_buffers=${ANA_PG_SHARED_BUFFERS:-512MB}
                -c effective_cache_size=${ANA_PG_EFFECTIVE_CACHE:-1536MB}
@@ -58,6 +60,12 @@ services:
                -c log_temp_files=10240
                -c log_checkpoints=on
                -c log_lock_waits=on
+               -c auto_explain.log_min_duration=${ANA_PG_EXPLAIN_MS:--1}
+               -c auto_explain.log_analyze=on
+               -c auto_explain.log_buffers=on
+               -c auto_explain.log_wal=on
+               -c auto_explain.log_triggers=on
+               -c auto_explain.log_nested_statements=on
     volumes:
       - data:/var/lib/postgresql/data
       # RF-023-06: WAL archive and base backups (scripts/backup.sh); empty until enabled.
