@@ -20,7 +20,7 @@ METRICS = [
     ("connector", "p95_ms", "chamada de conector p95 (ms)", True, 50, 15),
     ("load", "actions_per_s", "carga: ações/s", False, 20, 1),
     ("load", "worst_interactive_p95_ms", "carga: pior p95 interativo (ms)", True, 50, 50),
-    # The load mix has business refusals of its own on both sides (stock, limits): only a large rise counts.
+    # Errors of the load mix: only a large rise counts here; an action that always fails fails apart (unmeasured).
     ("load", "errors", "carga: erros", True, 50, 20),
     ("idle", "beam_memory_mb", "memória do BEAM ociosa (MB)", True, 30, 20),
     ("idle", "beam_processes", "processos do BEAM ociosos", True, 50, 100),
@@ -31,6 +31,13 @@ METRICS = [
     ("idle", "python_target", "Python pré-aquecidos (alvo)", True, 10**9, 10**9),
     ("idle", "python_empty_checkouts", "execuções sem Python pronto", True, 10**9, 10**9),
 ]
+
+
+def unmeasured(after):
+    """L-033: an action of the load mix that failed every time was not measured at all — its p95 is no number."""
+    per = (after.get("load") or {}).get("per_action") or {}
+    return [f"carga: {n} não foi medida (falhou {v['errors']} de {v['n']})" for n, v in sorted(per.items())
+            if v.get("n") and v.get("errors") == v.get("n")]
 
 
 def compare(before, after):
@@ -90,12 +97,16 @@ def per_action(before, after):
         b, a = pb.get(name) or {}, pa.get(name) or {}
         inter = "sim" if (a or b).get("interactive") else "não"
         out.append(f"| {name} | {inter} | " + " | ".join(f"{b.get(k, '—')} → {a.get(k, '—')}" for k in ("p50", "p95", "errors", "n")) + " |")
+    fails = (after.get("load") or {}).get("failures") or {}
+    if fails:
+        out += ["\nPrimeira falha de cada tipo (depois):\n"] + [f"- `{k}`: {v}" for k, v in sorted(fails.items())]
     return "\n".join(out) + "\n"
 
 
 def main():
     before, after = (json.load(open(p, encoding="utf-8")) for p in sys.argv[1:3])
     rows, bad = compare(before, after)
+    bad += unmeasured(after)
     text = "### Núcleo: antes × depois (mesma máquina)\n\n" + table(rows, before, after) + "\n" + per_action(before, after) + profile(before, after)
     print(text)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
