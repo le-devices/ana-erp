@@ -49,3 +49,22 @@
 ### O que a primeira rodada já mostrou
 - `projects.save_project` é só do administrador: a persona gestor não cria projeto — regra do produto; o cenário passou a
   criar o projeto como administrador, e o gestor faz o resto.
+
+## Fase 2 — cobertura (T-067-09..14, 08/12/2026)
+- Guarda: `TestSimulationCoverage` lê os cenários (`simulation.scenario`, uma lista `COVERS` por cenário, conferida
+  contra os passos que ele de fato gera) e as rotinas do produto (`# ana:menu` e as que gravam, pelo mesmo detector de
+  escrita da spec 056). A diferença tem que estar em `tests/fixtures/simulation_exceptions.json` com o motivo; entrada
+  que sobra também reprova, como na guarda da L-026.
+- Inventário inicial: cada rotina fora dos cenários recebe um motivo (relatório só de leitura já coberto pela tela,
+  configuração do administrador, cenário planejado com a tarefa que o traz). As de "cenário planejado" saem do
+  arquivo quando a tarefa entra.
+- Cenários novos em `simulation.scenario` (`BUILDERS`), na ordem de D10. Cada um tem o seu oráculo em
+  `simulation.oracles`.
+- Rodada de 35 dias: `simulation.yml` ganha um agendamento semanal com `DAYS=35` e o mesmo relatório. O tempo
+  máximo (RNF-067-04) é medido na primeira rodada, e `PER_DAY` é ajustado para caber.
+- Erros humanos: `mistake(step)` passa a escolher do catálogo da persona. Cada erro declara a recusa esperada
+  (código).
+- Concorrência: um passo `{"action": "race", "steps": [...]}` roda dois passos ao mesmo tempo com personas
+  diferentes. O oráculo exige uma ação aceita e a outra recusada com código de negócio.
+- Lições aplicadas: L-024 (nada disso roda na máquina local; tudo no CI) e L-026 (guarda com arquivo de
+  exceções e motivo).
