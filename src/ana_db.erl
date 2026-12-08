@@ -225,8 +225,10 @@ query(C, Sql, Params) ->
             case ana_types:coerce_params(Types, Params1) of
                 {ok, Values} ->
                     Raw = epgsql:prepared_query(C, St, Values),
-                    replan_after(C, Raw),
-                    result(Raw);
+                    case replan_after(C, Raw) of
+                        ok -> result(Raw);
+                        {error, _} = E -> E
+                    end;
                 {error, Msg} -> {error, #{code => <<"SQL_PARAMETER">>, message => Msg}}
             end;
         {error, _} = E -> E
@@ -278,12 +280,16 @@ batch(C, Sql, Batch) ->
                 [Msg | _] -> {error, #{code => <<"SQL_PARAMETER">>, message => Msg}};
                 [] ->
                     {_Cols, Resps} = epgsql:execute_batch(C, St, [V || {ok, V} <- Coerced]),
-                    Sum = sum_batch(Resps, 0),
-                    case Sum of
-                        {ok, #{affected := N}} -> replan_after(C, {ok, N});
-                        _ -> ok
-                    end,
-                    Sum
+                    case sum_batch(Resps, 0) of
+                        {ok, _} = Sum ->
+                            %% Only the rows written count (a batch of reads grows no table).
+                            Written = lists:sum([N || R <- Resps, N <- written_rows(R)]),
+                            case replan_after(C, {ok, Written}) of
+                                ok -> Sum;
+                                {error, _} = E -> E
+                            end;
+                        Err -> Err
+                    end
             end;
         {error, _} = E -> E
     end.
@@ -550,6 +556,10 @@ replan_after(C, {ok, N, _Cols, _Rows}) when is_integer(N) -> written(C, N);
 replan_after(C, {ok, N}) when is_integer(N) -> written(C, N);
 replan_after(_, _) -> ok.
 
+written_rows({ok, N}) when is_integer(N) -> [N];
+written_rows({ok, N, _}) when is_integer(N) -> [N];
+written_rows(_) -> [].
+
 %% Rows written on this connection since its plans were last made, kept with the connection (the statement cache),
 %% not with the process that calls: a connection lent by the pool to several processes sums the writes of all of
 %% them. The counter goes back to 0 when it passes the limit, atomically; 0 after an increment says it did.
@@ -557,7 +567,16 @@ written(_, 0) -> ok;
 written(C, N) ->
     Key = {C, '$written'},
     case ets:update_counter(?CACHE, Key, {2, N, ?REPLAN_ROWS - 1, 0}, {Key, 0}) of
-        0 -> _ = epgsql:squery(C, "DISCARD PLANS"), ok;
+        0 -> discard_plans(C);
+        _ -> ok
+    end.
+
+%% DISCARD PLANS writes nothing and practically never fails; if it does (the statement was cancelled, the time limit
+%% ran out), the transaction is already aborted: the write is reported with that error, not as done, so the next
+%% statement does not fail with a puzzling "current transaction is aborted".
+discard_plans(C) ->
+    case epgsql:squery(C, "DISCARD PLANS") of
+        {error, E} -> {error, sql_error(E)};
         _ -> ok
     end.
 

@@ -48,18 +48,22 @@ A regra de chave estrangeira sem índice do motor de dicas tem a mesma falha que
   final, sem gravar no banco simulado (P15).
 - **D8 — Planos velhos em todas as conexões (L-030).** Desde o 21c4b, o núcleo refaz os planos da conexão que
   gravou 5 000 linhas. As outras conexões do pool continuam com os planos feitos quando a tabela era pequena, até
-  o autovacuum analisá-la. Um trabalhador do núcleo lê `pg_stat_user_tables` uma vez por minuto e roda `ANALYZE`
-  na tabela com `n_mod_since_analyze` acima de 5 000 linhas e de 20 % do tamanho. O `ANALYZE` invalida os planos
-  de todas as conexões e renova a distribuição dos valores. Só antecipa o que o autovacuum faria: a escrita em
-  disco é a mesma, e é medida no orçamento de escrita (P15, spec 063).
+  o autovacuum analisá-la. Por isso a análise acontece no fim da própria transação que gravou em volume. Antes do
+  commit, o núcleo lê em `pg_stat_xact_user_tables` as tabelas que ela alterou. Depois do commit, roda `ANALYZE`
+  só nas que passaram de 5 000 linhas alteradas. Não há leitura periódica: um limiar fixo maior que o do
+  autovacuum (50 linhas + 10 %) quase nunca agiria, e um menor faria trabalho em dobro. O `ANALYZE` invalida os
+  planos de todas as conexões e renova a distribuição dos valores. Ele não bloqueia leitura nem gravação, só outra
+  análise ou a criação de índice na mesma tabela. A escrita em disco que ele faz é medida no orçamento da spec 063
+  (P15).
 - **D9 — Gravação em volume dentro do banco.** Uma função ou gatilho que grava muitas linhas numa só chamada
   (`SELECT fn()`) não aparece no contador do núcleo. Essas funções são varridas uma vez. Cada uma devolve as
   linhas gravadas, que o núcleo soma ao contador da conexão, ou fica numa lista com o motivo. Uma função nova que
   grava sem estar na lista falha a bateria, como já acontece com as chaves estrangeiras sem índice.
 - **D10 — Salto sem mudança de código.** Se um comando piora de uma noite para outra sem mudança de versão, ou
   piora numa mesma noite, a causa provável é o plano: um plano genérico ruim para valores desiguais, ou uma
-  estatística velha. A vigia aponta isso como "plano". A simulação noturna roda com `auto_explain`, e a issue traz
-  o plano registrado.
+  estatística velha. A vigia aponta isso como "plano". A simulação noturna roda com `auto_explain` sem cronometrar
+  cada etapa (`log_timing=off`, como a bateria): cronometrar tudo mudaria o que a vigia mede (D7). A issue traz o
+  plano registrado, com as linhas reais de cada etapa.
 
 ## Requisitos
 - **RF-083-01** Regra de chave estrangeira do motor de dicas corrigida (D5), com teste. As outras regras ganham
@@ -74,8 +78,7 @@ A regra de chave estrangeira sem índice do motor de dicas tem a mesma falha que
   bateria com volume fixo. A tela de desempenho da instalação mostra a mesma meta.
 - **RF-083-06** A fila (`scripts/pending-work.prompt.md`) recebe uma linha por issue de desempenho aberta, para
   ser decidida como qualquer outro item.
-- **RF-083-07** Análise antecipada das tabelas muito alteradas (D8), pelo trabalhador do núcleo, com o limiar e o
-  custo medidos.
+- **RF-083-07** Análise, no fim da transação, das tabelas que ela alterou em volume (D8), com o custo medido.
 - **RF-083-08** Varredura das funções e gatilhos que gravam em volume (D9): contagem devolvida ao núcleo ou motivo
   registrado em `tests/fixtures/bulk_writing_functions.json`, com o teste da bateria.
 - **RF-083-09** A vigia classifica como "plano" o salto sem mudança de código (D10) e anexa o plano do
@@ -94,8 +97,7 @@ A regra de chave estrangeira sem índice do motor de dicas tem a mesma falha que
 - **CA-083-03** Uma operação crítica acima da meta reprova a bateria com o nome da operação, a meta e o medido.
 - **CA-083-04** Duas noites sem mudança de código não abrem issue por tempo.
 - **CA-083-05** Uma conexão grava 20 000 linhas numa tabela pequena. Uma segunda conexão, com o plano feito
-  antes, faz a mesma leitura por chave. Em até 2 minutos ela volta a ler pelo índice, sem que a primeira conexão
-  faça nada.
+  antes, faz a mesma leitura por chave. Logo depois do commit da primeira, ela já lê pelo índice.
 - **CA-083-06** Uma função nova que grava em laço, fora da lista e sem devolver a contagem, reprova a bateria.
 - **CA-083-07** Um comando com plano genérico ruim, montado na simulação, gera uma issue classificada como
   "plano", com o plano registrado.
