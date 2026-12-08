@@ -1,6 +1,6 @@
 # 067 — Uso simulado contínuo: usuários sintéticos percorrendo esteiras inteiras
 
-Situação: fase 1 implementada (nov/2026), a pedido do dono do produto em 21/11/2026: personas robô percorrendo esteiras inteiras pela API com semente, erros humanos, oráculos de automação e de contas, relatório com tendência, rotina agendada fora da produção e workflow noturno no GitHub Actions com uma issue por achado. Fase 2 (telas, perfil real, trilhas) depois da 050 fase 3.
+Situação: fase 1 implementada (nov/2026), a pedido do dono do produto em 21/11/2026: personas robô percorrendo esteiras inteiras pela API com semente, erros humanos, oráculos de automação e de contas, relatório com tendência, rotina agendada fora da produção e workflow noturno no GitHub Actions com uma issue por achado. Fase 2 (cobertura: todas as rotinas num cenário ou com motivo, cenários novos, mês inteiro, mais erros humanos e concorrência) planejada em 08/12/2026, a pedido do dono do produto, depois da 083 fase 1. A antiga fase 2 (telas, perfil real, trilhas) passa a ser a fase 3.
 
 ## Problema
 Há defeitos que só aparecem usando o ERP com frequência, como gente de verdade: o passo de uma esteira que não dispara
@@ -61,6 +61,28 @@ usabilidade e de automação — todo dia, sem gente.
 - **D8 — Aproveitar o que achar.** Um cenário que encontrou um furo vira, com um clique, trilha de regressão (spec 053)
   — o furo consertado nunca volta sem ser visto; os furos de automação alimentam as sugestões de automação (spec 051).
 
+- **D9 — Cobertura conferida, não lembrada (fase 2, 08/12/2026).** A fase 1 cobre 7 cenários e 43 das cerca de 310
+  rotinas do produto. Ficam de fora áreas inteiras: financeiro além de faturar e importar extrato, fiscal, BPM,
+  fornecedores, preços, a ficha padrão de cadastros, o portal e os recursos novos. E nada avisa quando uma rotina
+  nova nasce sem cenário. Uma guarda na bateria exige que toda rotina que aparece no menu ou grava esteja num
+  cenário, ou num arquivo de exceções com o motivo, no mesmo padrão da L-026. Rotina nova sem um dos dois
+  reprova o PR.
+- **D10 — Cenários por prioridade comercial.** Entram nesta ordem: mês financeiro (cobrança, recebimentos
+  identificados, conciliação, rateio e fechamento do período), fiscal, portal do cliente e do fornecedor,
+  processo BPM com aprovação, cadastro pela ficha (com importação e aprovação de campo sensível), preço com
+  aprovação, fornecedor certificado, e campos da empresa nos documentos e telas declarativas (081). Personas
+  novas onde for preciso: contador, cliente do portal, fornecedor do portal.
+- **D11 — Tempo longo.** Além da rodada noturna de 3 dias, uma rodada semanal de 35 dias simulados passa pela
+  virada do mês, pelos vencimentos, pela cobrança e pelo fechamento do período. Os oráculos de contas conferem o
+  fechamento.
+- **D12 — Erros humanos e concorrência.** Um catálogo de erros por persona: data invertida, cliente bloqueado,
+  documento em duplicidade, documento já faturado, permissão que falta, campo obrigatório vazio e valor fora do
+  limite. Cada erro tem a recusa esperada, com a mensagem dizendo o que fazer. Dois robôs agem no mesmo
+  documento ao mesmo tempo (faturar e cancelar, receber duas vezes): uma das ações passa e a outra é recusada com
+  mensagem, sem estado intermediário.
+- **D13 — Desempenho junto.** Os cenários novos alimentam a vigia de desempenho da spec 083: a mesma rodada mede
+  e compara.
+
 ## Requisitos funcionais
 - **RF-067-01** Personas (D1): usuários robô com papel e grupos, dia de trabalho, frequências e taxa de erro;
   cadastro e edição na Administração.
@@ -75,6 +97,16 @@ usabilidade e de automação — todo dia, sem gente.
 - **RF-067-08** Achado → trilha de regressão (spec 053) e sugestão de automação (spec 051) (D8).
 - **RF-067-09** Workflow agendado do GitHub Actions para o produto: pilha com dados sintéticos, simulação, relatório
   como artefato, issue por achado novo e fechamento do resolvido, disparo manual com semente (D6a).
+
+- **RF-067-10** (fase 2) Guarda de cobertura na bateria e arquivo `tests/fixtures/simulation_exceptions.json`
+  (rotina → motivo) (D9).
+- **RF-067-11** (fase 2) Cenários novos e personas novas na ordem de D10, cada um com os seus oráculos
+  (conciliação, título aberto que deveria fechar, documento fiscal sem retorno, tarefa de processo parada).
+- **RF-067-12** (fase 2) Rodada semanal de 35 dias simulados no GitHub Actions, com o fechamento do período
+  conferido (D11).
+- **RF-067-13** (fase 2) Catálogo de erros humanos por persona e concorrência no mesmo documento (D12).
+- **RF-067-14** (fase 2) O relatório mostra a cobertura: rotinas cobertas, rotinas em exceção e a evolução entre
+  rodadas.
 
 ## Requisitos não funcionais
 - **RNF-067-01** Nunca roda na produção nem chama sistemas externos (spec 034); dados pessoais nunca saem da produção.
@@ -96,9 +128,19 @@ usabilidade e de automação — todo dia, sem gente.
 - **CA-067-07** O workflow noturno do repositório roda sem a máquina de desenvolvimento, abre uma issue para um achado
   novo (com semente e passos) e a fecha quando o achado some; nenhum dado que não seja sintético aparece nos logs.
 
+- **CA-067-08** (fase 2) Uma rotina nova que grava, fora de qualquer cenário e sem exceção, reprova a bateria com o
+  nome da rotina e o que fazer.
+- **CA-067-09** (fase 2) A rodada de 35 dias fecha o período, e as conciliações de controle terminam como
+  começaram.
+- **CA-067-10** (fase 2) Faturar e cancelar o mesmo pedido ao mesmo tempo: uma ação passa, a outra é recusada com
+  mensagem, e as contas fecham.
+- **CA-067-11** (fase 2) Cada erro do catálogo é recusado com a mensagem que diz o que fazer. Aceitar o erro, ou
+  falhar com erro técnico, vira achado.
+
 ## Relação com outras specs
 - **042 (trilhas)**: roteiros fixos com conciliações; aqui, uso variado e contínuo — os oráculos de contas reaproveitam
   as conciliações de controle.
 - **053 (regressão do cliente)**: ensaio antes de atualizar; aqui, uso todo dia — os achados viram trilhas da 053.
 - **051 (automação por padrão)**: a 067 encontra onde a automação falha ou falta.
+- **083 (vigia de desempenho)**: a mesma rodada noturna mede e compara o desempenho dos cenários.
 - **034 (instância de testes)**, **050** (orçamentos de tela), **056** (ensaio), **063** (disco), **064** (Qualidade).
