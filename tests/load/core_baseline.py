@@ -224,7 +224,9 @@ def main():
         acts = S.actions(d)
         step = S.step(token, acts, a.users, a.seconds, 8.0)
         result["load"] = {"users": a.users, "actions_per_s": step["per_second"], "errors": step["errors"],
-                          "worst_interactive_p95_ms": step["worst_interactive_p95_ms"]}
+                          "worst_interactive_p95_ms": step["worst_interactive_p95_ms"],
+                          # P22: a regression of the worst p95 names its action (PR #66 only said "191 ms").
+                          "per_action": step["per_action"]}
         time.sleep(5)
         result["idle"] = metrics(token)
         rates, result["idle_profile"] = idle_profile(int(os.environ.get("ANA_IDLE_SECONDS", "120")))

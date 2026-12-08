@@ -78,10 +78,25 @@ def profile(before, after):
     return "\n".join(out) + "\n"
 
 
+def per_action(before, after):
+    """The load mix action by action (p95 and errors, before → after): which action a load regression is."""
+    pb = (before.get("load") or {}).get("per_action") or {}
+    pa = (after.get("load") or {}).get("per_action") or {}
+    if not pb and not pa:
+        return ""
+    out = ["\n#### Carga por ação (antes → depois)\n", "| ação | interativa | p50 (ms) | p95 (ms) | erros | vezes |",
+           "|---|---|---:|---:|---:|---:|"]
+    for name in sorted(set(pb) | set(pa), key=lambda n: -((pa.get(n) or {}).get("p95") or 0)):
+        b, a = pb.get(name) or {}, pa.get(name) or {}
+        inter = "sim" if (a or b).get("interactive") else "não"
+        out.append(f"| {name} | {inter} | " + " | ".join(f"{b.get(k, '—')} → {a.get(k, '—')}" for k in ("p50", "p95", "errors", "n")) + " |")
+    return "\n".join(out) + "\n"
+
+
 def main():
     before, after = (json.load(open(p, encoding="utf-8")) for p in sys.argv[1:3])
     rows, bad = compare(before, after)
-    text = "### Núcleo: antes × depois (mesma máquina)\n\n" + table(rows, before, after) + "\n" + profile(before, after)
+    text = "### Núcleo: antes × depois (mesma máquina)\n\n" + table(rows, before, after) + "\n" + per_action(before, after) + profile(before, after)
     print(text)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
