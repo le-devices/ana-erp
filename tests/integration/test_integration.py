@@ -130,6 +130,17 @@ def tearDownModule():
     assert not leftovers, f"programas de teste não removidos: {leftovers}"
 
 
+def output_tables(c):
+    """The tables a run showed (ana.table), by title, each row as a dict. The event carries `columns` and the rows as
+    lists in that order (L-005, L-028): read them through here, never by guessing the shape."""
+    out = {}
+    for e in c.get("events", []):
+        if e.get("type") == "output" and e.get("kind") == "table":
+            d = e["data"]
+            out[d.get("title")] = [dict(zip(d["columns"], r)) for r in d["rows"]]
+    return out
+
+
 class Base(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -8092,10 +8103,8 @@ class TestCompanyFieldsOnDocuments(Base):
         return c
 
     def section(self, c):
-        for e in c.get("events", []):
-            if e.get("type") == "output" and e.get("kind") == "table" and e["data"].get("title") == "Campos da empresa":
-                return {r["campo"]: r["valor"] for r in e["data"]["rows"]}
-        return None
+        rows = output_tables(c).get("Campos da empresa")
+        return None if rows is None else {r["campo"]: r["valor"] for r in rows}
 
     def order(self, customer):
         return self.client.call("sales.create_order", customer=customer,
