@@ -1137,7 +1137,7 @@
   }
 
   async function sqlperf(filters = { order: "total" }) {
-    const rows = await API.admin.obsSql(filters);
+    const [rows, budget] = await Promise.all([API.admin.obsSql(filters), API.admin.perfBudget()]);
     const detail = el("div");
     const program = el("input", { "aria-label": "Programa (opcional)", placeholder: "Programa (opcional)", value: filters.program || "" });
     const order = el("select", { "aria-label": "Ordenar por" }, [["total", "Tempo total"], ["mean", "Tempo médio"], ["max", "Tempo máximo"], ["calls", "Chamadas"]]
@@ -1163,7 +1163,20 @@
             ? r.plan_summary.seq_scans.map((s) => `${s.table} (${n2(s.table_rows)} linhas)`).join(", ") : "" },
         { label: "Programas", value: (r) => (r.programs || []).join(", ") },
       ], rows, { empty: "Ainda sem medições: execute programas e grave as do último minuto.", emptyAction: pressing("Atualizar agora", "Atualizar agora"), onRow: (r) => sqlDetail(r.hash, detail) }),
-      detail);
+      detail,
+      // Spec 083 (D4, RF-083-05): the targets of the critical operations, the same file the battery measures against.
+      el("h3", { text: "Metas das operações críticas" }),
+      el("p", { class: "muted", text: "Tempo e linhas lidas por chamada que cada versão do produto precisa cumprir na bateria de testes, ao lado do que esta instalação mediu nos últimos 7 dias." }),
+      table([
+        { label: "Operação", value: (o) => o.label },
+        { label: "Programa", value: (o) => el("code", { text: o.program }) },
+        { label: "Volume da medição", value: (o) => o.volume || "" },
+        { label: "Meta (ms)", value: (o) => n2(o.max_ms), class: "num" },
+        { label: "Meta de linhas lidas", value: (o) => n2(o.max_rows_read), class: "num" },
+        { label: "Execuções (7 dias)", value: (o) => (o.measured ? n2(o.measured.runs) : "0"), class: "num" },
+        { label: "p95 aqui (ms)", value: (o) => !o.measured || o.measured.p95_ms === null ? ""
+            : Number(o.measured.p95_ms) > o.max_ms ? pill(`▲ ${n2(o.measured.p95_ms)}`, "warn") : n2(o.measured.p95_ms), class: "num" },
+      ], budget.operations || [], { empty: "Sem metas neste pacote." }));
   }
 
   async function sqlDetail(hash, target) {

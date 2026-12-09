@@ -2,7 +2,7 @@
 %% SPDX-License-Identifier: AGPL-3.0-or-later
 %% Read side of observability (spec 019): what the studio screens show.
 -module(ana_observability).
--export([health/0, sql_top/1, sql_detail/1, samples/1, program_performance/1, trace/1]).
+-export([health/0, sql_top/1, sql_detail/1, samples/1, program_performance/1, trace/1, perf_snapshot/1, budget/0]).
 
 %% RF-019-01: current state per component, open incidents and recent changes.
 health() ->
@@ -60,4 +60,54 @@ trace(Id) ->
                     "WHERE execution_id = $1::text::uuid", [Id]) of
         {ok, R} -> R;
         _ -> undefined
+    end.
+
+%% Spec 083 (RF-083-02, D7): everything the nightly watch compares, in one read and with no writes: every measured
+%% statement (with the sequential scans of its plan), the executions per program since a moment, the open advice,
+%% the largest tables and the targets of the critical operations.
+perf_snapshot(Since) ->
+    {ok, Statements} = ana_db:rows(
+        "SELECT hash, left(sql, 500) AS sql, calls, total_ms, round(total_ms / GREATEST(calls, 1), 3) AS mean_ms, max_ms, "
+        "  rows, round(rows::numeric / GREATEST(calls, 1), 2) AS rows_per_call, programs, "
+        "  COALESCE((SELECT jsonb_agg(jsonb_build_object('table', s->>'table', 'table_rows', s->'table_rows')) "
+        "            FROM jsonb_array_elements(CASE jsonb_typeof(plan_summary->'seq_scans') WHEN 'array' "
+        "                                      THEN plan_summary->'seq_scans' ELSE '[]' END) s), '[]') AS seq_scans "
+        "FROM ana_system.sql_stat WHERE calls > 0 ORDER BY total_ms DESC LIMIT 2000", []),
+    {ok, Executions} = executions(Since),
+    {ok, Advice} = ana_db:rows("SELECT rule, target, severity, title FROM ana_system.advice WHERE status = 'open' "
+                               "ORDER BY rule, target", []),
+    {ok, Tables} = ana_db:rows(
+        "SELECT schemaname || '.' || relname AS table, pg_total_relation_size(relid) AS bytes, n_live_tup AS live_rows, "
+        "  seq_scan, seq_tup_read, idx_scan FROM pg_stat_user_tables ORDER BY pg_total_relation_size(relid) DESC LIMIT 100", []),
+    {ok, #{statements => Statements, executions => Executions, advice => Advice, tables => Tables,
+           budget => budget_file()}}.
+
+%% Executions per program: how many, how many failed, and the time (only the finished ones have a duration).
+executions(Since) ->
+    ana_db:rows("SELECT program, count(*) AS runs, count(*) FILTER (WHERE status <> 'success') AS failed, "
+                "  round(percentile_cont(0.5) WITHIN GROUP (ORDER BY duration_ms)::numeric, 1) AS p50_ms, "
+                "  round(percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms)::numeric, 1) AS p95_ms, "
+                "  round(avg(duration_ms), 1) AS mean_ms "
+                "FROM ana_system.execution WHERE duration_ms IS NOT NULL "
+                "  AND ($1::text IS NULL OR started_at >= $1::text::timestamptz) "
+                "GROUP BY program ORDER BY program", [Since]).
+
+%% D4 / RF-083-05: the targets of the critical operations (the file the battery measures against), each with what
+%% this installation measured in the last 7 days.
+budget() ->
+    case budget_file() of
+        null -> {ok, #{operations => []}};
+        #{<<"operations">> := Ops} = B ->
+            Week = calendar:system_time_to_rfc3339(erlang:system_time(second) - 7 * 86400, [{offset, "Z"}]),
+            {ok, Rows} = executions(list_to_binary(Week)),
+            ByProgram = maps:from_list([{maps:get(<<"program">>, R), R} || R <- Rows]),
+            {ok, #{note => maps:get(<<"note">>, B, null),
+                   operations => [Op#{<<"key">> => K, <<"measured">> => maps:get(maps:get(<<"program">>, Op), ByProgram, null)}
+                                  || {K, Op} <- lists:sort(maps:to_list(Ops))]}}
+    end.
+
+budget_file() ->
+    case file:read_file(filename:join(code:priv_dir(ana), "performance_budget.json")) of
+        {ok, B} -> json:decode(B);
+        _ -> null
     end.

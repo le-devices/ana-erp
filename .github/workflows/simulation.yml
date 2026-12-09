@@ -26,6 +26,7 @@ on:
 permissions:
   contents: read
   issues: write
+  actions: read                    # spec 083: the performance of the earlier nights (their artifacts)
 
 concurrency:
   group: simulation
@@ -76,6 +77,48 @@ jobs:
           name: uso-simulado-${{ github.run_id }}
           path: report.json
           retention-days: 30
+
+      # Spec 083 (RF-083-02..04): the performance of the night — read once, nothing written to the simulated data —
+      # compared with the last 7 nights and the last night of the previous version; a worsening opens an issue with
+      # the label "desempenho" and its evidence, a worsening gone closes its own.
+      - name: Performance of the night
+        id: perf
+        if: always() && hashFiles('report.json') != ''
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 .github/simulation.py perf --out perf.json
+
+      - name: Earlier nights
+        if: always() && steps.perf.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p history
+          gh run list -R "${{ github.repository }}" --workflow simulation.yml --status success --limit 30 \
+             --json databaseId --jq '.[].databaseId' | while read -r id; do
+            [ "$id" = "${{ github.run_id }}" ] && continue
+            gh run download "$id" -R "${{ github.repository }}" -n "desempenho-$id" -D "history/$id" 2>/dev/null || true
+          done
+          ls history | wc -l
+
+      - name: Performance compared and issues
+        if: always() && steps.perf.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 .github/simulation.py perf-compare --current perf.json --history history --out perf-findings.json
+          python3 .github/simulation.py perf-issues --findings perf-findings.json --current perf.json >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.perf.outcome == 'success'
+        with:
+          name: desempenho-${{ github.run_id }}
+          path: |
+            perf.json
+            perf-findings.json
+          retention-days: 90
 
       - name: Logs of the core when something failed
         if: failure()

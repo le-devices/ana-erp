@@ -9,17 +9,32 @@
 - Casos das outras regras (`slow_seq_scan`, `unused_index`, `bloat`) num teste por regra.
 
 ## Fase 1 — vigia noturna e metas (T-083-02..06, fila 21c6)
-- `.github/simulation.py perf --out perf.json`, ao fim da simulação:
-  - lê `ana_system.sql_stat`, `ana_system.advice` e o tamanho das tabelas pela API de diagnóstico (só leitura);
-  - grava `perf.json`.
-- Comparação: o workflow baixa os artefatos `desempenho-*` das últimas 7 noites (`gh run download`, permissão
-  `actions: read`) e `simulation.py perf-compare` aplica as regras de RF-083-03.
-- Issues: reaproveita o abrir/fechar da spec 067, com o rótulo `desempenho` e uma impressão por comando.
-- Metas: `tests/fixtures/performance_budget.json` (operação, volume, tempo máximo, linhas lidas máximas). A classe
-  `TestPerformanceBudget` da bateria mede cada operação com o volume fixo, lendo linhas e tempo do registro da
-  execução (spec 079).
-- Fila: a linha da issue entra no `pending-work.prompt.md` pelo processo normal (o assistente propõe; o dono
-  autoriza).
+- Núcleo: `GET /api/admin/observability/perf` (`ana_observability:perf_snapshot/1`), só leitura:
+  - todos os comandos de `ana_system.sql_stat` (chamadas, total, médio, máximo, linhas por chamada, programas e as
+    varreduras completas do plano);
+  - execuções por programa (quantas, falhas, p50, p95, média), dicas abertas, as 100 maiores tabelas e as metas.
+- `.github/simulation.py perf --out perf.json`, ao fim da simulação: grava as estatísticas do último minuto e roda o
+  motor de dicas (tabelas do núcleo), lê a rota acima uma vez e acrescenta versão, commit e o tempo da coleta.
+- Comparação: o workflow baixa os artefatos `desempenho-<execução>` das últimas 30 noites que deram certo
+  (`gh run download`, permissão `actions: read`); `simulation.py perf-compare` usa as últimas 7 e a última da versão
+  anterior e aplica RF-083-03:
+  - plano trocado: varredura completa nova de tabela com 1 000 linhas ou mais;
+  - linhas por chamada +50 % e ao menos 100 a mais; chamadas por execução +100 % e ao menos 5 a mais (só comando de
+    um programa); mínimo de 20 chamadas;
+  - tempo médio +30 % sobre a mediana das noites anteriores, na noite anterior e nesta, com pelo menos 5 ms e código
+    mudado (CA-083-04);
+  - dica nova de severidade `warning` ou maior.
+- Issues: o abrir/fechar da spec 067 vira `sync_issues`, usado pelos dois; rótulo `desempenho`, impressão por tipo e
+  comando; sem noite anterior, nenhuma issue é fechada. Resumo do job com as operações críticas e os 10 comandos de
+  mais tempo. Testes de unidade em `tests/runtime/test_perf_watch.py` (o job "static" roda quando o script muda).
+- Metas: `priv/performance_budget.json` (operação, programa, volume, medido, tempo máximo, linhas lidas máximas).
+  - `TestPerformanceBudget` mede cada operação com o volume que cria: tempo pela mediana da ida e volta, linhas
+    lidas pela diferença de `seq_tup_read + idx_tup_fetch` de `pg_stat_user_tables` (esperando os contadores
+    chegarem), o menor de 2 ensaios. `ANA_PERF_BUDGET=write` regrava medido e meta (2 × medido, ou medido + folga).
+  - A tela "Desempenho do SQL" mostra as metas ao lado do p95 da instalação nos últimos 7 dias
+    (`GET /api/admin/observability/budget`).
+- Fila: o `pending-work.prompt.md` manda listar as issues `desempenho` abertas antes de propor o próximo item; a
+  revisão dos limiares (RNF-083-02) fica marcada para 05/01/2027.
 
 ## Fase 2 — planos velhos (T-083-07..09, fila 21c6b)
 - `ana_db`: quando o contador da conexão (21c4b) passou de 5 000 linhas na transação, antes do commit lê

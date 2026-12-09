@@ -339,6 +339,11 @@ route(<<"GET">>, [<<"observability">>, <<"sql">>, Hash], _U, Req) ->
 route(<<"POST">>, [<<"observability">>, <<"sql">>, <<"flush">>], _U, Req) ->
     ok = ana_sql_stats:flush(),
     reply({ok, #{flushed => true}}, Req);
+route(<<"GET">>, [<<"observability">>, <<"perf">>], _U, Req) ->
+    Since = case ana_http:qs_map(Req) of #{<<"since">> := S} when S =/= <<>> -> S; _ -> null end,
+    reply(ana_observability:perf_snapshot(Since), Req);
+route(<<"GET">>, [<<"observability">>, <<"budget">>], _U, Req) ->
+    reply(ana_observability:budget(), Req);
 route(<<"GET">>, [<<"observability">>, <<"samples">>], _U, Req) ->
     reply(ana_observability:samples(ana_http:qs_int(<<"hours">>, Req, 24)), Req);
 route(<<"GET">>, [<<"observability">>, <<"advice">>], _U, Req) ->
