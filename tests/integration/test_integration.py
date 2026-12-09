@@ -9175,7 +9175,7 @@ class TestPerformanceBudget(Base):
         """A bank account of its own: the statement lines of the measurement never reach other tests."""
         type(self).round += 1
         tag = f"P{SUFFIX}{self.round}"
-        account = f"1.1.88.{tag}"
+        account = f"1.1.88.{SUFFIX}{self.round}"            # the chart of accounts takes digits and dots only (L-034)
         psql(f"INSERT INTO finance.account (code, description, nature) VALUES ('{account}', 'Banco desempenho {tag}', 'asset') "
              "ON CONFLICT (code) DO NOTHING")
         self.run_ok("finance.save_bank_account", {"code": tag, "name": f"Banco desempenho {tag}", "account": account})
@@ -9232,7 +9232,11 @@ class TestPerformanceBudget(Base):
             "close_period": (self.period_setup, self.period_close, 3),
             "docs_view": (lambda: self.new_orders(1)[0], lambda c, _i: self.run_ok("docs.view", {"kind": "order", "key": str(c)}), 10),
         }
-        got = {k: self.measure(setup, op, n) for k, (setup, op, n) in ops.items()}
+        got = {}
+        for k, (setup, op, n) in ops.items():
+            got[k] = self.measure(setup, op, n)
+            # L-034: each one printed as soon as it is measured — a failure further on keeps what was measured before.
+            print(f"\n  desempenho medido de {k}: {json.dumps(got[k])}", file=sys.stderr, flush=True)
         print("\n  desempenho medido (mediana em ms, linhas lidas por chamada):", json.dumps(got), file=sys.stderr)
         if os.environ.get("ANA_PERF_BUDGET") == "write":
             b = dict(self.budget)
