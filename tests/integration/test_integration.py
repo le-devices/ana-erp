@@ -9065,10 +9065,13 @@ class TestDiskEndurance(Base):
         try:
             self.save(prog, f"def main():\n    return ana.sql_exec(\"UPDATE {table} SET pad = md5(random()::text) || pad\")\n")
             # The rate spans the last five samples: the base is taken over a quiet moment of its own, so whatever the
-            # tests before wrote (the budget test samples heavy runs) does not inflate it and hide the jump.
+            # tests before wrote (the budget test samples heavy runs) does not inflate it and hide the jump. L-035:
+            # first wait for autovacuum and the other sessions, and space the samples by 1 s — 0.2 s apart, any small
+            # write became hundreds of MB per hour and the base reached 225 MB/h.
+            self.quiet()
             for _ in range(5):
                 http("POST", "/api/admin/observability/disk/sample", {}, self.token)
-                time.sleep(0.2)
+                time.sleep(1.0)
             s, r, _ = http("POST", "/api/admin/observability/disk/sample", {}, self.token)
             self.assertEqual(s, 200, r)
             base = r["rates"].get("wal_mb_per_hour", 0)
@@ -9078,8 +9081,8 @@ class TestDiskEndurance(Base):
             self.assertEqual(s, 200, c)
             self.rules.append(c["id"])
             # The routine that rewrites a whole table. The rate is WAL per hour since the previous sample, so a
-            # slower machine spreads the same writing over more time: sample after each run, up to five.
-            for _ in range(5):
+            # slower machine spreads the same writing over more time: sample after each run, up to eight.
+            for _ in range(8):
                 self.run_ok(prog, {})
                 s, r, _ = http("POST", "/api/admin/observability/disk/sample", {}, self.token)
                 if r["rates"]["wal_mb_per_hour"] > base + 300:
