@@ -2,7 +2,7 @@
 
 Plano em plan.md (fase 0: T-083-01; fase 1: T-083-02..06; fase 2: T-083-07..09).
 
-- [ ] T-083-01 Regra de chave estrangeira do motor de dicas só aceita índice utilizável; casos de teste das regras (RF-083-01, D5, CA-083-01)
+- [x] T-083-01 Regra de chave estrangeira do motor de dicas só aceita índice utilizável; casos de teste das regras (RF-083-01, D5, CA-083-01)
 - [ ] T-083-02 Coleta `perf.json` ao fim da simulação noturna, sem gravar no banco (RF-083-02, D1, D7, RNF-083-01)
 - [ ] T-083-03 Comparação com as 7 noites anteriores e com a versão anterior, sinais estáveis primeiro (RF-083-03, D2, CA-083-04)
 - [ ] T-083-04 Issues de desempenho abertas e fechadas com evidência (RF-083-04, D3, CA-083-02)

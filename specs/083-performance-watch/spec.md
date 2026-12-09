@@ -1,7 +1,7 @@
 # 083 — Vigia de desempenho: a medição do banco vira trabalho na fila
 
-Situação: planejada (08/12/2026, pedido do dono do produto); fase 0 (regra de chave estrangeira do motor de
-dicas) no item 21c5 da fila, fase 1 no item 21c6.
+Situação: em andamento (08/12/2026, pedido do dono do produto); fase 0 (regra de chave estrangeira do motor de
+dicas) concluída (PR #68, 08/12/2026), fase 1 no item 21c6 da fila.
 
 ## Problema
 O ERP já mede muito, e mede sozinho:
