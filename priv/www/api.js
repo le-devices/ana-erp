@@ -335,6 +335,7 @@
       disk: () => API.request("GET", "/api/admin/observability/disk"),
       uiPerf: (days) => API.request("GET", "/api/admin/observability/ui" + query({ days })),
       obsSql: (filters) => API.request("GET", "/api/admin/observability/sql" + query(filters || {})),
+      perfBudget: () => API.request("GET", "/api/admin/observability/budget"),
       obsSqlDetail: (hash) => API.request("GET", `/api/admin/observability/sql/${enc(hash)}`),
       obsFlush: () => API.request("POST", "/api/admin/observability/sql/flush", {}),
       obsSamples: (hours) => API.request("GET", "/api/admin/observability/samples" + query({ hours })),

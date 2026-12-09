@@ -45,7 +45,8 @@ A regra de chave estrangeira sem índice do motor de dicas tem a mesma falha que
 - **D6 — Nada de dado de cliente.** O repositório é público: a medição usa só a simulação com dados de
   demonstração e a bateria. As instalações continuam com a sua tela de desempenho, sem enviar nada para fora.
 - **D7 — Custo da vigia medido.** A coleta não pode mudar o que mede: lê as tabelas de estatística uma vez, ao
-  final, sem gravar no banco simulado (P15).
+  final, sem gravar no banco simulado (P15). Antes de ler, grava só nas tabelas do próprio núcleo o que já gravaria
+  sozinho: as estatísticas do último minuto e a passada do motor de dicas.
 - **D8 — Planos velhos em todas as conexões (L-030).** Desde o 21c4b, o núcleo refaz os planos da conexão que
   gravou 5 000 linhas. As outras conexões do pool continuam com os planos feitos quando a tabela era pequena, até
   o autovacuum analisá-la. Por isso a análise acontece no fim da própria transação que gravou em volume. Antes do
@@ -74,8 +75,9 @@ A regra de chave estrangeira sem índice do motor de dicas tem a mesma falha que
 - **RF-083-03** Comparação com as últimas 7 noites e com a última noite da versão anterior (D2): plano trocado,
   linhas por chamada (+50 %), chamadas por execução (+100 %), tempo médio (+30 % em 2 noites seguidas), dica nova.
 - **RF-083-04** Issues abertas e fechadas como na spec 067 (D3), com o rótulo `desempenho`.
-- **RF-083-05** Metas das operações críticas (D4) num arquivo `tests/fixtures/performance_budget.json`, medidas na
-  bateria com volume fixo. A tela de desempenho da instalação mostra a mesma meta.
+- **RF-083-05** Metas das operações críticas (D4) num arquivo `priv/performance_budget.json`, medidas na
+  bateria com volume fixo. A tela de desempenho da instalação mostra a mesma meta (por isso o arquivo vai no pacote,
+  como `priv/disk_budget.json`).
 - **RF-083-06** A fila (`scripts/pending-work.prompt.md`) recebe uma linha por issue de desempenho aberta, para
   ser decidida como qualquer outro item.
 - **RF-083-07** Análise, no fim da transação, das tabelas que ela alterou em volume (D8), com o custo medido.

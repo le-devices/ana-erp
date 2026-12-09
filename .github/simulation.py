@@ -6,11 +6,21 @@
     simulation.py run --out report.json        starts a run on the local stack (SEED, DAYS, PER_DAY), waits, saves the report
     simulation.py issues --report report.json  prints the job summary (Markdown) and keeps one issue per finding:
                                                opens the new ones, notes the persistent ones, closes the ones gone
-Issues carry the label "uso-simulado" and the finding's fingerprint in the title: "[uso simulado] … (abcdef0123456789)".
+    simulation.py perf --out perf.json         spec 083 (RF-083-02): what the night measured — statements, executions per
+                                               program, open advice, tables, targets — read once, nothing written to the data
+    simulation.py perf-compare --current perf.json --history DIR --out findings.json
+                                               spec 083 (RF-083-03): compares with the earlier nights (DIR/*/perf.json)
+    simulation.py perf-issues --findings findings.json --current perf.json
+                                               prints the summary and keeps one issue per performance finding (RF-083-04)
+Issues carry the label "uso-simulado" (or "desempenho") and the finding's fingerprint in the title:
+"[uso simulado] … (abcdef0123456789)".
 """
+import glob
+import hashlib
 import json
 import os
 import re
+import statistics
 import subprocess
 import sys
 import time
@@ -65,18 +75,37 @@ def gh(*args, input_text=None):
     return r.stdout
 
 
-def issues(report):
-    rep = json.load(open(report, encoding="utf-8"))
-    findings = rep.get("findings", [])
-    repo, run_url = os.environ["REPO"], os.environ.get("RUN_URL", "")
-    gh("label", "create", LABEL, "--repo", repo, "--color", "B60205", "--description", "Achado do uso simulado (spec 067)")
-    opened = json.loads(gh("issue", "list", "--repo", repo, "--label", LABEL, "--state", "open", "--limit", "500",
+def sync_issues(label, description, prefix, findings, close_gone, run_url):
+    """One issue per finding (fingerprint in the title): opens the new ones (at most MAX_NEW), notes the ones seen
+    again and, when close_gone, closes the open ones that did not appear. Returns how many were opened."""
+    repo = os.environ["REPO"]
+    gh("label", "create", label, "--repo", repo, "--color", "B60205", "--description", description)
+    opened = json.loads(gh("issue", "list", "--repo", repo, "--label", label, "--state", "open", "--limit", "500",
                            "--json", "number,title") or "[]")
     by_fp = {m.group(1): i["number"] for i in opened for m in [re.search(r"\(([0-9a-f]{16})\)$", i["title"])] if m}
     seen, created = set(), 0
     for f in findings:
         fp = f["fingerprint"]
         seen.add(fp)
+        if fp in by_fp:
+            gh("issue", "comment", str(by_fp[fp]), "--repo", repo, "--body", f.get("again") or f"Visto de novo em {run_url}.")
+        elif created < MAX_NEW:
+            gh("issue", "create", "--repo", repo, "--label", label, "--title", f"[{prefix}] {f['title'][:180]} ({fp})",
+               "--body-file", "-", input_text=f["body"])
+            created += 1
+    if close_gone:
+        for fp, number in by_fp.items():
+            if fp not in seen:
+                gh("issue", "close", str(number), "--repo", repo, "--comment", f"Não apareceu mais em {run_url}: resolvido.")
+    return created
+
+
+def issues(report):
+    rep = json.load(open(report, encoding="utf-8"))
+    findings = rep.get("findings", [])
+    run_url = os.environ.get("RUN_URL", "")
+    items = []
+    for f in findings:
         steps = "\n".join(f"{n + 1}. `{s['persona']}`: `{s['program']}` `{json.dumps(s.get('params'), ensure_ascii=False)[:300]}` → "
                           f"{'ok' if s.get('ok') else s.get('code') or 'falhou'}{' (erro humano)' if s.get('mistake') else ''}"
                           for n, s in enumerate(f.get("steps") or []))
@@ -84,16 +113,9 @@ def issues(report):
                 f"persona `{f.get('persona') or '—'}`\n\nSemente **{f['seed']}** — reproduza com *Run workflow* → semente {f['seed']}.\n\n"
                 f"Detalhe:\n```json\n{json.dumps(f.get('detail'), ensure_ascii=False, indent=1)[:3000]}\n```\n\n"
                 + (f"Passos:\n{steps}\n\n" if steps else "") + f"Execução: {run_url}\n\n_Dados só de demonstração (repositório público)._")
-        if fp in by_fp:
-            gh("issue", "comment", str(by_fp[fp]), "--repo", repo, "--body", f"Visto de novo em {run_url} (semente {f['seed']}).")
-        elif created < MAX_NEW:
-            gh("issue", "create", "--repo", repo, "--label", LABEL, "--title", f"[uso simulado] {f['title'][:180]} ({fp})",
-               "--body-file", "-", input_text=body)
-            created += 1
-    if rep.get("status") == "done":
-        for fp, number in by_fp.items():
-            if fp not in seen:
-                gh("issue", "close", str(number), "--repo", repo, "--comment", f"Não apareceu mais em {run_url}: resolvido.")
+        items.append({"fingerprint": f["fingerprint"], "title": f["title"], "body": body,
+                      "again": f"Visto de novo em {run_url} (semente {f['seed']})."})
+    created = sync_issues(LABEL, "Achado do uso simulado (spec 067)", "uso simulado", items, rep.get("status") == "done", run_url)
     print(f"## Uso simulado — rodada {rep.get('id')} (semente {rep.get('seed')})\n")
     st = rep.get("stats") or {}
     print(f"Situação: **{rep.get('status')}** · {st.get('steps', 0)} passos em {st.get('scenarios', 0)} cenários · "
@@ -102,11 +124,197 @@ def issues(report):
         print(f"- **{CATEGORY.get(f['category'], f['category'])}**: {f['title']} (`{f['fingerprint']}`)")
 
 
+# ---------------------------------------------------------------- spec 083: the nightly performance watch
+PERF_LABEL = "desempenho"
+SEVERE = ("warning", "serious", "critical")      # "média ou maior" (D3)
+BIG_TABLE = 1000                                 # a sequential scan of a smaller table is not a plan change worth an issue
+MIN_CALLS = 20                                   # fewer calls than this say nothing about a mean
+ROWS_RISE, ROWS_FLOOR = 1.5, 100                 # rows per call +50 % and at least 100 rows more (RF-083-03)
+CALLS_RISE, CALLS_FLOOR = 2.0, 5                 # calls per execution +100 % and at least 5 more (N+1)
+TIME_RISE, TIME_FLOOR_MS = 1.3, 5.0              # mean time +30 %, in 2 nights in a row, and at least 5 ms (D2)
+KIND = {"plan": "Plano trocado", "rows": "Linhas por chamada", "calls": "Chamadas por execução (N+1)", "time": "Tempo",
+        "advice": "Dica nova"}
+
+
+def num(v):
+    return float(v) if v not in (None, "") else 0.0
+
+
+def product_version():
+    m = re.search(r'\{vsn,\s*"([^"]+)"\}', open(os.path.join(os.path.dirname(__file__), "..", "src", "ana.app.src"),
+                                                  encoding="utf-8").read())
+    return m.group(1) if m else None
+
+
+def perf(out):
+    """RF-083-02, D7, RNF-083-01: the statistics the core already keeps, written to the core's own tables (the SQL
+    statistics of the last minute, the advisor's pass) and then read once. The simulated data is not touched."""
+    t0 = time.time()
+    s, login = http("POST", "/api/session", {"username": "admin", "password": os.environ.get("ANA_ADMIN_PASSWORD", "admin")})
+    token = login["token"]
+    http("POST", "/api/admin/observability/sql/flush", {}, token)
+    http("POST", "/api/admin/observability/advice/run", {}, token)
+    s, snap = http("GET", "/api/admin/observability/perf", token=token)
+    if s != 200:
+        sys.exit(f"a coleta de desempenho falhou: {snap}")
+    snap.update(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), sha=os.environ.get("GITHUB_SHA"),
+                version=product_version(), run_url=os.environ.get("RUN_URL"), collect_seconds=round(time.time() - t0, 1))
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump(snap, f, ensure_ascii=False, indent=1)
+    print(f"coleta de desempenho: {len(snap.get('statements', []))} comandos em {snap['collect_seconds']} s")
+
+
+def fingerprint(*parts):
+    return hashlib.sha1("|".join(parts).encode()).hexdigest()[:16]
+
+
+def runs_by_program(night):
+    return {e["program"]: num(e["runs"]) for e in night.get("executions") or []}
+
+
+def compare(current, history):
+    """RF-083-03 and D2: the stable signals first (plan changed, rows per call, calls per execution, new advice);
+    the clock only when it got worse in 2 nights in a row and the code changed (CA-083-04). `history` holds the earlier
+    nights, oldest first: the last 7 and the last night of the previous version of the product."""
+    history = sorted([h for h in history if h.get("at") and h.get("at") < current.get("at", "~")], key=lambda h: h["at"])
+    if not history:
+        return []
+    older = [h for h in history if h.get("version") != current.get("version")]
+    baseline = history[-7:] + ([older[-1]] if older and older[-1] not in history[-7:] else [])
+    baseline.sort(key=lambda h: h["at"])
+    previous = history[-1]
+    stmts = {n: {st["hash"]: st for st in night.get("statements") or []} for n, night in enumerate(baseline)}
+    runs = [runs_by_program(night) for night in baseline]
+    runs_now = runs_by_program(current)
+    prev_stmts = {st["hash"]: st for st in previous.get("statements") or []}
+    findings = []
+
+    def finding(kind, key, severity, title, evidence, todo):
+        findings.append({"kind": kind, "fingerprint": fingerprint(kind, key), "severity": severity, "title": title,
+                         "evidence": evidence, "todo": todo})
+
+    for st in current.get("statements") or []:
+        h, calls = st["hash"], num(st["calls"])
+        past = [stmts[n][h] for n in range(len(baseline)) if h in stmts[n]]
+        if not past:
+            continue                                         # a new statement: the advisor's rules speak for it
+        progs = st.get("programs") or []
+        ev = {"sql": st["sql"], "programs": progs, "hash": h}
+        # 1. plan changed: a sequential scan of a large table that the last night with this statement did not do
+        last = past[-1]
+        before = {s["table"] for s in last.get("seq_scans") or []}
+        new_scans = [s for s in st.get("seq_scans") or [] if s["table"] not in before and num(s.get("table_rows")) >= BIG_TABLE]
+        if new_scans:
+            finding("plan", h, "serious", f"Plano trocado: varredura completa de {', '.join(s['table'] for s in new_scans)}",
+                    {**ev, "plan_before": last.get("seq_scans") or [], "plan_after": st.get("seq_scans") or []},
+                    "Veja o plano em Administração → Desempenho do SQL; em geral falta índice para o filtro, ou a estatística "
+                    "da tabela ficou velha (ANALYZE).")
+        if calls < MIN_CALLS:
+            continue
+        # 2. rows per call
+        base_rpc = statistics.median([num(p["rows_per_call"]) for p in past])
+        rpc = num(st["rows_per_call"])
+        if rpc > base_rpc * ROWS_RISE and rpc - base_rpc >= ROWS_FLOOR:
+            finding("rows", h, "warning", f"Linhas por chamada subiram de {base_rpc:g} para {rpc:g}",
+                    {**ev, "rows_per_call_before": base_rpc, "rows_per_call_after": rpc},
+                    "Um filtro deixou de restringir, ou o comando passou a ler a tabela inteira: confira o WHERE e o índice.")
+        # 3. calls per execution (N+1): only when one program issues the statement
+        if len(progs) == 1 and runs_now.get(progs[0]):
+            p = progs[0]
+            per = [num(past_st["calls"]) / r[p] for past_st, r in
+                   ((stmts[n][h], runs[n]) for n in range(len(baseline)) if h in stmts[n]) if r.get(p)]
+            if per:
+                base_cpe, cpe = statistics.median(per), calls / runs_now[p]
+                if cpe > base_cpe * CALLS_RISE and cpe - base_cpe >= CALLS_FLOOR:
+                    finding("calls", h, "warning", f"Chamadas por execução de {p} subiram de {base_cpe:.1f} para {cpe:.1f}",
+                            {**ev, "calls_per_run_before": round(base_cpe, 2), "calls_per_run_after": round(cpe, 2)},
+                            "Um laço passou a fazer uma consulta por item (N+1): leia tudo de uma vez com ANY($1) ou um JOIN.")
+        # 4. time: 2 nights in a row over the earlier nights, and the code changed
+        mean, p = num(st["mean_ms"]), prev_stmts.get(h)
+        earlier = [num(x["mean_ms"]) for x in past[:-1]] if p is not None else [num(x["mean_ms"]) for x in past]
+        if p is not None and earlier and num(p["calls"]) >= MIN_CALLS:
+            ref = statistics.median(earlier)
+            changed = any(n.get("sha") != current.get("sha") for n in baseline[:-1])
+            if (changed and mean >= TIME_FLOOR_MS and mean > ref * TIME_RISE and num(p["mean_ms"]) > ref * TIME_RISE):
+                finding("time", h, "warning", f"Tempo médio subiu de {ref:.1f} ms para {mean:.1f} ms (2 noites seguidas)",
+                        {**ev, "mean_ms_before": ref, "mean_ms_previous_night": num(p["mean_ms"]), "mean_ms_after": mean},
+                        "Compare o que mudou entre as versões (link das execuções) e o plano do comando.")
+    # 5. new advice of medium severity or more
+    had = {(a["rule"], a["target"]) for a in previous.get("advice") or []}
+    for a in current.get("advice") or []:
+        if a["severity"] in SEVERE and (a["rule"], a["target"]) not in had:
+            finding("advice", f"{a['rule']}:{a['target']}", a["severity"], f"Dica nova: {a['title']}", a,
+                    "Veja a dica em Administração → Dicas; ela traz a sugestão.")
+    return findings
+
+
+def perf_compare(current_file, history_dir, out):
+    current = json.load(open(current_file, encoding="utf-8"))
+    history = []
+    for f in glob.glob(os.path.join(history_dir, "**", "perf.json"), recursive=True):
+        try:
+            history.append(json.load(open(f, encoding="utf-8")))
+        except (OSError, ValueError):
+            print(f"ignorado (ilegível): {f}", file=sys.stderr)
+    found = compare(current, history)
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump({"nights": len(history), "findings": found}, f, ensure_ascii=False, indent=1)
+    print(f"comparação com {len(history)} noite(s): {len(found)} achado(s)")
+
+
+def perf_body(f, current, run_url):
+    ev = f["evidence"]
+    head = f"**{KIND[f['kind']]}** · {f['severity']} · versão {current.get('version')} · commit `{(current.get('sha') or '')[:12]}`\n\n"
+    sql = f"Comando:\n```sql\n{ev['sql']}\n```\nProgramas: {', '.join('`' + p + '`' for p in ev.get('programs') or []) or '—'}\n\n" \
+        if "sql" in ev else ""
+    rest = {k: v for k, v in ev.items() if k not in ("sql", "programs")}
+    return (head + sql + f"Evidência (antes → depois):\n```json\n{json.dumps(rest, ensure_ascii=False, indent=1)[:3000]}\n```\n\n"
+            f"O que fazer: {f['todo']}\n\nExecução: {run_url}\n\n"
+            "_Vigia de desempenho (spec 083) sobre o uso simulado com dados de demonstração (repositório público). "
+            "Entra na fila de trabalho como qualquer outro item (RF-083-06)._")
+
+
+def perf_issues(findings_file, current_file):
+    data = json.load(open(findings_file, encoding="utf-8"))
+    current = json.load(open(current_file, encoding="utf-8"))
+    run_url = os.environ.get("RUN_URL", "")
+    found = [f for f in data["findings"] if f["severity"] in SEVERE]
+    items = [{"fingerprint": f["fingerprint"], "title": f["title"], "body": perf_body(f, current, run_url)} for f in found]
+    # With no earlier night there is nothing to compare: the open issues stay as they are.
+    created = sync_issues(PERF_LABEL, "Piora de desempenho vista pela vigia noturna (spec 083)", "desempenho", items,
+                          data["nights"] > 0, run_url)
+    print(f"\n## Desempenho — {len(current.get('statements') or [])} comandos, comparados com {data['nights']} noite(s)\n")
+    secs = current.get("collect_seconds", 0)
+    print(f"Coleta em {secs} s{' — **acima de 30 s (RNF-083-01)**' if secs > 30 else ''} · {len(found)} achado(s), "
+          f"{created} issue(s) nova(s)\n")
+    for f in found:
+        print(f"- **{KIND[f['kind']]}**: {f['title']} (`{f['fingerprint']}`)")
+    ops = (current.get("budget") or {}).get("operations") or {}
+    execs = {e["program"]: e for e in current.get("executions") or []}
+    if ops:
+        print("\n| Operação crítica | Programa | Execuções | p50 (ms) | p95 (ms) | Meta (ms) |\n|---|---|---:|---:|---:|---:|")
+        for op in ops.values():
+            e = execs.get(op["program"]) or {}
+            print(f"| {op['label']} | `{op['program']}` | {e.get('runs', 0)} | {e.get('p50_ms') or '—'} | "
+                  f"{e.get('p95_ms') or '—'} | {op['max_ms']} |")
+    top = sorted(current.get("statements") or [], key=lambda st: -num(st["total_ms"]))[:10]
+    if top:
+        print("\n| Comando (mais tempo total) | Chamadas | Médio (ms) | Linhas/chamada |\n|---|---:|---:|---:|")
+        for st in top:
+            print(f"| `{st['sql'][:80].replace('|', '/')}` | {st['calls']} | {st['mean_ms']} | {st['rows_per_call']} |")
+
 if __name__ == "__main__":
     if len(sys.argv) >= 2 and sys.argv[1] == "run":
         run(sys.argv[sys.argv.index("--out") + 1])
     elif len(sys.argv) >= 2 and sys.argv[1] == "issues":
         issues(sys.argv[sys.argv.index("--report") + 1])
+    elif len(sys.argv) >= 2 and sys.argv[1] == "perf":
+        perf(sys.argv[sys.argv.index("--out") + 1])
+    elif len(sys.argv) >= 2 and sys.argv[1] == "perf-compare":
+        perf_compare(sys.argv[sys.argv.index("--current") + 1], sys.argv[sys.argv.index("--history") + 1],
+                     sys.argv[sys.argv.index("--out") + 1])
+    elif len(sys.argv) >= 2 and sys.argv[1] == "perf-issues":
+        perf_issues(sys.argv[sys.argv.index("--findings") + 1], sys.argv[sys.argv.index("--current") + 1])
     else:
         print(__doc__)
         sys.exit(2)

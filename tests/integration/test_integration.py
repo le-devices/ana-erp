@@ -16,6 +16,7 @@ import json
 import uuid
 import os
 import re
+import statistics
 import sys
 import threading
 import time
@@ -9064,10 +9065,13 @@ class TestDiskEndurance(Base):
         try:
             self.save(prog, f"def main():\n    return ana.sql_exec(\"UPDATE {table} SET pad = md5(random()::text) || pad\")\n")
             # The rate spans the last five samples: the base is taken over a quiet moment of its own, so whatever the
-            # tests before wrote (the budget test samples heavy runs) does not inflate it and hide the jump.
+            # tests before wrote (the budget test samples heavy runs) does not inflate it and hide the jump. L-035:
+            # first wait for autovacuum and the other sessions, and space the samples by 1 s — 0.2 s apart, any small
+            # write became hundreds of MB per hour and the base reached 225 MB/h.
+            self.quiet()
             for _ in range(5):
                 http("POST", "/api/admin/observability/disk/sample", {}, self.token)
-                time.sleep(0.2)
+                time.sleep(1.0)
             s, r, _ = http("POST", "/api/admin/observability/disk/sample", {}, self.token)
             self.assertEqual(s, 200, r)
             base = r["rates"].get("wal_mb_per_hour", 0)
@@ -9077,8 +9081,8 @@ class TestDiskEndurance(Base):
             self.assertEqual(s, 200, c)
             self.rules.append(c["id"])
             # The routine that rewrites a whole table. The rate is WAL per hour since the previous sample, so a
-            # slower machine spreads the same writing over more time: sample after each run, up to five.
-            for _ in range(5):
+            # slower machine spreads the same writing over more time: sample after each run, up to eight.
+            for _ in range(8):
                 self.run_ok(prog, {})
                 s, r, _ = http("POST", "/api/admin/observability/disk/sample", {}, self.token)
                 if r["rates"]["wal_mb_per_hour"] > base + 300:
@@ -9090,6 +9094,184 @@ class TestDiskEndurance(Base):
             self.assertIn(prog, msg)
         finally:
             psql(f"DROP TABLE IF EXISTS {table}")
+
+
+
+PERF_BUDGET_FILE = os.path.join(REPO, "priv", "performance_budget.json")
+
+
+def rows_read():
+    """Rows read so far by every backend, by sequential scan and by index, in all user tables."""
+    return int(psql("SELECT COALESCE(sum(seq_tup_read + COALESCE(idx_tup_fetch, 0)), 0) FROM pg_stat_user_tables"))
+
+
+def settled_rows_read():
+    """The counters reach the shared statistics when a backend goes idle (at most once a second): waits until
+    two readings agree, at least 2 s after the work and at most 15 s."""
+    end, prev, t0 = time.time() + 15, None, time.time()
+    while True:
+        time.sleep(1.1)
+        now = rows_read()
+        if (now == prev and time.time() - t0 >= 2) or time.time() > end:
+            return now
+        prev = now
+
+
+def performance_over_budget(budget, got):
+    """CA-083-03: the operations above their target, each with its name, the target and what was measured."""
+    over = []
+    for key, op in budget["operations"].items():
+        m = got.get(key)
+        if m is None:
+            over.append(f"{op['label']}: não foi medida")
+            continue
+        if m["ms"] > op["max_ms"]:
+            over.append(f"{op['label']} ({op['program']}): {m['ms']} ms, meta {op['max_ms']} ms")
+        if m["rows_read"] > op["max_rows_read"]:
+            over.append(f"{op['label']} ({op['program']}): {m['rows_read']} linhas lidas por chamada, "
+                        f"meta {op['max_rows_read']}")
+    return over
+
+
+class TestPerformanceBudget(Base):
+    """Spec 083 (T-083-05, D4, RF-083-05, CA-083-03): time and rows read of the critical operations, with the volume
+    the battery itself creates, against the targets in priv/performance_budget.json — the same file the installation's
+    "Desempenho do SQL" screen shows. ANA_PERF_BUDGET=write rewrites the measured values and the targets."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        with open(PERF_BUDGET_FILE, encoding="utf-8") as f:
+            cls.budget = json.load(f)
+        cls.round = 0
+
+    def run_ok(self, program, params):
+        s, c, _ = self.run_program(program, params)
+        self.assertEqual(s, 200, c)
+        self.assertNotIn("error", c, c.get("error"))
+        return c["result"]
+
+    def measure(self, setup, op, n, trials=2):
+        """Median wall time of one call (the API round trip) and rows read per call; the lowest of the trials —
+        the core's own background work (scheduler, statistics) also reads, never less."""
+        best = None
+        for _ in range(trials):
+            ctx = setup() if setup else None
+            base = settled_rows_read()
+            times = []
+            for i in range(n):
+                t0 = time.monotonic()
+                op(ctx, i)
+                times.append((time.monotonic() - t0) * 1000)
+            rows = (settled_rows_read() - base) / n
+            got = {"ms": round(statistics.median(times)), "rows_read": round(rows)}
+            best = got if best is None else {k: min(best[k], got[k]) for k in got}
+        return best
+
+    # -- the operations (D4)
+    def new_orders(self, n):
+        self.run_ok("inventory.stock_in", {"product": "ACUCAR-1", "quantity": n, "document": f"PERF-{SUFFIX}"})
+        return [self.run_ok("sales.create_order", {"customer": 2, "items": [{"product": "ACUCAR-1", "quantity": 1}]})["number"]
+                for _ in range(n)]
+
+    def bank(self):
+        """A bank account of its own: the statement lines of the measurement never reach other tests."""
+        type(self).round += 1
+        tag = f"P{SUFFIX}{self.round}"
+        account = f"1.1.88.{SUFFIX}{self.round}"            # the chart of accounts takes digits and dots only (L-034)
+        psql(f"INSERT INTO finance.account (code, description, nature) VALUES ('{account}', 'Banco desempenho {tag}', 'asset') "
+             "ON CONFLICT (code) DO NOTHING")
+        self.run_ok("finance.save_bank_account", {"code": tag, "name": f"Banco desempenho {tag}", "account": account})
+        return tag
+
+    def statement_in(self, bank, i):
+        lines = [{"date": ana_today().isoformat(), "amount": f"{100 + k}.{i:02d}", "description": f"TED RECEBIDA {k}",
+                  "id": f"{bank}-{i}-{k}"} for k in range(100)]
+        r = self.run_ok("finance.import_statement", {"bank_account": bank, "format": "lines", "lines": lines})
+        self.assertEqual(r["lines"], 100, r)
+
+    def receipt_setup(self):
+        bank = self.bank()
+        doc = cpf(f"{SUFFIX[-5:]}{self.round:03d}7"[-9:])
+        party = self.run_ok("base.save_party", {"name": f"Desempenho Recebimento {bank}", "kind": "customer", "tax_id": doc})["id"]
+        self.run_ok("inventory.stock_in", {"product": "ACUCAR-1", "quantity": 10, "document": f"PERF-R{bank}"})
+        amounts = []
+        for i in range(10):
+            o = self.run_ok("sales.create_order", {"customer": party, "items": [
+                {"product": "ACUCAR-1", "quantity": 1, "price": f"{700 + i}.{SUFFIX[-2:]}"}]})
+            self.run_ok("sales.invoice_order", {"number": o["number"]})
+            amounts.append(psql(f"SELECT amount::text FROM finance.bill WHERE document = 'ORD-{o['number']}' AND kind = 'receivable'"))
+        return {"bank": bank, "doc": doc, "amounts": amounts}
+
+    def receipt_in(self, c, i):
+        r = self.run_ok("finance.import_statement", {"bank_account": c["bank"], "format": "lines", "lines": [
+            {"date": ana_today().isoformat(), "amount": c["amounts"][i], "description": "PIX RECEBIDO",
+             "id": f"PRF{c['bank']}-{i}", "payer_document": c["doc"], "payer_name": "Pagador Desempenho"}]})
+        self.assertEqual(r["receipts"]["posted"], 1, r)
+
+    def period_setup(self):
+        old = ana_today() - datetime.timedelta(days=3650)
+        current = self.scalar("SELECT finance.closed_until()")
+        if current:
+            old = max(old, datetime.date.fromisoformat(str(current)[:10]) + datetime.timedelta(days=1))
+        return old
+
+    def period_close(self, old, _i):
+        self.run_ok("finance.close_period", {"action": "close", "until": old.isoformat()})
+        self.run_ok("finance.close_period", {"action": "reopen", "until": (old - datetime.timedelta(days=1)).isoformat(),
+                                             "reason": "teste automatizado de desempenho"})
+
+    def test_ca_083_03_critical_operations_within_target(self):
+        if not psql_available():
+            self.skipTest("psql no contêiner indisponível")
+        ops = {
+            "create_order": (lambda: self.run_ok("inventory.stock_in", {"product": "ACUCAR-1", "quantity": 10,
+                                                                        "document": f"PERF-{SUFFIX}"}), lambda _c, _i: self.run_ok(
+                "sales.create_order", {"customer": 2, "items": [{"product": "ACUCAR-1", "quantity": 1}]}), 10),
+            "invoice_order": (lambda: self.new_orders(10), lambda c, i: self.run_ok("sales.invoice_order", {"number": c[i]}), 10),
+            "import_statement": (self.bank, self.statement_in, 3),
+            "identify_receipts": (None, lambda _c, _i: self.run_ok("finance.identify_receipts", {}), 5),
+            "receipt_settled": (self.receipt_setup, self.receipt_in, 10),
+            "close_period": (self.period_setup, self.period_close, 3),
+            "docs_view": (lambda: self.new_orders(1)[0], lambda c, _i: self.run_ok("docs.view", {"kind": "order", "key": str(c)}), 10),
+        }
+        got = {}
+        for k, (setup, op, n) in ops.items():
+            got[k] = self.measure(setup, op, n)
+            # L-034: each one printed as soon as it is measured — a failure further on keeps what was measured before.
+            print(f"\n  desempenho medido de {k}: {json.dumps(got[k])}", file=sys.stderr, flush=True)
+        print("\n  desempenho medido (mediana em ms, linhas lidas por chamada):", json.dumps(got), file=sys.stderr)
+        if os.environ.get("ANA_PERF_BUDGET") == "write":
+            b = dict(self.budget)
+            b["version"] = ana_today().isoformat()
+            for k, m in got.items():
+                op = b["operations"][k]
+                op.update(measured_ms=m["ms"], measured_rows_read=m["rows_read"],
+                          max_ms=max(2 * m["ms"], m["ms"] + b["time_floor_ms"]),
+                          max_rows_read=max(2 * m["rows_read"], m["rows_read"] + b["rows_floor"]))
+            with open(PERF_BUDGET_FILE, "w", encoding="utf-8") as f:
+                json.dump(b, f, ensure_ascii=False, indent=1)
+                f.write("\n")
+            return
+        over = performance_over_budget(self.budget, got)
+        self.assertEqual(over, [], "operação crítica acima da meta (priv/performance_budget.json): " + "; ".join(over))
+
+    def test_ca_083_03_message_names_operation_target_and_measured(self):
+        budget = {"operations": {"x": {"label": "Faturar pedido", "program": "sales.invoice_order", "max_ms": 800,
+                                       "max_rows_read": 8000}}}
+        self.assertEqual(performance_over_budget(budget, {"x": {"ms": 700, "rows_read": 100}}), [])
+        over = performance_over_budget(budget, {"x": {"ms": 950, "rows_read": 9000}})
+        self.assertEqual(over, ["Faturar pedido (sales.invoice_order): 950 ms, meta 800 ms",
+                                "Faturar pedido (sales.invoice_order): 9000 linhas lidas por chamada, meta 8000"])
+        self.assertEqual(performance_over_budget(budget, {}), ["Faturar pedido: não foi medida"])
+
+    def test_rf_083_05_installation_shows_the_same_targets(self):
+        s, c, _ = http("GET", "/api/admin/observability/budget", token=self.token)
+        self.assertEqual(s, 200, c)
+        self.assertEqual(sorted(o["key"] for o in c["operations"]), sorted(self.budget["operations"]))
+        for o in c["operations"]:
+            self.assertEqual(o["max_ms"], self.budget["operations"][o["key"]]["max_ms"])
+            self.assertIn("measured", o)
 
 
 # ---------------------------------------------------------------- spec 049

@@ -1,0 +1,71 @@
+{
+ "version": "2026-12-09",
+ "note": "Metas das operações críticas (spec 083, D4): tempo (mediana das chamadas, ida e volta pela API) e linhas lidas por chamada (leituras por varredura e por índice de todas as tabelas), medidos pelo teste TestPerformanceBudget da bateria com o volume que a própria bateria cria. Meta = maior entre 2 × medido e medido + folga (250 ms; 4.000 linhas, porque o trabalho de fundo do núcleo lê cerca de 1.600 linhas por chamada medida). Medido no CI em 09/12/2026 (PR #69). Mudar uma meta é decisão registrada no PR que muda; baixar é sempre bem-vindo (ANA_PERF_BUDGET=write grava o que foi medido).",
+ "time_floor_ms": 250,
+ "rows_floor": 4000,
+ "operations": {
+  "create_order": {
+   "label": "Criar pedido",
+   "program": "sales.create_order",
+   "volume": "1 item",
+   "measured_ms": 55,
+   "measured_rows_read": 6278,
+   "max_ms": 305,
+   "max_rows_read": 12556
+  },
+  "invoice_order": {
+   "label": "Faturar pedido",
+   "program": "sales.invoice_order",
+   "volume": "pedido de 1 item",
+   "measured_ms": 48,
+   "measured_rows_read": 7242,
+   "max_ms": 298,
+   "max_rows_read": 14484
+  },
+  "import_statement": {
+   "label": "Importar extrato",
+   "program": "finance.import_statement",
+   "volume": "100 lançamentos sem pagador conhecido",
+   "measured_ms": 68,
+   "measured_rows_read": 18933,
+   "max_ms": 318,
+   "max_rows_read": 37866
+  },
+  "identify_receipts": {
+   "label": "Identificar recebimentos",
+   "program": "finance.identify_receipts",
+   "volume": "recebimentos pendentes da bateria",
+   "measured_ms": 13,
+   "measured_rows_read": 1616,
+   "max_ms": 263,
+   "max_rows_read": 5616
+  },
+  "receipt_settled": {
+   "label": "Baixar título pelo extrato (PIX identificado pelo pagador)",
+   "program": "finance.import_statement",
+   "volume": "1 lançamento, 10 títulos do cliente",
+   "measured_ms": 62,
+   "measured_rows_read": 2395,
+   "max_ms": 312,
+   "max_rows_read": 6395
+  },
+  "close_period": {
+   "label": "Fechar período (e reabrir)",
+   "program": "finance.close_period",
+   "volume": "data antiga, sem lançamentos",
+   "measured_ms": 25,
+   "measured_rows_read": 1787,
+   "max_ms": 275,
+   "max_rows_read": 5787
+  },
+  "docs_view": {
+   "label": "Abrir pedido no visualizador de documentos",
+   "program": "docs.view",
+   "volume": "pedido de 1 item",
+   "measured_ms": 26,
+   "measured_rows_read": 1698,
+   "max_ms": 276,
+   "max_rows_read": 5698
+  }
+ }
+}
