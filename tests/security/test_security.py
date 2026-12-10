@@ -40,10 +40,20 @@ def sql(text):
     return c["rows"]
 
 
-def admin_run(name, **params):
-    s, r, _ = run(name, params, ACC.admin())
-    assert s == 200 and "result" in r, (name, s, r)
+def admin_run(program, **params):
+    s, r, _ = run(program, params, ACC.admin())
+    assert s == 200 and "result" in r, (program, s, r)
     return r["result"]
+
+
+def catalog():
+    """The programs as the catalog declares them, read through the API (the SQL console never sees ana_system)."""
+    s, programs, _ = http("GET", "/api/programs", token=ACC.admin())
+    assert s == 200 and isinstance(programs, list), (s, programs)
+    s, portal, _ = http("GET", "/api/portal/programs", token=ACC.admin())
+    assert s == 200, (s, portal)
+    marked = {p["name"] for p in portal}
+    return [dict(p, portal=p["name"] in marked) for p in programs if p.get("active") and p.get("kind") == "program"]
 
 
 def setUpModule():
@@ -93,13 +103,16 @@ class TestSurface(unittest.TestCase):
 
     def test_rf_084_01_runtime_surface_matches_the_declared_one(self):
         """The programs the core exposes are the ones the catalog declares exposed (no hidden function)."""
-        declared = {r[0] for r in sql("SELECT name FROM ana_system.program WHERE exposed AND active AND kind = 'program'")}
+        declared = {p["name"] for p in catalog() if p["exposed"]}
         s, fs, _ = http("GET", "/rpc/functions", token=ACC.admin())
         self.assertEqual(s, 200)
         served = {f["name"] for f in fs}
         self.assertEqual(served - declared, set(), "funções servidas sem estarem declaradas expostas")
-        hooks = sql("SELECT count(*) FROM integration.connector WHERE active AND kind = 'webhook_in'")[0][0]
-        ROUND.surface = {"rotas": len(surface.routes()), "programas_expostos": len(declared), "ganchos": int(hooks)}
+        s, conns, _ = http("GET", "/api/admin/connectors", token=ACC.admin())
+        self.assertEqual(s, 200, conns)
+        conns = conns if isinstance(conns, list) else conns.get("connectors", [])
+        hooks = sum(1 for c in conns if c.get("kind") == "webhook_in" and c.get("active"))
+        ROUND.surface = {"rotas": len(surface.routes()), "programas_expostos": len(declared), "ganchos": hooks}
 
 
 class TestRouteMatrix(unittest.TestCase):
@@ -108,26 +121,29 @@ class TestRouteMatrix(unittest.TestCase):
     METHOD_FOR_ANY = {"/rpc": "POST"}
 
     def attempts(self):
-        cases = surface.load_cases()
+        cases, paths = surface.load_cases(), surface.concrete_paths()
         for key, level in sorted(cases.items()):
             if level == "public":
                 continue
             method, path = key.split(" ", 1)
             if method == "*":
                 method = self.METHOD_FOR_ANY.get(path, "GET")
-            concrete = re.sub(r":\w+", "0", path)
+            concrete = re.sub(r":\w+", "0", paths.get(key, path))
             for identity in PASSES:
                 if not passes(identity, level):
                     yield key, level, identity, method, concrete
 
     def test_rf_084_02_routes_refuse_who_is_below_the_level(self):
         t0, before = time.time(), len(ROUND.findings)
+        unreached = set()
 
         def attempt(a):
             key, level, identity, method, path = a
             body = {} if method in ("POST", "PUT") else None
             s, c, _ = http(method, path, body, ACC.token(identity))
-            if s not in DENIED:
+            if s == 404 and isinstance(c, dict) and c.get("error", {}).get("message") == "rota inexistente":
+                unreached.add(key)            # L-037: fell to the catch-all — the attempt tested nothing
+            elif s not in DENIED:
                 ROUND.finding(kind_for(identity), key, identity, {"method": method, "path": path, "level": level},
                               {"status": s, "body": snippet(c)})
             return 1
@@ -136,6 +152,8 @@ class TestRouteMatrix(unittest.TestCase):
             n = sum(ex.map(attempt, list(self.attempts())))
         ROUND.time("matriz das rotas", time.time() - t0)
         self.assertGreater(n, 1000, "a matriz tentou poucas combinações: a lista de casos foi lida?")
+        self.assertEqual(sorted(unreached), [], "rotas não alcançadas pela matriz (o caminho de teste não casa com a "
+                                                "cláusula): corrija o inventário, não é achado")
         self.assertEqual(count_new(before), 0, summary_of(before))
 
 
@@ -144,9 +162,7 @@ class TestProgramMatrix(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        rows = sql("SELECT name, exposed, min_role, restricted, portal FROM ana_system.program "
-                   "WHERE active AND kind = 'program' ORDER BY name")
-        cls.programs = [dict(zip(("name", "exposed", "min_role", "restricted", "portal"), r)) for r in rows]
+        cls.programs = sorted(catalog(), key=lambda p: p["name"])
         assert len(cls.programs) > 100, "catálogo de programas vazio: a matriz não testaria nada"
 
     @staticmethod

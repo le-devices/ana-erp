@@ -66,7 +66,8 @@ def routes(root=ROOT):
             out.append({"key": "* " + path, "module": module, "line": 0})
     for module, prefix in sorted(prefixes.items()):
         file = os.path.join(root, "src", module + ".erl")
-        for n, line in enumerate(open(file, encoding="utf-8"), 1):
+        lines = open(file, encoding="utf-8").read().split("\n")
+        for n, line in enumerate(lines, 1):
             if not line.startswith("route(") or _catch_all(line):
                 continue
             m = _HEAD.match(line)
@@ -74,8 +75,34 @@ def routes(root=ROOT):
                 raise SurfaceError(f"{module}.erl:{n}: cabeça de rota ilegível: {line.strip()[:120]}")
             method = m.group(2) or "*"
             segs = _segments(m.group(3), f"{module}.erl:{n}")
-            out.append({"key": f"{method} {prefix}/{'/'.join(segs)}", "module": module, "line": n})
+            samples = _guard_samples(lines[n - 1:n + 3])
+            concrete = [samples.get(x[1:], "0") if x.startswith(":") else x for x in segs]
+            out.append({"key": f"{method} {prefix}/{'/'.join(segs)}", "module": module, "line": n,
+                        "path": f"{prefix}/{'/'.join(concrete)}"})
     return out
+
+
+def _guard_samples(head_lines):
+    """A value each path variable of the clause accepts, read from its guard (`when Action =:= <<"approve">>; …`):
+    an attack with a value the guard refuses falls to the 404 of the catch-all and tests nothing (L-037)."""
+    head = []
+    for ln in head_lines:
+        head.append(ln)
+        if "->" in ln:
+            break
+    text = " ".join(head)
+    if " when " not in text:
+        return {}
+    guard = text.split(" when ", 1)[1].split("->", 1)[0]
+    out = {}
+    for var, value in re.findall(r'\b([A-Z]\w*)\s*=:=\s*<<"([^"]*)">>', guard):
+        out.setdefault(var.lower(), value)
+    return out
+
+
+def concrete_paths(root=ROOT):
+    """key → a path the route really answers (variables filled, guards satisfied); "*" entries keep their path."""
+    return {r["key"]: r.get("path") or r["key"].split(" ", 1)[1] for r in routes(root)}
 
 
 def _catch_all(line):

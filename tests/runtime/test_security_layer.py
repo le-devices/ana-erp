@@ -50,6 +50,16 @@ class TestSurfaceGuard(unittest.TestCase):
         self.assertEqual(stale, [])
         self.assertIn("GET /api/pedidos/:id/segredo", surface.report(missing, [], []))
 
+    def test_l_037_a_path_variable_with_a_guard_gets_a_value_the_guard_accepts(self):
+        paths = surface.concrete_paths()
+        self.assertEqual(paths["POST /api/assistant/actions/:id/:decision"], "/api/assistant/actions/0/confirm")
+        self.assertEqual(paths["POST /api/values/:name/versions/:id/:action"], "/api/values/0/versions/0/approve")
+        root = fake_root('route(<<"POST">>, [<<"pedidos">>, Id, Acao], Req)\n  when Acao =:= <<"aprovar">>; Acao =:= <<"recusar">> ->\n    ok;')
+        try:
+            self.assertEqual(surface.concrete_paths(root)["POST /api/pedidos/:id/:acao"], "/api/pedidos/0/aprovar")
+        finally:
+            shutil.rmtree(root)
+
     def test_d3_an_unreadable_route_head_fails_closed(self):
         root = fake_root('route(<<"GET">>, [<<"a">> | Rest], Req) ->\n    ok;')
         try:
