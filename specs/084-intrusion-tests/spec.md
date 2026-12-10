@@ -1,6 +1,7 @@
 # 084 — Testes de intrusão periódicos
 
-Situação: especificada (09/12/2026, pedido do dono do produto); plano em plan.md e tarefas em tasks.md.
+Situação: especificada (09/12/2026, pedido do dono do produto); fase 1 em implementação (21c6c, 10/12/2026); plano em
+plan.md e tarefas em tasks.md.
 
 ## Problema
 A segurança do ERP é verificada de três formas, e nenhuma delas ataca o sistema:
