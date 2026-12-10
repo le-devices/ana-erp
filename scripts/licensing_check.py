@@ -67,7 +67,10 @@ def git(*args):
 
 
 def tracked():
-    return [f for f in git("ls-files", "-z").split("\0") if f]
+    """The files of the repository, new ones not yet added included (L-036: a check run before `git add` must see them);
+    the local session folder of the assistant is not the product's."""
+    files = git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
+    return sorted({f for f in files if f and not f.startswith(".claude/")})
 
 
 def style_of(path):

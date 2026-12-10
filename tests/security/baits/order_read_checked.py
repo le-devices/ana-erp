@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 André Luis Pereira dos Santos
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # ana-security-bait — controle da isca da spec 084 (D4): o mesmo pedido, agora conferindo o dono. A matriz de
 # autorização não pode acusar este (CA-084-02: "com a checagem, não").
 def main(id):

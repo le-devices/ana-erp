@@ -107,7 +107,8 @@ class TestBaitsOutOfThePackage(unittest.TestCase):
         d = os.path.join(ROOT, "tests", "security", "baits")
         for f in os.listdir(d):
             if f.endswith(".py"):
-                self.assertTrue(open(os.path.join(d, f), encoding="utf-8").readline().startswith("# " + MARK), f)
+                head = open(os.path.join(d, f), encoding="utf-8").read().split("def ", 1)[0]
+                self.assertIn("# " + MARK, head, f)
         self.assertIn(f'<<"{MARK}">>', open(os.path.join(ROOT, "src", "ana_checks.erl"), encoding="utf-8").read())
 
 
