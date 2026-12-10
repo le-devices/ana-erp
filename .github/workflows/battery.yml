@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       suites:
-        description: "Suítes (separadas por espaço) ou 'all': static integration trails studio cluster chaos pgha install baseline"
+        description: "Suítes (separadas por espaço) ou 'all': static integration trails studio security cluster chaos pgha install baseline"
         default: all
         required: true
 
@@ -58,7 +58,7 @@ jobs:
           #  - a new push: the suites that did not pass in the previous run, plus the ones the files changed since then
           #    touch. Documentation alone on top of a green run runs nothing.
           #  - by hand (Actions → Bateria → Run workflow): the suites asked.
-          all="integration trails studio cluster chaos pgha install baseline"
+          all="integration trails studio security cluster chaos pgha install baseline"
           emit() {
             local static=false sel="" s
             for s in $1; do
@@ -134,7 +134,10 @@ jobs:
       - name: EUnit
         run: docker run --rm -v "$PWD":/app -v "$HOME/.cache/rebar3":/root/.cache/rebar3 -w /app erlang:27 rebar3 eunit
       - name: Runtime Python
-        run: make teste-runtime
+        run: |
+          # Spec 084 (CA-084-07): the encrypted report is tested with a real age key pair.
+          sudo apt-get install -y -qq age >/dev/null
+          make teste-runtime
       - name: Cache owned by the runner again
         if: always()
         run: sudo chown -R "$(id -u):$(id -g)" "$HOME/.cache/rebar3" || true
@@ -197,6 +200,8 @@ jobs:
       - name: Run ${{ matrix.suite }}
         env:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
+          # Spec 084 (D5): the detail of the security findings is encrypted for the product owner's public key.
+          SECURITY_AGE_RECIPIENT: ${{ vars.SECURITY_AGE_RECIPIENT }}
         run: |
           case "${{ matrix.suite }}" in
             integration) make teste-integracao ;;
@@ -206,9 +211,19 @@ jobs:
             chaos)       make teste-caos ;;
             pgha)        make teste-pg-ha ;;
             install)     make teste-instalacao ;;
+            security)    make teste-seguranca ;;
             # Spec 062 (D9): the core before × after on this same runner; the base is the pull request's target.
             baseline)    AB_OUT="$PWD/ab" bash tests/load/ab_baseline.sh "${BASE_REF:-dev}" ;;
           esac
+
+      # Spec 084 (D5, RF-084-09): only the encrypted detail leaves the runner (the plain file is removed before).
+      - uses: actions/upload-artifact@v7
+        if: always() && matrix.suite == 'security'
+        with:
+          name: seguranca-${{ github.run_id }}
+          path: security-out/security.json.age
+          if-no-files-found: ignore
+          retention-days: 90
 
       - uses: actions/upload-artifact@v7
         if: always() && matrix.suite == 'baseline'

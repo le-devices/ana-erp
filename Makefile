@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 André Luis Pereira dos Santos
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # ANA ERP — atalhos de desenvolvimento
-.PHONY: subir parar logs compilar eunit dialyzer licencas teste-runtime teste-integracao teste-trilhas teste-estudio teste-cluster teste-caos teste-pg-ha testes limpar
+.PHONY: subir parar logs compilar eunit dialyzer licencas teste-runtime teste-integracao teste-trilhas teste-seguranca teste-estudio teste-cluster teste-caos teste-pg-ha testes limpar
 
 subir:            ## sobe banco + núcleo
 	docker compose up -d --build
@@ -33,6 +33,9 @@ teste-integracao: ## requer `make subir`
 teste-trilhas:    ## trilhas de processo de ponta a ponta com as conciliações antes e depois (spec 042); requer `make subir`
 	python3 -m unittest discover -s tests/trails -v
 
+teste-seguranca:  ## ataques próprios do ANA (spec 084): superfície, matriz de autorização, objetos de outros, iscas; requer `make subir`
+	tests/security/run.sh
+
 teste-estudio:    ## contraste dos temas (WCAG), DOM real (jsdom) e todas as telas alcançáveis (spec 050) contra o Estúdio; requer `make subir` (outra porta: ANA_URL=http://localhost:8081)
 	python3 tests/a11y/contrast.py
 	docker run --rm --network host -e ANA_URL="$${ANA_URL:-http://localhost:8080}" -e ANA_ADMIN_PASSWORD \
@@ -55,7 +58,7 @@ pacote:           ## pacote de instalação para o cliente (ana-erp-<versão>.ta
 teste-instalacao: ## instala, atualiza e remove uma pilha de produção isolada (spec 036)
 	tests/install/run.sh
 
-testes: eunit teste-runtime teste-integracao teste-trilhas teste-estudio teste-cluster teste-caos teste-pg-ha teste-instalacao
+testes: eunit teste-runtime teste-integracao teste-trilhas teste-seguranca teste-estudio teste-cluster teste-caos teste-pg-ha teste-instalacao
 
 limpar:           ## apaga containers E dados
 	docker compose down -v

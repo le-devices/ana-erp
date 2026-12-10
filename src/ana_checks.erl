@@ -20,7 +20,8 @@
 -define(RULES, #{
     <<"security">> => [<<"trivial_password">>, <<"example_secret">>, <<"weak_policy">>, <<"too_many_admins">>,
                        <<"pending_password_change">>, <<"stale_api_key">>, <<"open_share_links">>,
-                       <<"connector_without_hosts">>, <<"short_audit_retention">>, <<"smtp_plaintext">>],
+                       <<"connector_without_hosts">>, <<"short_audit_retention">>, <<"smtp_plaintext">>,
+                       <<"security_bait">>],
     <<"dependencies">> => [<<"vulnerable_component">>, <<"vulnerability_feed">>, <<"vulnerability_feed_failed">>],
     <<"integrity">> => [<<"shipped_files">>, <<"ledger_reconciliation">>, <<"master_quality">>],
     <<"robustness">> => [<<"wal_archiving">>, <<"base_backup">>, <<"restore_test">>, <<"dead_letters">>,
@@ -229,7 +230,7 @@ safe(F) ->
 rules(<<"security">>) ->
     [fun trivial_password/0, fun example_secret/0, fun weak_policy/0, fun too_many_admins/0,
      fun pending_password_change/0, fun stale_api_key/0, fun open_share_links/0, fun connector_without_hosts/0,
-     fun short_audit_retention/0, fun smtp_plaintext/0];
+     fun short_audit_retention/0, fun smtp_plaintext/0, fun security_bait/0];
 rules(<<"dependencies">>) -> [fun feed/0, fun inventory/0, fun ana_osv:findings/0, fun vulnerability_feed/0];
 rules(<<"integrity">>) -> [fun shipped_files/0, fun ledger_reconciliation/0, fun master_quality/0];
 rules(<<"robustness">>) ->
@@ -329,6 +330,19 @@ connector_without_hosts() ->
     [{<<"connector_without_hosts">>, N, <<"serious">>, fmt("Conector ~ts sem lista de hosts permitidos", [N]),
       <<"Sem a lista, o conector aceita endereços montados pelos programas: risco de enviar dados ou segredos a outro host."/utf8>>,
       <<"Informe os hosts permitidos do conector (Administração → Integrações)."/utf8>>, #{connector => N}}
+     || #{<<"name">> := N} <- Rows].
+
+%% Spec 084 (D4): the security suite's baits (programs vulnerable on purpose, to prove its detectors) exist only on the
+%% test stack. One active anywhere else is critical; in the demonstration it is information — the suite checks that this
+%% rule sees its baits, so a bait left behind never goes unnoticed.
+security_bait() ->
+    {ok, Rows} = ana_db:rows("SELECT name FROM ana_system.program WHERE active AND strpos(source, $1) > 0 ORDER BY name",
+                             [<<"ana-security-bait">>]),
+    Sev = case demo() of true -> <<"info">>; false -> <<"critical">> end,
+    [{<<"security_bait">>, N, Sev, fmt("Isca do teste de segurança instalada: ~ts", [N]),
+      <<"Um programa deliberadamente vulnerável, feito para provar os detectores do teste de intrusão, está ativo."/utf8>>,
+      <<"Desative e apague o programa (Programas). Iscas só existem na pilha de teste (spec 084)."/utf8>>,
+      #{program => N}}
      || #{<<"name">> := N} <- Rows].
 
 %% Spec 044 (D1): e-mail without encryption is allowed only on purpose, and it stays visible.
