@@ -2,11 +2,11 @@
 
 Plano em plan.md (fase 1: T-084-01..05; fase 2: T-084-06..09; fase 3: T-084-10..13).
 
-- [ ] T-084-01 Inventário da superfície e guarda "superfície nova sem caso" (RF-084-01, D3, CA-084-01)
-- [ ] T-084-02 Contas de teste por papel, dono, portal, robô, API e empresa; matriz de autorização (RF-084-02)
-- [ ] T-084-03 Iscas só na pilha de teste, conferidas fora do pacote (D4, CA-084-02)
-- [ ] T-084-04 Suíte `security` na bateria, versão curta nos PRs que mudam a superfície (D1, RNF-084-01)
-- [ ] T-084-05 Relatório: resumo público só com contagens, detalhe cifrado, guarda contra vazamento no log (RF-084-09, D5, RNF-084-03, CA-084-07)
+- [x] T-084-01 Inventário da superfície e guarda "superfície nova sem caso" (RF-084-01, D3, CA-084-01)
+- [x] T-084-02 Contas de teste por papel, dono, portal, robô, API e empresa; matriz de autorização (RF-084-02)
+- [x] T-084-03 Iscas só na pilha de teste, conferidas fora do pacote (D4, CA-084-02)
+- [x] T-084-04 Suíte `security` na bateria, versão curta nos PRs que mudam a superfície (D1, RNF-084-01)
+- [x] T-084-05 Relatório: resumo público só com contagens, detalhe cifrado, guarda contra vazamento no log (RF-084-09, D5, RNF-084-03, CA-084-07)
 - [ ] T-084-06 Ataques de entrada (RF-084-03, CA-084-03)
 - [ ] T-084-07 Caixa de areia dos programas (RF-084-04, CA-084-04)
 - [ ] T-084-08 Sessão, credenciais e limite da API (RF-084-05)
