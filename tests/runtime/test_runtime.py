@@ -423,6 +423,30 @@ class TestParams(unittest.TestCase):
         end, _ = run(self.SOURCE, {"a": "abc"})
         self.assertEqual(end["error"]["code"], "INVALID_PARAMETER")
 
+    def test_l_045_required_list_needs_an_item(self):
+        """Issue #73: a return with no item was accepted. A required list must bring at least one row; an optional
+        one may be empty."""
+        src = ('PARAMS = {"items": {"type": "list", "required": True, "label": "itens devolvidos",\n'
+               '                    "columns": {"product": {"type": "str", "required": True}}},\n'
+               '          "tags": {"type": "list"}}\n'
+               'def main(items, tags=None):\n'
+               '    return [len(items), tags]\n')
+        end, _ = run(src, {"items": []})
+        self.assertEqual(end["error"]["code"], "INVALID_PARAMETER")
+        self.assertEqual(end["error"]["message"], "informe ao menos um item em itens devolvidos")
+        end, _ = run(src, {"items": [{"product": "A"}], "tags": []})
+        self.assertEqual(end["result"], [1, []])
+
+    def test_l_045_required_text_is_not_blank(self):
+        src = ('PARAMS = {"reason": {"type": "str", "required": True, "label": "motivo"}, "note": {"type": "str"}}\n'
+               'def main(reason, note=None):\n'
+               '    return [reason, note]\n')
+        for blank in ("", "   "):
+            end, _ = run(src, {"reason": blank})
+            self.assertEqual((end["error"]["code"], end["error"]["message"]), ("INVALID_PARAMETER", "informe motivo"))
+        end, _ = run(src, {"reason": "avaria", "note": ""})
+        self.assertEqual(end["result"], ["avaria", ""])
+
     def test_042_b02_rows_of_a_list_with_columns(self):
         source = ('PARAMS = {"lines": {"type": "list", "label": "itens contados", "columns": {\n'
                   '    "product": {"type": "str", "required": True, "label": "item"},\n'

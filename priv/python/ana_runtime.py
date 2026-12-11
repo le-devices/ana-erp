@@ -1692,6 +1692,16 @@ def validate_params(declaration, received):
                 out[name] = spec["default"]
             continue
         out[name] = values[name]
+        blank = (spec.get("type", "str") == "list" and out[name] == []) or (
+            spec.get("type", "str") in ("str", "text") and isinstance(out[name], str) and not out[name].strip())
+        if blank and (spec.get("required") or (
+                spec.get("required_when") is not None and condition_holds(spec["required_when"], seen))):
+            # L-045: an empty list or a blank text is no answer to a required parameter (a return with no item, an
+            # order with no line, a reason made of spaces).
+            label = spec.get("label")
+            if isinstance(out[name], list):
+                raise ParamError(f"informe ao menos um item em {label}" if label else f"parâmetro obrigatório vazio: {name}", name)
+            raise ParamError(f"informe {label}" if label else f"parâmetro obrigatório vazio: {name}", name)
         if spec.get("type", "str") == "list" and isinstance(spec.get("columns"), dict):
             _check_rows(name, spec, out[name])
     for name, spec in declaration.items():
