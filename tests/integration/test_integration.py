@@ -8949,7 +8949,9 @@ class TestDiskEndurance(Base):
         self.assertEqual(r["receipts"]["posted"], 1, r)
 
     def test_ca_063_01_writing_within_budget(self):
+        activity = db_activity_snapshot()                 # L-048: which table wrote while "idle"
         self.idle = self.idle_rate()
+        idle_report = db_activity_report(activity, db_activity_snapshot(), 1)
         got = {"idle_wal_bytes_per_hour": round(self.idle * 3600)}
         ops = {
             "short_run": (None, lambda _c, i: self.run_ok("demo.hello", {"name": f"disk{i}"}), 20, 2.0),
@@ -8982,6 +8984,7 @@ class TestDiskEndurance(Base):
         over = []
         limit = self.budget["idle_wal_bytes_per_hour"] * (1 + self.budget["idle_tolerance"])
         if got["idle_wal_bytes_per_hour"] > limit:
+            print("\n  ocioso acima do orçamento — " + idle_report, file=sys.stderr, flush=True)
             over.append(f"sistema ocioso: {got['idle_wal_bytes_per_hour']} B/h, orçamento {self.budget['idle_wal_bytes_per_hour']} B/h "
                         f"(+{round(100 * (got['idle_wal_bytes_per_hour'] / self.budget['idle_wal_bytes_per_hour'] - 1))}%)")
         for k, spec in self.budget["operations"].items():
@@ -9103,6 +9106,29 @@ PERF_BUDGET_FILE = os.path.join(REPO, "priv", "performance_budget.json")
 def rows_read():
     """Rows read so far by every backend, by sequential scan and by index, in all user tables."""
     return int(psql("SELECT COALESCE(sum(seq_tup_read + COALESCE(idx_tup_fetch, 0)), 0) FROM pg_stat_user_tables"))
+
+
+def db_activity_snapshot():
+    """L-048: what the database is doing — per table, rows read and rows changed so far, and the statements running
+    now. Two snapshots around a measurement say which table a global counter came from."""
+    tables = psql("SELECT schemaname || '.' || relname, seq_tup_read + COALESCE(idx_tup_fetch, 0), "
+                  "n_tup_ins + n_tup_upd + n_tup_del FROM pg_stat_user_tables")
+    out = {}
+    for line in tables.splitlines():
+        name, read, changed = line.split("|")
+        out[name] = (int(read), int(changed))
+    return out
+
+
+def db_activity_report(before, after, what):
+    """The 8 tables that moved most between two snapshots (what = 0 rows read, 1 rows changed), and the queries
+    running now that are not idle — printed when a global counter goes over its budget."""
+    delta = sorted(((after[t][what] - before.get(t, (0, 0))[what], t) for t in after), reverse=True)[:8]
+    running = psql("SELECT left(regexp_replace(query, '\\s+', ' ', 'g'), 160) || ' [' || state || ', ' || "
+                   "round(extract(epoch FROM now() - query_start))::text || ' s]' FROM pg_stat_activity "
+                   "WHERE datname = 'ana' AND state <> 'idle' AND pid <> pg_backend_pid()")
+    return ("tabelas que mais " + ("leram" if what == 0 else "mudaram") + ": "
+            + ", ".join(f"{t} {d}" for d, t in delta if d > 0) + "\n  em curso: " + (running.replace("\n", " | ") or "nada"))
 
 
 def settled_rows_read():
@@ -9236,6 +9262,7 @@ class TestPerformanceBudget(Base):
             "docs_view": (lambda: self.new_orders(1)[0], lambda c, _i: self.run_ok("docs.view", {"kind": "order", "key": str(c)}), 10),
         }
         got = {}
+        activity = db_activity_snapshot()                 # L-048
         for k, (setup, op, n) in ops.items():
             got[k] = self.measure(setup, op, n)
             # L-034: each one printed as soon as it is measured — a failure further on keeps what was measured before.
@@ -9254,6 +9281,8 @@ class TestPerformanceBudget(Base):
                 f.write("\n")
             return
         over = performance_over_budget(self.budget, got)
+        if over:
+            print("\n  " + db_activity_report(activity, db_activity_snapshot(), 0), file=sys.stderr, flush=True)
         self.assertEqual(over, [], "operação crítica acima da meta (priv/performance_budget.json): " + "; ".join(over))
 
     def test_ca_083_03_message_names_operation_target_and_measured(self):
