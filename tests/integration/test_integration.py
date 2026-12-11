@@ -12248,6 +12248,29 @@ def main():
         self.assertIn("error", r, r)
 
 
+class TestSimulationCoverage(Base):
+    """Spec 067 fase 2 (T-067-09, RF-067-10, D9, D14, CA-067-08): every routine in the menu or that writes is in a
+    scenario of the usage simulation or in tests/fixtures/simulation_exceptions.json with its reason — the catalog is
+    the core's own (menu flag and the writing detector of spec 056), so a new routine without either fails here."""
+
+    def test_ca_067_08_every_routine_is_in_a_scenario_or_has_a_reason(self):
+        with open(os.path.join(REPO, "priv", "programs", "simulation.scenario.py"), encoding="utf-8") as f:
+            named = set(re.findall(r'run\(\s*[^,]+,\s*"([a-z_]+\.[a-z_]+)"', f.read()))
+        with open(os.path.join(REPO, "tests", "fixtures", "simulation_exceptions.json"), encoding="utf-8") as f:
+            exceptions = json.load(f)
+        s, snap = http("GET", "/api/admin/observability/perf", token=self.token)[:2]
+        self.assertEqual(s, 200, snap)
+        catalog = {p["name"]: p for p in snap["programs"]}
+        target = {n for n, p in catalog.items() if p["in_menu"] or p["writes"]}
+        self.assertEqual(sorted(named - set(catalog)), [], "cenário chama rotina que não existe")
+        missing = sorted(target - named - set(exceptions))
+        self.assertEqual(missing, [], "rotina do menu ou que grava sem cenário nem exceção com motivo "
+                                      "(tests/fixtures/simulation_exceptions.json)")
+        self.assertEqual(sorted(set(exceptions) & named), [], "já tem cenário: tire do arquivo de exceções")
+        self.assertEqual(sorted(set(exceptions) - target), [], "exceção de rotina que não existe, saiu do menu ou não grava")
+        self.assertEqual([n for n, why in exceptions.items() if not str(why).strip()], [], "exceção sem motivo")
+
+
 class TestUsageSimulation(Base):
     """Continuous usage simulation (spec 067, phase 1): personas as robot users run whole pipelines from a seed; findings
     with what reproduces them; never in production."""

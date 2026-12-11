@@ -14,6 +14,8 @@ Fase 2 — cobertura (08/12/2026)
 - [ ] T-067-10 Mês financeiro: cobrança, recebimentos identificados, conciliação, rateio e fechamento; persona contador (RF-067-11, D10)
 - [ ] T-067-11 Fiscal, portal do cliente e do fornecedor, processo BPM com aprovação (RF-067-11, D10)
 - [ ] T-067-12 Cadastro pela ficha (importação, aprovação de campo sensível), preço com aprovação, fornecedor certificado, campos da empresa e telas declarativas (RF-067-11, D10)
+- [ ] T-067-16 Visita de consultas: as rotinas só de leitura do menu rodadas pela persona da área, com os dados da rodada (D9, D14)
+- [ ] T-067-17 Esteiras existentes por inteiro (venda, compra, estoque, campo, produção, projetos) e recursos transversais (documentos, fluxos, automação, integração, carbono, cenários "e se") (D9, D14)
 - [ ] T-067-13 Rodada semanal de 35 dias com o fechamento conferido (RF-067-12, D11, CA-067-09)
 - [ ] T-067-14 Catálogo de erros humanos por persona e concorrência no mesmo documento; cobertura no relatório (RF-067-13, 14, D12, CA-067-10, CA-067-11)
 
