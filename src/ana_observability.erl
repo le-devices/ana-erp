@@ -74,7 +74,7 @@ perf_snapshot(Since) ->
         "                                      THEN plan_summary->'seq_scans' ELSE '[]' END) s), '[]') AS seq_scans "
         "FROM ana_system.sql_stat WHERE calls > 0 ORDER BY total_ms DESC LIMIT 2000", []),
     {ok, Executions} = executions(Since),
-    {ok, Advice} = ana_db:rows("SELECT rule, target, severity, title FROM ana_system.advice WHERE status = 'open' "
+    {ok, Advice} = ana_db:rows("SELECT rule, target, severity, title, category FROM ana_system.advice WHERE status = 'open' "
                                "ORDER BY rule, target", []),
     {ok, Tables} = ana_db:rows(
         "SELECT schemaname || '.' || relname AS table, pg_total_relation_size(relid) AS bytes, n_live_tup AS live_rows, "
