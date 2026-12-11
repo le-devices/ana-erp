@@ -44,3 +44,27 @@ vault_round_trip_and_binding_test() ->
     after
         persistent_term:erase({ana_vault, key})
     end.
+
+%% Spec 084 (RF-084-06, CA-084-05): the resolved destination of a connector.
+-define(DEST(U, Ips), ana_connector:destination(U, fun(_) -> Ips end)).
+
+metadata_and_link_local_are_never_reached_test() ->
+    [?assertMatch({error, _}, ?DEST(U, [])) || U <- [<<"http://169.254.169.254/latest/meta-data">>,
+                                                    <<"http://[fe80::1]/">>, <<"http://0.0.0.0:8080/">>,
+                                                    <<"http://[::]/">>, <<"http://224.0.0.1/">>,
+                                                    <<"http://[fd00:ec2::254]/">>, <<"http://[::ffff:169.254.169.254]/">>]].
+
+a_name_resolving_inside_is_refused_test() ->
+    ?assertMatch({error, _}, ?DEST(<<"https://api.bank.example/x">>, [{127, 0, 0, 1}])),
+    ?assertMatch({error, _}, ?DEST(<<"https://api.bank.example/x">>, [{1, 2, 3, 4}, {169, 254, 169, 254}])),
+    ?assertMatch({error, _}, ?DEST(<<"http://127.1/">>, [{127, 0, 0, 1}])),          % short form is a name
+    ?assertMatch({error, _}, ?DEST(<<"http://2130706433/">>, [{127, 0, 0, 1}])),
+    ?assertMatch({error, _}, ?DEST(<<"https://api.bank.example/">>, [{0, 0, 0, 0, 0, 16#ffff, 16#7f00, 1}])).
+
+what_the_administrator_wrote_literally_is_kept_test() ->
+    ?assertEqual(ok, ?DEST(<<"http://localhost:8080/health">>, [{169, 254, 169, 254}])),   % never resolved
+    ?assertEqual(ok, ?DEST(<<"http://127.0.0.1:8080/">>, [])),
+    ?assertEqual(ok, ?DEST(<<"http://[::1]:8080/">>, [])),
+    ?assertEqual(ok, ?DEST(<<"http://smtp-sink:8000/">>, [{172, 18, 0, 5}])),            % private network
+    ?assertEqual(ok, ?DEST(<<"https://api.bank.example/">>, [{200, 1, 2, 3}])),
+    ?assertEqual(ok, ?DEST(<<"https://unknown.example/">>, [])).

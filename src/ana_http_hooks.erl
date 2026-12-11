@@ -5,7 +5,8 @@
 %% POST /hooks/<connector>, no session: the HMAC-SHA256 signature of
 %% "<timestamp>.<body>" with the connector's hmac_key secret authenticates the
 %% sender; the timestamp must be inside the replay window; the event id (header or
-%% the JSON field "id") makes delivery idempotent. The event is stored in the inbox
+%% the JSON field "id") makes delivery idempotent, and so does the signature itself (spec 084: the same signed
+%% delivery with another id in a header is a replay). The event is stored in the inbox
 %% and answered 202 at once; the connector's program processes it afterwards.
 -module(ana_http_hooks).
 -export([init/2, signature/3]).
@@ -37,7 +38,7 @@ receive_event(C = #{<<"name">> := Name}, Req) ->
                 {more, _, Req2} -> too_large(Req2);
                 {ok, Body, Req2} ->
                     case verify(C, Body, Req2) of
-                        ok -> store(C, Body, Req2);
+                        {ok, Sig} -> store(C, Body, Sig, Req2);
                         {error, Why} ->
                             logger:warning("webhook ~ts refused: ~ts (ip ~ts)", [Name, Why, ana_http:ip(Req2)]),
                             ana_http:reply_error(401, <<"INVALID_SIGNATURE">>, <<"assinatura inválida"/utf8>>, Req2)
@@ -61,7 +62,7 @@ verify(#{<<"name">> := Name, <<"signature_header">> := SH, <<"timestamp_header">
             Expected = signature(Key, Ts, Body),
             Given = case Sig of <<"sha256=", Hex/binary>> -> Hex; Hex -> Hex end,
             case byte_size(Given) =:= byte_size(Expected) andalso crypto:hash_equals(Given, Expected) of
-                true -> ok;
+                true -> {ok, binary:decode_hex(Expected)};
                 false -> {error, <<"assinatura não confere"/utf8>>}
             end
     end.
@@ -71,7 +72,7 @@ verify(#{<<"name">> := Name, <<"signature_header">> := SH, <<"timestamp_header">
 signature(Key, Ts, Body) ->
     binary:encode_hex(crypto:mac(hmac, sha256, Key, <<Ts/binary, ".", Body/binary>>), lowercase).
 
-store(#{<<"name">> := Name, <<"event_id_header">> := EH}, Body, Req) ->
+store(#{<<"name">> := Name, <<"event_id_header">> := EH}, Body, Sig, Req) ->
     Payload = try json:decode(Body) catch _:_ -> #{<<"raw">> => Body} end,
     EventId = case cowboy_req:header(string:lowercase(EH), Req) of
         undefined -> case Payload of #{<<"id">> := I} when is_binary(I); is_integer(I) -> to_bin(I); _ -> undefined end;
@@ -84,8 +85,9 @@ store(#{<<"name">> := Name, <<"event_id_header">> := EH}, Body, Req) ->
             %% Only harmless headers are kept (never authorization, cookies or the signature).
             Keep = maps:with([<<"content-type">>, <<"user-agent">>, string:lowercase(EH)], cowboy_req:headers(Req)),
             {ok, Rows} = ana_db:rows(
-                "INSERT INTO integration.inbox (connector, event_id, payload, headers) VALUES ($1, $2, $3, $4) "
-                "ON CONFLICT (connector, event_id) DO NOTHING RETURNING id", [Name, EventId, Payload, Keep]),
+                %% Spec 084 (RF-084-06): a repeat is recognized by its event id OR by its signature (migration 109).
+                "INSERT INTO integration.inbox (connector, event_id, payload, headers, signature) VALUES ($1, $2, $3, $4, $5) "
+                "ON CONFLICT DO NOTHING RETURNING id", [Name, EventId, Payload, Keep, Sig]),
             case Rows of
                 [#{<<"id">> := Id}] ->
                     ana_integration:poke(),

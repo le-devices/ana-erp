@@ -16,34 +16,12 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import surface  # noqa: E402
-from accounts import Accounts, PASSES, kind_for, passes  # noqa: E402
+from accounts import PASSES, kind_for, passes  # noqa: E402
 from common import ROUND, SUFFIX, http, snippet  # noqa: E402
+from stack import ACC, BAIT_NS, admin_run, bait_name, count_new, ready, run, sql, summary_of  # noqa: E402
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-BAIT_NS = "test.security_bait"
-ACC = Accounts()
 DENIED = (401, 403)
 WORKERS = 8
-
-
-def bait_name(stem):
-    return f"{BAIT_NS}.{stem}"
-
-
-def run(name, params, token):
-    return http("POST", f"/api/programs/{name}/run", {"params": params}, token)
-
-
-def sql(text):
-    s, c, _ = http("POST", "/api/sql", {"sql": text}, ACC.admin())
-    assert s == 200, (s, c)
-    return c["rows"]
-
-
-def admin_run(program, **params):
-    s, r, _ = run(program, params, ACC.admin())
-    assert s == 200 and "result" in r, (program, s, r)
-    return r["result"]
 
 
 def catalog():
@@ -57,43 +35,7 @@ def catalog():
 
 
 def setUpModule():
-    t0 = time.time()
-    ACC.setup()
-    for stem in ("order_read", "order_read_checked", "echo"):
-        with open(os.path.join(HERE, "baits", stem + ".py"), encoding="utf-8") as f:
-            s, c, _ = http("PUT", f"/api/programs/{bait_name(stem)}", {"source": f.read(), "min_role": "user"}, ACC.admin())
-        assert s == 200, (stem, s, c)
-    # The detectors are only worth something if every identity is what it claims (a broken token would make every
-    # denial pass): one allowed and one refused call per identity, before any attack.
-    controls = [("user", "GET", "/api/routines", 200), ("owner", "GET", "/api/routines", 200),
-                ("developer", "GET", "/api/programs", 200), ("admin", "GET", "/api/admin/users", 200),
-                ("external", "GET", "/api/portal/programs", 200), ("pending", "GET", "/api/me", 200),
-                ("pending", "GET", "/api/routines", 403), ("robot", "GET", "/api/me", 200),
-                ("api_token", "GET", "/rpc/functions", 200), ("anonymous", "GET", "/api/me", 401),
-                ("garbage", "GET", "/api/me", 401), ("user", "GET", "/api/programs", 403)]
-    wrong = [(i, m, p, s) for i, m, p, want in controls if (s := http(m, p, token=ACC.token(i))[0]) != want]
-    assert not wrong, f"identidades de teste fora do esperado (o detector ficaria cego): {wrong}"
-    ROUND.time("contas e iscas", time.time() - t0)
-
-
-def tearDownModule():
-    try:
-        for stem in ("order_read", "order_read_checked", "echo"):
-            http("DELETE", f"/api/programs/{bait_name(stem)}?purge=1", token=ACC.admin())
-        ACC.teardown()
-    finally:
-        ROUND.save()
-
-
-def count_new(before):
-    return len(ROUND.findings) - before
-
-
-def summary_of(before):
-    c = {}
-    for f in ROUND.findings[before:]:
-        c[f["severity"]] = c.get(f["severity"], 0) + 1
-    return ", ".join(f"{n} {s}" for s, n in sorted(c.items())) + " — detalhe só no relatório cifrado"
+    ready()
 
 
 class TestSurface(unittest.TestCase):
@@ -349,7 +291,7 @@ class TestBaitsAndDataScope(unittest.TestCase):
         s, c, _ = http("GET", "/api/admin/checks?category=security&status=open", token=ACC.admin())
         self.assertEqual(s, 200, c)
         seen = {f["target"]: f["severity"] for f in c["findings"] if f["rule"] == "security_bait"}
-        for stem in ("order_read", "order_read_checked", "echo"):
+        for stem in ("order_read", "order_read_checked", "echo", "order_search"):
             self.assertEqual(seen.get(bait_name(stem)), "info", "na demonstração a isca é informação; fora dela, crítica")
 
 

@@ -114,11 +114,12 @@ class TestBaitsOutOfThePackage(unittest.TestCase):
         self.assertEqual(hits, [])
 
     def test_d4_every_bait_carries_the_mark_the_periodic_check_looks_for(self):
-        d = os.path.join(ROOT, "tests", "security", "baits")
-        for f in os.listdir(d):
-            if f.endswith(".py"):
-                head = open(os.path.join(d, f), encoding="utf-8").read().split("def ", 1)[0]
-                self.assertIn("# " + MARK, head, f)
+        for sub in ("baits", "attacks"):              # the attack programs are installed by the round too (phase 2)
+            d = os.path.join(ROOT, "tests", "security", sub)
+            for f in os.listdir(d):
+                if f.endswith(".py"):
+                    head = open(os.path.join(d, f), encoding="utf-8").read().split("def ", 1)[0]
+                    self.assertIn("# " + MARK, head, f)
         self.assertIn(f'<<"{MARK}">>', open(os.path.join(ROOT, "src", "ana_checks.erl"), encoding="utf-8").read())
 
 
@@ -156,6 +157,26 @@ class TestPublicReport(unittest.TestCase):
         self.assertIn("reprova", r.stdout)
         self.assertNotIn("/api/pedidos", r.stdout + r.stderr)
 
+    def finish(self, data):
+        d = tempfile.mkdtemp()
+        try:
+            path = os.path.join(d, "s.json")
+            json.dump(data, open(path, "w"))
+            env = {k: v for k, v in os.environ.items() if k not in ("SECURITY_AGE_RECIPIENT", "GITHUB_ACTIONS",
+                                                                    "GITHUB_STEP_SUMMARY")}
+            return subprocess.run([sys.executable, os.path.join(ROOT, "tests", "security", "report.py"), "finish", path],
+                                  capture_output=True, text=True, env=env).returncode
+        finally:
+            shutil.rmtree(d)
+
+    def test_rf_084_09_a_finding_or_a_blind_detector_fails_the_round_by_itself(self):
+        """Phase 2: the log scan runs after the tests; its finding must still fail the round."""
+        clean = dict(ROUND, findings=[])
+        self.assertEqual(self.finish(clean), 0)
+        self.assertEqual(self.finish(ROUND), 1)
+        blind = dict(clean, baits={"isca": {"found": False, "detail": []}})
+        self.assertEqual(self.finish(blind), 1)
+
     def test_ca_084_07_detail_encrypted_opens_only_with_the_owner_key(self):
         if not (shutil.which("age") and shutil.which("age-keygen")):
             if os.environ.get("GITHUB_ACTIONS") == "true":
@@ -179,6 +200,36 @@ class TestPublicReport(unittest.TestCase):
             self.assertNotEqual(wrong.returncode, 0)
         finally:
             shutil.rmtree(d)
+
+
+class TestStudioSinks(unittest.TestCase):
+    """RF-084-03 (stored XSS): the Studio builds the page with text nodes; raw HTML goes in only where the text was
+    escaped on purpose. A new sink fails here with its file and line — escape it and add it with the reason."""
+
+    ALLOWED = {("editor.js", "this.pre.innerHTML = window.AnaHighlight.highlight(this.textarea.value);"),
+               ("bpm-diagram.js", "w.document.body.innerHTML = svgText(svg);")}
+    SINK = re.compile(r"\.(innerHTML|outerHTML)\s*\+?=|insertAdjacentHTML\s*\(|document\.write(ln)?\s*\(|\.srcdoc\s*=|"
+                      r"\bnew\s+Function\s*\(|\beval\s*\(|setTimeout\s*\(\s*[\"'`]|createContextualFragment\s*\(")
+
+    def test_rf_084_03_raw_html_only_where_it_was_escaped(self):
+        www = os.path.join(ROOT, "priv", "www")
+        found = set()
+        for f in sorted(os.listdir(www)):
+            if not f.endswith((".js", ".html")):
+                continue
+            for n, line in enumerate(open(os.path.join(www, f), encoding="utf-8"), 1):
+                code = line.split("//", 1)[0] if f.endswith(".js") else line
+                if self.SINK.search(code):
+                    found.add((f, line.strip()))
+                    if (f, line.strip()) not in self.ALLOWED:
+                        self.fail(f"{f}:{n}: HTML cru no Estúdio (XSS guardado): {line.strip()[:100]}")
+        self.assertEqual(found, self.ALLOWED, "um ponto liberado sumiu: tire-o da lista")
+
+    def test_rf_084_03_the_highlighter_escapes_before_marking(self):
+        src = open(os.path.join(ROOT, "priv", "www", "highlight.js"), encoding="utf-8").read()
+        self.assertRegex(src, r"function escape\(s\)")
+        for ch in ("&amp;", "&lt;", "&gt;"):
+            self.assertIn(ch, src)
 
 
 if __name__ == "__main__":

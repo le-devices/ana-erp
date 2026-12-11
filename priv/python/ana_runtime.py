@@ -69,6 +69,81 @@ def apply_limits(memory_mb, cpu_s):
             pass
 
 
+# Spec 084 (RF-084-04, CA-084-04): the sandbox of a program. The process already has no credentials, no core
+# environment and no fork (RNF-002-01); from here on, before the program's first line, a permanent audit hook
+# (PEP 578: it cannot be removed) refuses what only the ANA APIs may do — files outside the Python library,
+# sockets, processes, native code, raising the limits back, changing the environment. The values it needs are
+# bound as default arguments and constants (changing them is itself an audited event) and it reads no global name,
+# so a program cannot swap what the hook relies on.
+SANDBOX_DENY = frozenset({
+    "subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.fork", "os.forkpty", "pty.spawn",
+    "os.kill", "os.killpg", "signal.pthread_kill", "resource.setrlimit", "resource.prlimit", "os.putenv",
+    "os.unsetenv", "os.remove", "os.rename", "os.rmdir", "os.mkdir", "os.chmod", "os.chown", "os.link", "os.symlink",
+    "os.truncate", "os.utime", "os.chdir", "os.chroot", "os.chflags", "os.lchflags", "os.setxattr",
+    "os.removexattr", "os.listxattr", "os.getxattr", "os.mkfifo", "os.mknod", "fcntl.ioctl", "fcntl.fcntl",
+    "fcntl.flock", "fcntl.lockf", "sys._current_frames", "sys.unraisablehook", "webbrowser.open",
+    "gc.get_objects", "gc.get_referrers", "gc.get_referents",
+})
+SANDBOX_DENY_PREFIX = ("socket.", "ctypes.", "shutil.", "winreg.", "msvcrt.", "_winapi.", "urllib.", "ftplib.",
+                       "smtplib.", "poplib.", "imaplib.", "nntplib.", "telnetlib.", "http.client.")
+SANDBOX_DENY_IMPORT = frozenset({"_posixsubprocess", "_ctypes", "ctypes", "_socket", "socket", "subprocess",
+                                 "multiprocessing", "_multiprocessing", "mmap", "pty", "termios", "_xxsubinterpreters",
+                                 "_xxinterpchannels", "_interpreters", "readline"})
+
+
+def sandbox_roots():
+    """Where a program may read: the Python library the core starts (stdlib, and the site packages when
+    ANA_PY_SITE allows them) and the time zone database. Never the core, its data or the system."""
+    roots = [p.rstrip("/") + "/" for p in sys.path if p.startswith("/") and not p.endswith(".zip")]
+    roots += [p for p in sys.path if p.endswith(".zip")]
+    roots.append("/usr/share/zoneinfo/")
+    return tuple(roots)
+
+
+def _sandbox_hook(event, args, _deny=SANDBOX_DENY, _prefix=SANDBOX_DENY_PREFIX, _imports=SANDBOX_DENY_IMPORT,
+                  _roots=(), _str=str, _bytes=bytes, _type=type, _int=int, _len=len, _err=PermissionError,
+                  _write=0o3 | 0o100 | 0o1000 | 0o2000, _hook=None):
+    """Runs on every audited event of the program's process (installed by install_sandbox)."""
+    if event in _deny or event.startswith(_prefix):
+        raise _err("ANA: operação fora da caixa de areia (" + event + "): use as APIs do ANA")
+    if event == "import":
+        name = args[0]
+        if _type(name) is _str and name.partition(".")[0] in _imports:
+            raise _err("ANA: módulo fora da caixa de areia (" + name + "): use as APIs do ANA")
+        return
+    if event == "open" or event == "os.listdir" or event == "os.scandir":
+        path = args[0] if _len(args) else None
+        if _type(path) is _bytes:
+            path = path.decode("utf-8", "replace")
+        if event == "open":
+            mode = args[1] if _len(args) > 1 else None
+            flags = args[2] if _len(args) > 2 else 0
+            if (_type(mode) is _str and ("w" in mode or "a" in mode or "x" in mode or "+" in mode)) or \
+                    (_type(flags) is _int and flags & _write):
+                raise _err("ANA: escrever no disco do servidor fica fora da caixa de areia: use ana.files")
+        if _type(path) is not _str or not path.startswith("/") or "/../" in path or path.endswith("/..") \
+                or "/./" in path or "//" in path or "\x00" in path:
+            raise _err("ANA: arquivo fora da caixa de areia: use ana.files")
+        probe = path if path.endswith("/") else path + "/"
+        for root in _roots:
+            if path.startswith(root) or probe == root or (root.endswith(".zip") and path == root):
+                return
+        raise _err("ANA: arquivo fora da caixa de areia: use ana.files")
+    if event == "object.__setattr__" and args[0] is _hook:
+        raise _err("ANA: a caixa de areia não pode ser alterada")
+    if event == "mmap.__new__" and args[0] != -1:
+        raise _err("ANA: mapear arquivo fica fora da caixa de areia")
+
+
+def install_sandbox():
+    """Permanent for the process (one process per execution): after this, the program's code runs."""
+    hook = types.FunctionType(_sandbox_hook.__code__, {"__builtins__": {}}, "_sandbox_hook",
+                              _sandbox_hook.__defaults__[:3] + (sandbox_roots(),) + _sandbox_hook.__defaults__[4:])
+    # The hook refuses changes to itself; it needs to know itself for that, bound before it is active.
+    hook.__defaults__ = hook.__defaults__[:-1] + (hook,)
+    sys.addaudithook(hook)
+
+
 class CpuLimitExceeded(BaseException):
     """Raised when the execution exhausts its CPU budget (RF-012-06).
 
@@ -120,7 +195,28 @@ def apply_execution_limits(limits):
             resource.setrlimit(resource.RLIMIT_AS, (value, hard))
         except (ValueError, OSError):
             pass
+    lock_limits(resource)
     return baseline
+
+
+def lock_limits(resource):
+    """Spec 084 (RF-084-04): the hard limit takes the value of the soft one, so the program cannot raise it back
+    (a process without privileges only lowers a hard limit). CPU keeps one second over the soft limit: the soft one
+    raises CPU_LIMIT, the hard one kills a program that ignored it."""
+    for name, extra in (("RLIMIT_AS", 0), ("RLIMIT_CPU", 1), ("RLIMIT_NOFILE", 0), ("RLIMIT_FSIZE", 0),
+                        ("RLIMIT_NPROC", 0), ("RLIMIT_CORE", 0)):
+        res = getattr(resource, name, None)
+        if res is None:
+            continue
+        try:
+            soft, hard = resource.getrlimit(res)
+            if soft == resource.RLIM_INFINITY:
+                continue
+            target = soft + extra
+            if hard == resource.RLIM_INFINITY or target < hard:
+                resource.setrlimit(res, (soft, target))
+        except (ValueError, OSError):
+            pass
 
 
 def usage(baseline):
@@ -1958,6 +2054,7 @@ def run(channel, msg, output_limit):
     module_globals = {"__name__": "__ana__", "__file__": filename,
                       "__builtins__": builtins, "ana": ana_mod}
     channel.usage_baseline = apply_execution_limits(limits)
+    install_sandbox()
     # Spec 064 (D4): the tests of a program — "__list_tests__" lists them, "test_<name>" runs one in place of main;
     # with "coverage", the lines of the program that ran are counted (sys.settrace, only for this program's code).
     entry = msg.get("entry")

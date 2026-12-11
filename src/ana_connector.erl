@@ -8,7 +8,7 @@
 %% timeout, per-minute rate limit and circuit breaker, verifies TLS and logs each
 %% call (without secrets).
 -module(ana_connector).
--export([init_tables/0, http/5, lookup/1, on_notify/2, target_url/3, rate_ok/1]).
+-export([init_tables/0, http/5, lookup/1, on_notify/2, target_url/3, rate_ok/1, destination/1, destination/2]).
 
 -define(TOKENS, ana_connector_tokens).
 -define(RATE, ana_connector_rate).
@@ -61,9 +61,11 @@ http(Name, Method0, Path, Opts, ExecId) when is_binary(Name), is_binary(Method0)
                 {false, _} -> fail(<<"INVALID_METHOD">>, <<"método HTTP não permitido: "/utf8, Method/binary>>);
                 {true, {error, Msg}} -> fail(<<"HOST_NOT_ALLOWED">>, Msg);
                 {true, {ok, Url}} ->
-                    case rate_ok(C) of
-                        false -> fail(<<"RATE_LIMITED">>, <<"limite de chamadas por minuto do conector atingido"/utf8>>);
-                        true ->
+                    %% Spec 084 (RF-084-06, CA-084-05): the address the name resolves to, checked before the call.
+                    case {destination(Url), rate_ok(C)} of
+                        {{error, Msg}, _} -> fail(<<"HOST_NOT_ALLOWED">>, Msg);
+                        {ok, false} -> fail(<<"RATE_LIMITED">>, <<"limite de chamadas por minuto do conector atingido"/utf8>>);
+                        {ok, true} ->
                             T0 = erlang:monotonic_time(millisecond),
                             R = ana_breaker:call({connector, Name}, fun() -> breaker_view(do_call(C, Method, Url, Opts, 1)) end,
                                                  fun(#{<<"code">> := Code}) ->
@@ -107,6 +109,74 @@ target_url(#{<<"base_url">> := Base, <<"allowed_hosts">> := Allowed}, Path, Para
                 _ -> {error, <<"use um caminho relativo (/…) ou uma URL https de host permitido"/utf8>>}
             end
     end.
+
+%% Spec 084 (RF-084-06, CA-084-05): where a connector may NOT go, whatever its base URL or allowed hosts say.
+%% Always refused: link-local (cloud metadata at 169.254.169.254 and fe80::/10, fd00:ec2::254), unspecified,
+%% multicast and broadcast. Loopback only when the administrator wrote it literally ("localhost", 127.x, ::1 —
+%% a service on the same machine, chosen on purpose); a NAME that resolves to loopback is refused (an allowed host
+%% pointed at the core itself). Private networks stay allowed: an ERP talks to systems inside the company.
+%% The check is on the resolved addresses; between it and the connection a name could change (DNS rebinding):
+%% absolute URLs are https-only with a verified certificate, which an internal service cannot present.
+-spec destination(binary()) -> ok | {error, binary()}.
+destination(Url) -> destination(Url, fun resolve/1).
+
+-spec destination(binary(), fun((string()) -> [inet:ip_address()])) -> ok | {error, binary()}.
+destination(Url, Resolve) ->
+    case uri_string:parse(Url) of
+        #{host := H0} when is_binary(H0), H0 =/= <<>> ->
+            H = string:lowercase(string:trim(H0, both, "[]")),
+            case literal(H) of
+                localhost -> ok;
+                {ok, Ip} -> address_ok(Ip, literal);
+                name ->
+                    case Resolve(binary_to_list(H)) of
+                        [] -> ok;                                     % unknown name: the call fails by itself
+                        Ips -> first_error([address_ok(I, name) || I <- Ips])
+                    end
+            end;
+        _ -> {error, <<"endereço inválido"/utf8>>}
+    end.
+
+literal(<<"localhost">>) -> localhost;
+literal(H) ->
+    V4 = re:run(H, "^[0-9]{1,3}(\\.[0-9]{1,3}){3}$", [{capture, none}]) =:= match,
+    case {V4, binary:match(H, <<":">>)} of
+        {true, _} -> parsed(inet:parse_ipv4strict_address(binary_to_list(H)));
+        {false, nomatch} -> name;
+        {false, _} -> parsed(inet:parse_ipv6strict_address(binary_to_list(H)))
+    end.
+
+parsed({ok, Ip}) -> {ok, Ip};
+parsed(_) -> name.
+
+first_error(Results) ->
+    case [E || {error, _} = E <- Results] of
+        [] -> ok;
+        [E | _] -> E
+    end.
+
+address_ok({0, 0, 0, 0, 0, 16#ffff, A, B}, Kind) ->          % IPv4 mapped into IPv6
+    address_ok({A bsr 8, A band 255, B bsr 8, B band 255}, Kind);
+address_ok(Ip, Kind) ->
+    case {class(Ip), Kind} of
+        {forbidden, _} -> {error, <<"destino na rede interna da máquina (metadados, link local ou reservado): recusado"/utf8>>};
+        {loopback, name} -> {error, <<"o nome do conector aponta para a própria máquina: recusado"/utf8>>};
+        _ -> ok
+    end.
+
+class({127, _, _, _}) -> loopback;
+class({169, 254, _, _}) -> forbidden;
+class({0, _, _, _}) -> forbidden;
+class({A, _, _, _}) when A >= 224 -> forbidden;
+class({0, 0, 0, 0, 0, 0, 0, 1}) -> loopback;
+class({0, 0, 0, 0, 0, 0, 0, 0}) -> forbidden;
+class({16#fd00, 16#ec2, 0, 0, 0, 0, 0, 16#254}) -> forbidden;
+class({W, _, _, _, _, _, _, _}) when W band 16#ffc0 =:= 16#fe80 -> forbidden;
+class({W, _, _, _, _, _, _, _}) when W band 16#ff00 =:= 16#ff00 -> forbidden;
+class(_) -> ok.
+
+resolve(Name) ->
+    [Ip || Family <- [inet, inet6], {ok, Ips} <- [inet:getaddrs(Name, Family)], Ip <- Ips].
 
 host_of(Url) ->
     case uri_string:parse(Url) of
@@ -258,7 +328,7 @@ oauth2_token(#{<<"name">> := N, <<"token_url">> := Url, <<"timeout_ms">> := T}) 
             Form = uri_string:compose_query([{<<"grant_type">>, <<"client_credentials">>},
                                              {<<"client_id">>, Id}, {<<"client_secret">>, Secret}]),
             Req = {binary_to_list(Url), [{"accept", "application/json"}], "application/x-www-form-urlencoded", Form},
-            case httpc:request(post, Req, [{timeout, T}, {autoredirect, false}, {ssl, tls_options()}],
+            case destination(Url) =:= ok andalso httpc:request(post, Req, [{timeout, T}, {autoredirect, false}, {ssl, tls_options()}],
                                [{body_format, binary}]) of
                 {ok, {{_, 200, _}, _, Body}} ->
                     case catch json:decode(Body) of
@@ -268,7 +338,8 @@ oauth2_token(#{<<"name">> := N, <<"token_url">> := Url, <<"timeout_ms">> := T}) 
                     end;
                 {ok, {{_, S, _}, _, _}} ->
                     {error, unicode:characters_to_binary(io_lib:format("token OAuth2 recusado (HTTP ~b)", [S]))};
-                {error, _} -> {error, <<"falha de rede ao obter o token OAuth2"/utf8>>}
+                {error, _} -> {error, <<"falha de rede ao obter o token OAuth2"/utf8>>};
+                false -> {error, <<"endereço do token OAuth2 fora do permitido (rede interna)"/utf8>>}
             end
     end.
 

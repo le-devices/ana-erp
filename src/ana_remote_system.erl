@@ -79,7 +79,10 @@ post(#{<<"timeout_ms">> := T}, Url, Headers, Body) ->
     Options = [{timeout, T}, {connect_timeout, min(T, 5000)}, {autoredirect, false}, {ssl, tls_options()}],
     Req = {binary_to_list(Url), [{"accept", "application/json"} | Headers],
            "application/json", iolist_to_binary(Body)},
-    case httpc:request(post, Req, Options, [{body_format, binary}]) of
+    %% Spec 084 (RF-084-06, L-039): the same destination rule as the connectors (never metadata, never a name that
+    %% resolves to the machine itself).
+    case ana_connector:destination(Url) =:= ok andalso httpc:request(post, Req, Options, [{body_format, binary}]) of
+        false -> {error, <<"endereço do sistema remoto fora do permitido (rede interna da máquina)"/utf8>>};
         {ok, {{_, Status, _}, _, Resp}} ->
             {ok, Status, try json:decode(Resp) catch _:_ -> #{} end};
         {error, Reason} ->

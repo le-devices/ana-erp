@@ -38,6 +38,8 @@ class Accounts:
         self.names = {}
         self.users = []
         self.client_id = None
+        # Everything secret the round handed to the core: searched in the core's log at the end (RF-084-07).
+        self.secrets = {FIRST, CHANGED}
 
     def admin(self):
         if "admin" not in self.tokens:
@@ -85,6 +87,7 @@ class Accounts:
                        {"name": "Teste de segurança", "run_as": robot, "scopes": [NO_SCOPE]}, self.admin())
         assert s == 200, (s, c)
         self.client_id = c["client_id"]
+        self.secrets.add(c["client_secret"])
         basic = base64.b64encode(f"{c['client_id']}:{c['client_secret']}".encode()).decode()
         s, t, _ = http("POST", "/oauth/token", raw=urllib.parse.urlencode({"grant_type": "client_credentials"}).encode(),
                        headers={"Content-Type": "application/x-www-form-urlencoded", "Authorization": "Basic " + basic})

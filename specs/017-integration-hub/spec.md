@@ -40,8 +40,11 @@ segredos espalhados e sem rastreabilidade.
   (P10).
 - **RF-017-04** Webhooks de entrada: endpoint por conector
   (`/hooks/<connector>`), verificação de assinatura (HMAC/certificado),
-  janela anti-repetição, idempotência por identificador do evento, resposta
-  rápida (fila) e processamento por programa configurado.
+  janela anti-repetição, idempotência por identificador do evento **e pela
+  própria assinatura** (spec 084, L-040: o identificador pode vir num cabeçalho
+  que a assinatura não cobre), resposta rápida (fila) e processamento por
+  programa configurado. Quem recebe os envios assinados do ANA (spec 068)
+  deduplica do mesmo jeito.
 - **RF-017-05** Mensageria confiável: caixa de saída transacional
   (`integration.outbox` gravada na mesma Unidade de Trabalho do negócio) e de
   entrada (`integration.inbox`); entrega com novas tentativas e recuo

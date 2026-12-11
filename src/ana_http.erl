@@ -31,7 +31,7 @@ start() ->
     {ok, _} = cowboy:start_clear(ana_http,
         #{socket_opts => [{port, Port}], max_connections => 16384, num_acceptors => 16},
         #{env => #{dispatch => Routes},
-          middlewares => [cowboy_router, ana_http_security, cowboy_handler],
+          middlewares => [ana_http_security, cowboy_router, cowboy_handler],   % spec 084: headers on the router's 404/400 too
           %% RF-024-01: every API request is recorded (ana_access_log).
           stream_handlers => [cowboy_metrics_h, cowboy_stream_h],
           metrics_callback => fun ana_access_log:metrics_callback/1,
