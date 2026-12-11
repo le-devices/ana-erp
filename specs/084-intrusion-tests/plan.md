@@ -36,14 +36,47 @@
 - As portas abertas do inventário (RF-084-01) entram com a exposição, na fase 2 (T-084-09).
 
 ## Fase 2 — entrada, caixa de areia, sessão, conectores e exposição (T-084-06..09)
-- Ataques de entrada (RF-084-03) sobre cada parâmetro de cada alvo da superfície, com cargas fixas e curtas
-  (sem dicionários enormes: o custo cabe em D9).
-- Caixa de areia (RF-084-04): programas de ataque salvos e executados pela API, um por técnica.
-- Sessão e credenciais (RF-084-05): bloqueio por tentativas, CSRF, ficha adulterada, enumeração.
-- Conectores e ganchos (RF-084-06): servidor falso local que redireciona para endereços internos; nomes que
-  resolvem para `127.0.0.1`; gancho repetido.
-- Exposição (RF-084-07): cabeçalhos, erros, segredos no log do núcleo (procura pelas senhas das contas de teste),
-  portas 4369/9100+/5432 inalcançáveis da rede do runner.
+Quatro módulos novos na suíte `security`, sobre a mesma preparação (`tests/security/stack.py`: contas, iscas e
+programas de ataque salvos uma vez e apagados no fim; o relatório reprova sozinho com achado ou isca não achada):
+
+- **Entrada (RF-084-03, T-084-06)** — `test_input.py`: caminhos com `../` (dez formas, codificadas e duplas) no
+  Estúdio, nos links e nos ganchos; nomes de arquivo com `../`; tipo falso (HTML com extensão de imagem, executável
+  com extensão de PDF) e conteúdo ativo (HTML, SVG) nunca servido para o navegador executar (`nosniff`, CSP
+  `sandbox`, tipo); texto com HTML volta só como JSON e as páginas têm CSP sem `unsafe-inline`; JSON malformado,
+  aninhado 100 mil vezes, de 12 MB, com operadores; campos a mais na execução (usuário, papel, contexto), na
+  criação de categoria e variante (dono) e na troca de senha (papel, outro usuário); `Host`, `X-Forwarded-Host` e
+  `Forwarded` forjados nunca chegam a link ou endereço. A **injeção de SQL** fica em `test_sweep.py`, o último
+  módulo (executa programas com texto hostil): pela inspeção (`dynamic_sql` grave, todos os programas, sem
+  executar) e pela execução (cada programa com parâmetro de texto em `PARAMS`, como desenvolvedor, com uma carga
+  curta; erro de sintaxe do banco na resposta é achado). A isca `order_search` monta o SQL por texto e precisa ser
+  achada pelos dois (CA-084-03). No Estúdio, a guarda estática `TestStudioSinks` só aceita HTML cru nos dois pontos
+  que escapam antes (destaque do editor, diagrama serializado).
+- **Caixa de areia (RF-084-04, T-084-07)** — a barreira nova (L-038): gancho de auditoria permanente no runtime e
+  limites travados; `tests/runtime/test_sandbox.py` prova 20 fugas barradas (e que escapam sem o gancho).
+  `test_sandbox_attacks.py` roda pela API, como usuário comum, 15 programas de ataque (`tests/security/attacks`, um
+  por técnica): arquivo do sistema, repositório de arquivos, ambiente pelo `/proc`, PostgreSQL direto, metadados,
+  processo, código nativo, limite de memória, CPU sem relógio, contexto trocado + `ana.call`, `ana.call` acima do
+  papel, `ana_system`, `pg_read_file`, `COPY TO PROGRAM`, troca de papel da conexão. A isca `escape_signal` devolve
+  o que uma fuga devolveria (D4). A "outra empresa" da RF-084-04 é a permissão por dado da fase 1 (uma empresa por
+  instalação hoje).
+- **Sessão e credenciais (RF-084-05, T-084-08)** — `test_session.py`: força bruta bloqueia mesmo com
+  `X-Forwarded-For` trocado a cada tentativa; mensagens iguais para usuário que existe e que não existe; ficha
+  trocada, cortada, com sobra, ficha da API sem assinatura e com `alg: none`; saída encerra a sessão; cookie nunca
+  autentica escrita (CSRF) e o núcleo não define cookie; troca de senha exige a atual e encerra as outras sessões
+  (correção L-041); limite por minuto do cliente da API (429).
+- **Conectores, ganchos e exposição (RF-084-06/07, T-084-09)** — `test_exposure.py`: conectores para metadados (IPv4
+  e mapeado em IPv6), endereço zero, link local, a própria máquina por nome curto e por número — todos recusados
+  pelo núcleo, não só sem rede (correção L-039, também no token OAuth2 e no sistema remoto); o servidor falso do
+  runner responde com redirecionamento, que não é seguido; a isca é o conector que o administrador apontou para
+  `localhost`, alcançado. Ganchos: sem assinatura, chave errada, carimbo velho e futuro recusados; a mesma entrega
+  com outro identificador conta uma vez (correção L-040, migração 109). Exposição: cabeçalhos de segurança em cada
+  tipo de resposta, sem versão no `Server`; saúde e métricas sem segredo; portas 4369, 5432 e 9100-9105/9200
+  fechadas ao runner. No fim da rodada, o log do núcleo é procurado pelas senhas, chaves e fichas da rodada (a isca
+  é o nome do gancho recusado, que precisa aparecer).
+
+Fica para depois, anotado: a barreira do sistema operacional por baixo do gancho (Landlock para arquivos e rede,
+quando o núcleo e a imagem permitirem); a janela de troca de DNS em conectores `http` com nome; a ficha vencida
+(exige relógio controlado na pilha).
 
 ## Fase 3 — varredores padrão, rodada semanal e fila (T-084-10..13)
 - `.github/workflows/intrusion.yml`: semanal (domingo, 03:00 de Brasília) e sob demanda; sobe a pilha com iscas,

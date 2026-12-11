@@ -13,7 +13,7 @@
 -export([start_link/0, ensure_admin/0,
          hash_password/1, verify_password/2, check_policy/2,
          login/3, logout/1, validate/1, validate_key/2, new_api_key/0, owner/1,
-         create_user/5, set_password/3, change_password/3,
+         create_user/5, set_password/3, change_password/3, change_password/4,
          revoke_sessions/1, unlock/1, unlock_ip/1, clear_cache/0, on_notify/2,
          level/1, has_role/2]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
@@ -100,7 +100,13 @@ set_password(Username, Password, MustChange) ->
 
 %% Self-service change (RF-011-03); keeps the caller's current session alive.
 -spec change_password(map(), binary(), binary()) -> ok | {error, credentials | binary()}.
-change_password(#{username := U}, Current, New) ->
+change_password(User, Current, New) ->
+    change_password(User, Current, New, <<>>).
+
+%% Spec 084 (RF-084-05): a stolen session does not survive the owner's new password — every other session of the
+%% user ends; only the one whose token is KeepToken (the caller's) stays.
+-spec change_password(map(), binary(), binary(), binary()) -> ok | {error, credentials | binary()}.
+change_password(#{username := U}, Current, New, KeepToken) ->
     {ok, Rec} = ana_db:one("SELECT password_hash FROM ana_system.app_user WHERE username = $1", [U]),
     Hash = case Rec of undefined -> ?DUMMY_HASH; #{<<"password_hash">> := H} -> H end,
     case verify_password(Current, Hash) andalso Rec =/= undefined of
@@ -112,6 +118,8 @@ change_password(#{username := U}, Current, New) ->
                     {ok, 1} = ana_db:exec(
                         "UPDATE ana_system.app_user SET password_hash = $2, must_change_password = false "
                         "WHERE username = $1", [U, hash_password(New)]),
+                    {ok, _} = ana_db:exec("DELETE FROM ana_system.session WHERE username = $1 AND token_hash <> $2",
+                                          [U, crypto:hash(sha256, KeepToken)]),
                     clear_cache(),
                     ok;
                 E -> E

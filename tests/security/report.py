@@ -79,6 +79,10 @@ def finish(report, log):
     log_text = open(log, encoding="utf-8", errors="replace").read() if log and os.path.exists(log) else ""
     n = leaks([text, log_text], data)
     status = 0
+    # The round fails by itself on a finding or on a bait nobody found: the log scan runs after the tests, so a
+    # finding there would otherwise pass unseen.
+    if data.get("findings") or any(not b.get("found") for b in data.get("baits", {}).values()):
+        status = 1
     if n:
         text += f"\n**{n} alvo(s) de achado apareceram no log ou no resumo público: a rodada reprova (RNF-084-03).**\n"
         status = 1

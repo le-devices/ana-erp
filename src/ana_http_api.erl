@@ -119,7 +119,12 @@ route(<<"GET">>, [<<"me">>], Req) ->
 route(<<"POST">>, [<<"me">>, <<"password">>], Req) ->
     ana_http:require_any(Req, fun(U) ->
         with_body(Req, fun(#{<<"current">> := Cur, <<"new">> := New}, R) when is_binary(Cur), is_binary(New) ->
-            case ana_security:change_password(U, Cur, New) of
+            %% Spec 084 (RF-084-05): the other sessions of the user end; the one that changed the password stays.
+            Keep = case cowboy_req:header(<<"authorization">>, Req) of
+                <<"Bearer ", T/binary>> -> string:trim(T);
+                _ -> <<>>
+            end,
+            case ana_security:change_password(U, Cur, New, Keep) of
                 ok -> ana_http:json(200, #{ok => true}, R);
                 {error, credentials} ->
                     ana_http:reply_error(400, <<"CREDENTIALS">>, <<"senha atual incorreta">>, R);

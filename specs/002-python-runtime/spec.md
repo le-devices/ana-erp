@@ -70,7 +70,12 @@ resultado estruturado) — tudo dentro de uma Unidade de Trabalho.
 ## Requisitos não funcionais
 - **RNF-002-01** (segurança) O processo Python não recebe credenciais de banco
   nem variáveis de ambiente do núcleo; roda com limites `RLIMIT_AS`
-  (`ANA_PY_MEMORY_MB`, padrão 512), `RLIMIT_CPU`, `RLIMIT_NOFILE`, `RLIMIT_FSIZE`.
+  (`ANA_PY_MEMORY_MB`, padrão 512), `RLIMIT_CPU`, `RLIMIT_NOFILE`, `RLIMIT_FSIZE`,
+  travados na execução (o limite duro passa a ser o mole: o programa não os sobe).
+  Antes da primeira linha do programa, um gancho de auditoria permanente (spec 084,
+  L-038) recusa arquivo fora da biblioteca do Python e do fuso horário, socket,
+  processo, código nativo, mudança de limite e de ambiente: rede, arquivos e
+  processos só pelas APIs do ANA.
 - **RNF-002-02** (segurança) SQL de programas executa em conexões autenticadas
   como o papel `ana_exec` (sem acesso a `ana_system`; `RESET ROLE` não escala).
 - **RNF-002-03** (segurança) `ana.remote` só alcança Sistemas remotos cadastrados — o
