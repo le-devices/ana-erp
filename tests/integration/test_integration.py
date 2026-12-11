@@ -12260,8 +12260,11 @@ class TestSimulationCoverage(Base):
             exceptions = json.load(f)
         s, snap = http("GET", "/api/admin/observability/perf", token=self.token)[:2]
         self.assertEqual(s, 200, snap)
-        catalog = {p["name"]: p for p in snap["programs"]}
+        # The product's routines only (L-046): the other tests of this suite save programs of their own (test.*).
+        shipped = {f[:-3] for f in os.listdir(os.path.join(REPO, "priv", "programs")) if f.endswith(".py")}
+        catalog = {p["name"]: p for p in snap["programs"] if p["name"] in shipped}
         target = {n for n, p in catalog.items() if p["in_menu"] or p["writes"]}
+        self.maxDiff = None
         self.assertEqual(sorted(named - set(catalog)), [], "cenário chama rotina que não existe")
         missing = sorted(target - named - set(exceptions))
         self.assertEqual(missing, [], "rotina do menu ou que grava sem cenário nem exceção com motivo "
