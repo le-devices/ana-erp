@@ -13,7 +13,9 @@ import sys
 # (section, field, label, lower is better, tolerance %, absolute floor)
 METRICS = [
     ("outbox", "p50_ms", "fila de integração p50 (ms)", True, 50, 20),
-    ("outbox", "p95_ms", "fila de integração p95 (ms)", True, 50, 30),
+    # L-043: the p95 of the queue holds the deliveries that waited for a Python process to start (100-250 ms each,
+    # counted apart in "execuções sem Python pronto"); only a rise beyond that is the queue itself. The p50 stays sharp.
+    ("outbox", "p95_ms", "fila de integração p95 (ms)", True, 50, 250),
     ("execution", "p50_ms", "execução p50 (ms)", True, 50, 10),
     ("execution", "p95_ms", "execução p95 (ms)", True, 50, 30),
     ("connector", "p50_ms", "chamada de conector p50 (ms)", True, 50, 5),
