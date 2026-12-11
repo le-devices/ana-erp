@@ -1,6 +1,6 @@
 # 084 — Testes de intrusão periódicos
 
-Situação: especificada (09/12/2026, pedido do dono do produto); fase 1 concluída (PR #70, 10/12/2026); fases 2 e 3 na fila (21c6d, 21c6e); plano em
+Situação: especificada (09/12/2026, pedido do dono do produto); fase 1 concluída (PR #70, 10/12/2026); fase 2 concluída (PR #71, 11/12/2026); fase 3 na fila (21c6e); plano em
 plan.md e tarefas em tasks.md.
 
 ## Problema

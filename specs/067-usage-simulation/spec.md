@@ -1,6 +1,6 @@
 # 067 — Uso simulado contínuo: usuários sintéticos percorrendo esteiras inteiras
 
-Situação: fase 1 implementada (nov/2026), a pedido do dono do produto em 21/11/2026: personas robô percorrendo esteiras inteiras pela API com semente, erros humanos, oráculos de automação e de contas, relatório com tendência, rotina agendada fora da produção e workflow noturno no GitHub Actions com uma issue por achado. Fase 2 (cobertura: todas as rotinas num cenário ou com motivo, cenários novos, mês inteiro, mais erros humanos e concorrência) planejada em 08/12/2026, a pedido do dono do produto, depois da 083 fase 1. A antiga fase 2 (telas, perfil real, trilhas) passa a ser a fase 3.
+Situação: fase 1 implementada (nov/2026), a pedido do dono do produto em 21/11/2026: personas robô percorrendo esteiras inteiras pela API com semente, erros humanos, oráculos de automação e de contas, relatório com tendência, rotina agendada fora da produção e workflow noturno no GitHub Actions com uma issue por achado. Fase 2 (cobertura: todas as rotinas num cenário ou com motivo, cenários novos, mês inteiro, mais erros humanos e concorrência) planejada em 08/12/2026, a pedido do dono do produto, depois da 083 fase 1. A antiga fase 2 (telas, perfil real, trilhas) passa a ser a fase 3. Em 11/12/2026 o dono do produto pediu uma suíte noturna que garanta robustez e cobertura real (a noite rodava 36 cenários e tocava ~43 de ~310 rotinas): noite maior já (item 21c6f) e as metas da D14 para a fase 2.
 
 ## Problema
 Há defeitos que só aparecem usando o ERP com frequência, como gente de verdade: o passo de uma esteira que não dispara
@@ -82,6 +82,11 @@ usabilidade e de automação — todo dia, sem gente.
   mensagem, sem estado intermediário.
 - **D13 — Desempenho junto.** Os cenários novos alimentam a vigia de desempenho da spec 083: a mesma rodada mede
   e compara.
+- **D14 — Metas de cobertura e de tempo (11/12/2026, dono do produto).** 100 % das rotinas do menu e das que gravam
+  num cenário ou numa exceção com motivo; a cobertura de uma noite nunca fica abaixo da anterior (queda reprova a
+  noite); a noite roda em até 45 min e a semana em até 3 h, medidos no resumo. O volume noturno sobe já para
+  10 dias × 40 cenários, com o agendamento fora da hora cheia e um disparo de reserva (o GitHub atrasa e descarta
+  agendamentos na hora cheia).
 
 ## Requisitos funcionais
 - **RF-067-01** Personas (D1): usuários robô com papel e grupos, dia de trabalho, frequências e taxa de erro;
