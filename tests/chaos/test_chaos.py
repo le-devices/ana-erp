@@ -121,7 +121,8 @@ class TestChaos(unittest.TestCase):
         "mem": ("def main():\n    x = bytearray(512 * 1024 * 1024)\n    return len(x)\n", {"memory_mb": 64}),
         "cpu": ("def main():\n    while True:\n        pass\n", {"cpu_ms": 300, "timeout_ms": 5000}),
         "slowpoke": ("import time\ndef main():\n    time.sleep(10)\n", {"timeout_ms": 500}),
-        "kill": ("import os, signal\ndef main():\n    os.kill(os.getpid(), signal.SIGKILL)\n", {}),
+        # The process dies at once (spec 084: os.kill is refused by the sandbox; os._exit is the abrupt death left).
+        "kill": ("import os\ndef main():\n    os._exit(9)\n", {}),
         "slow": ("import time\ndef main(s=3):\n    time.sleep(s)\n    return 'done'\n", {"timeout_ms": 60000}),
     }
 
