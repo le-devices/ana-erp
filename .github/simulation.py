@@ -12,9 +12,15 @@
                                                spec 083 (RF-083-03): compares with the earlier nights (DIR/*/perf.json)
     simulation.py perf-issues --findings findings.json --current perf.json
                                                prints the summary and keeps one issue per performance finding (RF-083-04)
+    simulation.py coverage --current perf.json --history DIR
+                                               spec 067 (D14): prints the night's coverage — routines in the menu and routines
+                                               that write, run by a persona — and what changed since the last night measured
+    simulation.py gate                         spec 067 (D14): prints run=false when a scheduled night already ran (or is
+                                               running) on this date in Brasília — the backup trigger never runs a second night
 Issues carry the label "uso-simulado" (or "desempenho") and the finding's fingerprint in the title:
 "[uso simulado] … (abcdef0123456789)".
 """
+import calendar
 import glob
 import hashlib
 import json
@@ -157,11 +163,101 @@ def perf(out):
     s, snap = http("GET", "/api/admin/observability/perf", token=token)
     if s != 200:
         sys.exit(f"a coleta de desempenho falhou: {snap}")
+    snap["coverage"] = coverage_of(snap.get("programs") or [], os.environ.get("REPORT", "report.json"))
     snap.update(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), sha=os.environ.get("GITHUB_SHA"),
                 version=product_version(), run_url=os.environ.get("RUN_URL"), collect_seconds=round(time.time() - t0, 1))
     with open(out, "w", encoding="utf-8") as f:
         json.dump(snap, f, ensure_ascii=False, indent=1)
     print(f"coleta de desempenho: {len(snap.get('statements', []))} comandos em {snap['collect_seconds']} s")
+
+
+# ---------------------------------------------------------------- spec 067 (D14): the night's coverage
+def coverage_of(catalog, report_file):
+    """Which routines the personas ran, against the catalog: those in the menu, those that write, and the target set
+    of D14 (in the menu or writing). Also the night's duration, measured against the 45-minute goal."""
+    try:
+        rep = json.load(open(report_file, encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    ran = set((rep.get("stats") or {}).get("programs") or [])
+    groups = {"menu": [p["name"] for p in catalog if p.get("in_menu")],
+              "writes": [p["name"] for p in catalog if p.get("writes")],
+              "target": [p["name"] for p in catalog if p.get("in_menu") or p.get("writes")]}
+    out = {k: {"total": len(v), "covered": sorted(n for n in v if n in ran)} for k, v in groups.items()}
+    out["ran"] = sorted(ran)
+    out["seconds"] = seconds_between(rep.get("started_at"), rep.get("finished_at"))
+    out["scenarios"] = (rep.get("stats") or {}).get("scenarios")
+    return out
+
+
+def seconds_between(a, b):
+    try:
+        f = lambda t: calendar.timegm(time.strptime(t[:19], "%Y-%m-%dT%H:%M:%S"))
+        return round(f(b) - f(a))
+    except (TypeError, ValueError):
+        return None
+
+
+def pct(part, whole):
+    return f"{100 * part / whole:.1f} %" if whole else "—"
+
+
+def coverage(current_file, history_dir):
+    cur = (json.load(open(current_file, encoding="utf-8")).get("coverage")) or {}
+    print("\n## Cobertura da noite (spec 067, D14)\n")
+    if not cur:
+        print("Sem relatório da simulação: cobertura não medida.")
+        return
+    prev = None
+    for f in sorted(glob.glob(os.path.join(history_dir, "*", "perf.json")), key=os.path.getmtime, reverse=True):
+        try:
+            night = json.load(open(f, encoding="utf-8"))
+        except ValueError:
+            continue
+        if night.get("coverage"):
+            prev = night
+            break
+    print("| Rotinas | Cobertas | Total | Cobertura | Noite anterior |\n|---|---:|---:|---:|---:|")
+    for key, label in (("target", "do menu ou que gravam (meta: 100 %)"), ("menu", "do menu"), ("writes", "que gravam")):
+        c, t = len(cur[key]["covered"]), cur[key]["total"]
+        before = prev["coverage"].get(key) if prev else None
+        print(f"| {label} | {c} | {t} | {pct(c, t)} | "
+              f"{pct(len(before['covered']), before['total']) if before else '—'} |")
+    secs = cur.get("seconds")
+    print(f"\n{cur.get('scenarios') or 0} cenários; {len(cur['ran'])} rotinas distintas executadas pelas personas; "
+          f"simulação em {round(secs / 60, 1) if secs is not None else '—'} min (meta da noite: até 45 min).")
+    if prev:
+        was, now = set(prev["coverage"]["target"]["covered"]), set(cur["target"]["covered"])
+        lost, gained = sorted(was - now), sorted(now - was)
+        if gained:
+            print(f"\nNovas na cobertura ({len(gained)}): " + ", ".join(f"`{n}`" for n in gained[:40]))
+        if lost:
+            print(f"\n**Saíram da cobertura** ({len(lost)}): " + ", ".join(f"`{n}`" for n in lost[:40]))
+
+
+def brasilia_date(epoch):
+    return time.strftime("%Y-%m-%d", time.gmtime(epoch - 3 * 3600))
+
+
+def gate():
+    """One scheduled night per date in Brasília (D14). Both the main and the backup trigger start; the earlier of the
+    day runs (a later one stands down while it is queued, running or finished with a result); a cancelled earlier one
+    does not count, so the backup then runs the night."""
+    if os.environ.get("EVENT") != "schedule":
+        print("run=true")
+        return
+    me = int(os.environ["GITHUB_RUN_ID"])
+    today = brasilia_date(time.time())
+    out = gh("run", "list", "-R", os.environ["REPO"], "--workflow", "simulation.yml", "--event", "schedule", "--limit", "10",
+             "--json", "databaseId,createdAt,status,conclusion")
+    for r in json.loads(out or "[]"):
+        created = brasilia_date(calendar.timegm(time.strptime(r["createdAt"][:19], "%Y-%m-%dT%H:%M:%S")))
+        if r["databaseId"] < me and created == today and \
+                (r["status"] != "completed" or r["conclusion"] in ("success", "failure")):
+            print(f"run=false")
+            print(f"a noite de {today} já rodou na execução {r['databaseId']}", file=sys.stderr)
+            return
+    print("run=true")
 
 
 def fingerprint(*parts):
@@ -313,6 +409,10 @@ if __name__ == "__main__":
     elif len(sys.argv) >= 2 and sys.argv[1] == "perf-compare":
         perf_compare(sys.argv[sys.argv.index("--current") + 1], sys.argv[sys.argv.index("--history") + 1],
                      sys.argv[sys.argv.index("--out") + 1])
+    elif len(sys.argv) >= 2 and sys.argv[1] == "coverage":
+        coverage(sys.argv[sys.argv.index("--current") + 1], sys.argv[sys.argv.index("--history") + 1])
+    elif len(sys.argv) >= 2 and sys.argv[1] == "gate":
+        gate()
     elif len(sys.argv) >= 2 and sys.argv[1] == "perf-issues":
         perf_issues(sys.argv[sys.argv.index("--findings") + 1], sys.argv[sys.argv.index("--current") + 1])
     else:
