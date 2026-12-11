@@ -12283,6 +12283,16 @@ class TestUsageSimulation(Base):
         s, runs = http("GET", "/api/admin/simulation", token=self.token)[:2]
         self.assertEqual(runs["runs"][0]["id"], rep["id"])
         self.assertEqual(len(runs["personas"]), 8)
+        # Spec 067 (D14): the routines the personas ran are kept whole in the stats (the step log may be cut), and
+        # the performance snapshot carries the catalog the night's coverage is measured against.
+        ran = {st["program"] for st in rep["steps"] if st["persona"] not in ("esteira", "oráculo")}
+        self.assertEqual(set(rep["stats"]["programs"]), ran)
+        s, snap = http("GET", "/api/admin/observability/perf", token=self.token)[:2]
+        self.assertEqual(s, 200, snap)
+        catalog = {p["name"]: p for p in snap["programs"]}
+        self.assertTrue(catalog["simulation.start"]["in_menu"] in (True, False))
+        self.assertTrue(any(p["writes"] for p in snap["programs"]) and any(p["in_menu"] for p in snap["programs"]))
+        self.assertTrue(ran <= set(catalog), ran - set(catalog))
 
     def test_rehearsing_the_start_holds_the_run(self):
         """A rehearsal (spec 056) of simulation.start lists the run it would begin and begins none: the run lives

@@ -395,7 +395,11 @@ finish(Id, St = #{findings := Fs, log := Log}) ->
               mistakes => length([x || #{mistake := true} <- Entries]),
               scenarios => length(lists:usort([{S, I} || #{scenario := S, instance := I} = E <- Entries,
                                                          maps:get(persona, E, null) =/= <<"oráculo"/utf8>>])) - 1,   % minus the setup
-              findings => maps:size(Fs), new => length(New), resolved => length(Known -- maps:keys(Fs))},
+              findings => maps:size(Fs), new => length(New), resolved => length(Known -- maps:keys(Fs)),
+              %% Spec 067 (D14): the routines the personas ran (not the probes nor the oracles), whole even when the
+              %% step log is cut at ?MAX_LOG — the night's coverage is measured from it.
+              programs => lists:usort([Prog || #{program := Prog, persona := P} <- Entries,
+                                               P =/= <<"esteira">>, P =/= <<"oráculo"/utf8>>])},
     _ = ana_db:exec("UPDATE ana_system.sim_run SET status = CASE WHEN status = 'running' THEN 'done' ELSE status END, "
                     "finished_at = COALESCE(finished_at, now()), stats = $2::text::jsonb, steps = $3::text::jsonb WHERE id = $1",
                     [Id, iolist_to_binary(json:encode(Stats)), iolist_to_binary(json:encode(lists:sublist(Entries, ?MAX_LOG)))]),

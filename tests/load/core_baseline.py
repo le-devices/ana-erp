@@ -67,7 +67,7 @@ def outbox_latency(token, tag, n):
         ok, r = S.run(token, sender, {"i": i})
         if ok:
             ids.append(r)
-        time.sleep(0.2)                                   # spread out: latency, not a burst
+        time.sleep(0.1)                                   # spread out: latency, not a burst
     end = time.time() + 60
     while time.time() < end and psql(f"SELECT count(*) FROM integration.outbox WHERE id IN ({','.join(map(str, ids))}) "
                                       "AND status = 'done'") != str(len(ids)):
@@ -217,7 +217,9 @@ def main():
         result = {"label": a.label, "date": time.strftime("%Y-%m-%d %H:%M"),
                   "head": os.environ.get("ANA_BASELINE_HEAD") or
                           subprocess.run(["git", "-C", REPO, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()}
-        result["outbox"], p = outbox_latency(token, tag, 40); created += p
+        # L-043: 100 messages, not 40 — with 40 the p95 was the second-worst delivery, i.e. whether one or two of them
+        # waited for a Python process to start (~100-250 ms), and it jumped between 10 and 240 ms on the same code.
+        result["outbox"], p = outbox_latency(token, tag, 100); created += p
         result["execution"], p = execution_latency(token, tag, 100); created += p
         result["connector"], p = connector_latency(token, tag, 100); created += p
         d = S.Data(token)

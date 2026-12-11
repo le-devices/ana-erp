@@ -64,7 +64,7 @@ trace(Id) ->
 
 %% Spec 083 (RF-083-02, D7): everything the nightly watch compares, in one read and with no writes: every measured
 %% statement (with the sequential scans of its plan), the executions per program since a moment, the open advice,
-%% the largest tables and the targets of the critical operations.
+%% the largest tables, the targets of the critical operations and the catalog of routines (spec 067, D14).
 perf_snapshot(Since) ->
     {ok, Statements} = ana_db:rows(
         "SELECT hash, left(sql, 500) AS sql, calls, total_ms, round(total_ms / GREATEST(calls, 1), 3) AS mean_ms, max_ms, "
@@ -79,8 +79,14 @@ perf_snapshot(Since) ->
     {ok, Tables} = ana_db:rows(
         "SELECT schemaname || '.' || relname AS table, pg_total_relation_size(relid) AS bytes, n_live_tup AS live_rows, "
         "  seq_scan, seq_tup_read, idx_scan FROM pg_stat_user_tables ORDER BY pg_total_relation_size(relid) DESC LIMIT 100", []),
+    %% Spec 067 (D14): the catalog the night's coverage is measured against — every active routine, whether it is in
+    %% the menu and whether it writes (by itself or through what it uses).
+    {ok, Programs} = ana_db:rows(
+        "SELECT p.name, p.in_menu, (w.name IS NOT NULL) AS writes FROM ana_system.program p "
+        "LEFT JOIN (SELECT ana_system.writing_programs() AS name) w ON w.name = p.name "
+        "WHERE p.active AND p.kind = 'program' ORDER BY p.name", []),
     {ok, #{statements => Statements, executions => Executions, advice => Advice, tables => Tables,
-           budget => budget_file()}}.
+           programs => Programs, budget => budget_file()}}.
 
 %% Executions per program: how many, how many failed, and the time (only the finished ones have a duration).
 executions(Since) ->

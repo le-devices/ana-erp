@@ -6,11 +6,16 @@
 # to the job summary, to an artifact and to issues — a new finding opens one (with the seed and the steps to reproduce
 # it), a finding that disappeared closes its own. The repository is public: logs, artifacts and issues are public, so
 # nothing here ever uses customer data or secrets.
+#
+# Spec 067 (D14, 11/12/2026): 10 days × 40 scenarios a night; the schedule is off the hour (GitHub delays and drops
+# runs at the full hour) with a backup trigger, and "gate" lets only the first of the day (date in Brasília) run;
+# the night's coverage — routines in the menu or that write, run by a persona — goes to the summary.
 name: Uso simulado
 
 on:
   schedule:
-    - cron: "0 5 * * *"            # 02:00 in Brasília
+    - cron: "17 5 * * *"           # 02:17 in Brasília
+    - cron: "47 8 * * *"           # 05:47 in Brasília: backup, stands down when the night already ran
   workflow_dispatch:
     inputs:
       seed:
@@ -18,10 +23,10 @@ on:
         required: false
       days:
         description: "Dias simulados"
-        default: "3"
+        default: "10"
       per_day:
         description: "Cenários por dia"
-        default: "12"
+        default: "40"
 
 permissions:
   contents: read
@@ -33,7 +38,25 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github
+      - id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+        run: python3 .github/simulation.py gate >> "$GITHUB_OUTPUT"
+
   simulate:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
@@ -59,8 +82,8 @@ jobs:
       - name: Simulate
         env:
           SEED: ${{ github.event.inputs.seed }}
-          DAYS: ${{ github.event.inputs.days || '3' }}
-          PER_DAY: ${{ github.event.inputs.per_day || '12' }}
+          DAYS: ${{ github.event.inputs.days || '10' }}
+          PER_DAY: ${{ github.event.inputs.per_day || '40' }}
         run: python3 .github/simulation.py run --out report.json
 
       - name: Report and issues
@@ -94,7 +117,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p history
-          gh run list -R "${{ github.repository }}" --workflow simulation.yml --status success --limit 30 \
+          gh run list -R "${{ github.repository }}" --workflow simulation.yml --status success --limit 40 \
              --json databaseId --jq '.[].databaseId' | while read -r id; do
             [ "$id" = "${{ github.run_id }}" ] && continue
             gh run download "$id" -R "${{ github.repository }}" -n "desempenho-$id" -D "history/$id" 2>/dev/null || true
@@ -110,6 +133,7 @@ jobs:
         run: |
           python3 .github/simulation.py perf-compare --current perf.json --history history --out perf-findings.json
           python3 .github/simulation.py perf-issues --findings perf-findings.json --current perf.json >> "$GITHUB_STEP_SUMMARY"
+          python3 .github/simulation.py coverage --current perf.json --history history >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v7
         if: always() && steps.perf.outcome == 'success'
