@@ -178,6 +178,9 @@ jobs:
           # 21c4b: the real plan of every statement slower than 20 s goes to the database log (auto_explain).
           ANA_PG_EXPLAIN_MS: ${{ (matrix.suite == 'integration' || matrix.suite == 'trails') && '20000' || '-1' }}
         run: |
+          # L-047: a registry that answers 5xx for a moment (Docker Hub 504) is no reason to fail the run: the images
+          # are fetched with a few spaced attempts before the stack starts.
+          for t in 1 2 3 4; do docker compose pull --ignore-buildable --quiet && break; echo "registro falhou (tentativa $t)"; sleep $((t * 20)); done
           docker compose up -d --build
           for i in $(seq 1 120); do
             curl -fs -o /dev/null http://localhost:8080/health/live && exit 0
