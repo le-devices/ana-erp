@@ -335,9 +335,13 @@ def compare(current, history):
                 finding("time", h, "warning", f"Tempo médio subiu de {ref:.1f} ms para {mean:.1f} ms (2 noites seguidas)",
                         {**ev, "mean_ms_before": ref, "mean_ms_previous_night": num(p["mean_ms"]), "mean_ms_after": mean},
                         "Compare o que mudou entre as versões (link das execuções) e o plano do comando.")
-    # 5. new advice of medium severity or more
+    # 5. new advice of medium severity or more — performance advice only (L-044): the same table holds the daily
+    #    checks of security, integrity and data quality (spec 033), which the longer simulated nights now trigger;
+    #    they are no worsening of performance. A night without the category (before L-044) is read as it was.
     had = {(a["rule"], a["target"]) for a in previous.get("advice") or []}
     for a in current.get("advice") or []:
+        if a.get("category", "performance") != "performance":
+            continue
         if a["severity"] in SEVERE and (a["rule"], a["target"]) not in had:
             finding("advice", f"{a['rule']}:{a['target']}", a["severity"], f"Dica nova: {a['title']}", a,
                     "Veja a dica em Administração → Dicas; ela traz a sugestão.")

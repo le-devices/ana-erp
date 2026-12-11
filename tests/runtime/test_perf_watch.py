@@ -77,6 +77,17 @@ class TestCompare(unittest.TestCase):
         self.assertEqual(kinds(found), ["advice"])
         self.assertEqual(sim.compare(night(10, [], advice=[a]), [night(9, [], advice=[a])]), [])
 
+    def test_l_044_checks_of_security_and_data_quality_are_not_performance(self):
+        """The daily checks share the advice table (spec 033); the long nights trigger them — no performance issue."""
+        checks = [{"rule": "example_secret", "target": "master_key", "severity": "critical", "title": "Chave de exemplo",
+                   "category": "security"},
+                  {"rule": "master_quality", "target": "party:Sem e-mail", "severity": "warning", "title": "Sem e-mail",
+                   "category": "integrity"}]
+        plan = {"rule": "missing_index", "target": "sales.sales_order", "severity": "warning", "title": "Índice",
+                "category": "performance"}
+        found = sim.compare(night(9, [], advice=checks + [plan]), [night(8, [])])
+        self.assertEqual([f["title"] for f in found], ["Dica nova: Índice"])
+
     def test_previous_version_night_is_part_of_the_baseline(self):
         old = night(1, [stmt(rpc=200.0)], version="0.0.9")
         recent = [night(d, [stmt(rpc=200.0)]) for d in range(10, 18)]
