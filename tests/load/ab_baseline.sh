@@ -34,7 +34,7 @@ ANA_BASELINE_HEAD=$(git -C "$REPO" rev-parse --short HEAD) python3 "$HERE/core_b
 echo "== antes ($BASE)"
 git -C "$REPO" fetch --quiet --depth 1 origin "$BASE"
 git -C "$REPO" worktree add --quiet --detach "$WORK/base" FETCH_HEAD
-(cd "$WORK/base" && docker compose up -d --build)
+(cd "$WORK/base" && "$REPO/scripts/pull-images.sh" && docker compose up -d --build)
 wait_live
 # The script of the change measures both sides (the same measurement); the base only answers.
 ANA_BASELINE_HEAD="$BASE $(git -C "$WORK/base" rev-parse --short HEAD)" \

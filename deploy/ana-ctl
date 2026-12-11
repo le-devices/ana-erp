@@ -35,6 +35,19 @@ CMD="${1:-status}"; shift || true
 set -a; . "$DIR/.env"; set +a
 export COMPOSE_PROFILES="${COMPOSE_PROFILES:-localdb}"
 compose() { docker compose --project-directory "$DIR" -f "$DIR/docker-compose.prod.yml" --env-file "$DIR/.env" "$@"; }
+# L-047: the registry images (database, proxy) with a few spaced attempts — a registry that answers 5xx for some
+# seconds must not stop an installation or an update. The core's image is already on the machine and is skipped.
+pull_images() {
+  for image in $(compose config --images | sort -u); do
+    docker image inspect "$image" >/dev/null 2>&1 && continue
+    t=1
+    until docker pull --quiet "$image" >/dev/null; do
+      [ "$t" -ge 4 ] && { echo "registro de imagens: $image não veio em $t tentativas" >&2; return 1; }
+      echo "registro de imagens falhou para $image (tentativa $t); de novo em $((t * 20)) s" >&2
+      sleep $((t * 20)); t=$((t + 1))
+    done
+  done
+}
 say() { printf '%s\n' "$*"; }
 ok() { printf '  [ok]    %s\n' "$*"; }
 bad() { printf '  [ATENÇÃO] %s\n' "$*"; PROBLEMS=$((PROBLEMS + 1)); }
@@ -263,7 +276,7 @@ CRON
     fi
     ;;
 
-  up) compose up -d; for n in $(nodes); do wait_ready "$n" 300 && ok "$n pronto" || bad "$n não ficou pronto"; done ;;
+  up) pull_images; compose up -d; for n in $(nodes); do wait_ready "$n" 300 && ok "$n pronto" || bad "$n não ficou pronto"; done ;;
 
   *) sed -n '2,17p' "$0"; exit 2 ;;
 esac

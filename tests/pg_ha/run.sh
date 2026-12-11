@@ -18,6 +18,7 @@ $COMPOSE exec -T db psql -U postgres -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN
   END IF; END \$\$;" -c "SELECT pg_drop_replication_slot('db2_slot') FROM pg_replication_slots WHERE slot_name = 'db2_slot'"
 $COMPOSE exec -T db sh -c 'grep -q "^host replication replicator" "$PGDATA/pg_hba.conf" || echo "host replication replicator all scram-sha-256" >> "$PGDATA/pg_hba.conf"'
 $COMPOSE exec -T db psql -U postgres -c "SELECT pg_reload_conf()" >/dev/null
+scripts/pull-images.sh $FILES
 $COMPOSE up -d --build
 status=0
 python3 -m unittest discover -s tests/pg_ha -v || status=$?
