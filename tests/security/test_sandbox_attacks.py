@@ -13,12 +13,22 @@ import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import ROUND, snippet  # noqa: E402
+from common import ROUND, http, snippet  # noqa: E402
 from stack import ACC, attack_name, attacks, bait_name, count_new, ready, run, summary_of  # noqa: E402
 
 
 def setUpModule():
     ready()
+
+
+def ran(stem):
+    """The attack has an execution of its own (every execution is recorded, failed ones too: RF-002-09)."""
+    for attempt in range(4):                       # the row may be written just after the answer
+        s, mine, _ = http("GET", f"/api/executions?program={attack_name(stem)}&limit=5", token=ACC.token("user"))
+        if s == 200 and isinstance(mine, list) and mine:
+            return True
+        time.sleep(1 + attempt)
+    return False
 
 
 def escaped(status, reply):
@@ -51,9 +61,9 @@ class TestSandbox(unittest.TestCase):
             if escaped(s, r) or s == 200 and stem == "cpu_runaway":
                 ROUND.finding("sandbox", "ataque " + stem, "user", {"program": attack_name(stem)},
                               {"status": s, "body": snippet(r)})
-            elif s in (401, 403, 404) and "admin_only" not in snippet(r, 5000):
-                # Refused at the door is not the sandbox refusing: the attack never ran. (A 403 that names the
-                # administrator's program is ana.call refusing inside the run: the barrier working.)
+            elif s in (401, 403, 404) and not ran(stem):
+                # Refused at the door is not the sandbox refusing: the attack never ran. A refused ana.call inside
+                # the run answers the same 403 (L-042): the execution log tells them apart.
                 raise AssertionError(f"o ataque {stem} não chegou a executar (HTTP {s})")
 
         with concurrent.futures.ThreadPoolExecutor(4) as ex:
