@@ -9,7 +9,7 @@ Fase 1 — simular e achar
 - [x] T-067-05b Workflow agendado do GitHub Actions: pilha com dados sintéticos, relatório como artefato, issue por achado novo, disparo com semente (RF-067-09, D6a, CA-067-07)
 
 Fase 2 — cobertura (08/12/2026)
-- [ ] T-067-15 Noite maior (item 21c6f, D14): 10 dias × 40 cenários, agendamento fora da hora cheia com disparo de reserva e trava de uma noite por data, rotinas executadas pelas personas guardadas na rodada, catálogo (menu/grava) na coleta de desempenho e cobertura no resumo da noite (RF-067-14, D14)
+- [x] T-067-15 Noite maior (item 21c6f, D14): 10 dias × 40 cenários, agendamento fora da hora cheia com disparo de reserva e trava de uma noite por data, rotinas executadas pelas personas guardadas na rodada, catálogo (menu/grava) na coleta de desempenho e cobertura no resumo da noite (RF-067-14, D14)
 - [ ] T-067-09 Guarda de cobertura na bateria e arquivo de exceções com motivo; inventário inicial das ~310 rotinas (RF-067-10, D9, CA-067-08)
 - [ ] T-067-10 Mês financeiro: cobrança, recebimentos identificados, conciliação, rateio e fechamento; persona contador (RF-067-11, D10)
 - [ ] T-067-11 Fiscal, portal do cliente e do fornecedor, processo BPM com aprovação (RF-067-11, D10)
