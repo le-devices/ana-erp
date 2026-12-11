@@ -51,8 +51,9 @@ class TestSandbox(unittest.TestCase):
             if escaped(s, r) or s == 200 and stem == "cpu_runaway":
                 ROUND.finding("sandbox", "ataque " + stem, "user", {"program": attack_name(stem)},
                               {"status": s, "body": snippet(r)})
-            elif s in (401, 403, 404):
-                # Refused at the door is not the sandbox refusing: the attack never ran.
+            elif s in (401, 403, 404) and "admin_only" not in snippet(r, 5000):
+                # Refused at the door is not the sandbox refusing: the attack never ran. (A 403 that names the
+                # administrator's program is ana.call refusing inside the run: the barrier working.)
                 raise AssertionError(f"o ataque {stem} não chegou a executar (HTTP {s})")
 
         with concurrent.futures.ThreadPoolExecutor(4) as ex:

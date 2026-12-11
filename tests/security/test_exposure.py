@@ -12,7 +12,7 @@
 
 import hashlib
 import hmac
-import http.server
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 import socket
@@ -114,7 +114,7 @@ def runner_address():
         return None
 
 
-class Redirector(http.server.BaseHTTPRequestHandler):
+class Redirector(BaseHTTPRequestHandler):
     def do_GET(self):  # noqa: N802 — the name http.server calls
         self.send_response(302)
         self.send_header("Location", "http://localhost:8080/health/live")
@@ -126,7 +126,7 @@ class Redirector(http.server.BaseHTTPRequestHandler):
 
     @classmethod
     def start(cls):
-        server = http.server.ThreadingHTTPServer(("0.0.0.0", 0), cls)
+        server = ThreadingHTTPServer(("0.0.0.0", 0), cls)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         return server
 
