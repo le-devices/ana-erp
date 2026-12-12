@@ -7,6 +7,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import tempfile
 import time
 import unittest
@@ -65,6 +66,21 @@ class TestCoverage(unittest.TestCase):
         self.assertIn("Novas na cobertura (1): `finance.post_receipt`", text)
         self.assertIn("**Saíram da cobertura** (1): `sales.order_report`", text)
 
+    def test_d14_a_night_below_the_previous_one_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            before = sim.coverage_of(CATALOG, report(tmp, ["sales.create_order", "sales.order_report"]))
+            now = sim.coverage_of(CATALOG, report(tmp, ["sales.create_order"]))
+            with self.assertRaises(SystemExit) as stop:
+                self.summary(tmp, now, before)
+        self.assertEqual(stop.exception.code, 1)
+
+    def test_t_067_09_summary_counts_routines_in_a_scenario_or_with_a_reason(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(sim, "scenario_routines", return_value={"sales.create_order"}), \
+                mock.patch.object(sim, "exception_routines", return_value={"finance.post_receipt": "T-067-10"}):
+            text = self.summary(tmp, sim.coverage_of(CATALOG, report(tmp, ["sales.create_order"])))
+        self.assertIn("Conferidas (num cenário ou numa exceção com motivo): 2 de 3; só exceção: 1.", text)
+
     def test_first_night_has_no_comparison(self):
         with tempfile.TemporaryDirectory() as tmp:
             text = self.summary(tmp, sim.coverage_of(CATALOG, report(tmp, ["sales.create_order"])))
@@ -108,6 +124,25 @@ class TestGate(unittest.TestCase):
 
     def test_a_later_trigger_never_stops_the_earlier(self):
         self.assertEqual(self.decide([self.run_(600, "2026-12-11T10:47:00Z", "queued", None)], me=500), "run=true")
+
+
+class TestExceptionsFile(unittest.TestCase):
+    """T-067-09 (RF-067-10): the file itself, without the core — the exact catalog is checked by the integration
+    suite (TestSimulationCoverage)."""
+
+    def test_every_exception_is_a_routine_with_a_reason_and_no_scenario(self):
+        exceptions = sim.exception_routines()
+        self.assertGreater(len(exceptions), 0)
+        programs = {f[:-3] for f in os.listdir(os.path.join(ROOT, "priv", "programs")) if f.endswith(".py")}
+        self.assertEqual(sorted(set(exceptions) - programs), [], "exceção de rotina que não existe")
+        self.assertEqual([n for n, why in exceptions.items() if not str(why).strip()], [], "exceção sem motivo")
+        self.assertEqual(sorted(set(exceptions) & sim.scenario_routines()), [], "já tem cenário: tire do arquivo")
+
+    def test_planned_reasons_point_to_an_open_task(self):
+        tasks = open(os.path.join(ROOT, "specs", "067-usage-simulation", "tasks.md"), encoding="utf-8").read()
+        for why in set(sim.exception_routines().values()):
+            for task in re.findall(r"T-067-\d+", why):
+                self.assertIn(f"- [ ] {task} ", tasks, f"{why}: a tarefa {task} não está aberta em tasks.md")
 
 
 class TestWorkflow(unittest.TestCase):

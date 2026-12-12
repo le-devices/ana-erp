@@ -184,10 +184,28 @@ def coverage_of(catalog, report_file):
               "writes": [p["name"] for p in catalog if p.get("writes")],
               "target": [p["name"] for p in catalog if p.get("in_menu") or p.get("writes")]}
     out = {k: {"total": len(v), "covered": sorted(n for n in v if n in ran)} for k, v in groups.items()}
+    out["target_names"] = sorted(groups["target"])
     out["ran"] = sorted(ran)
     out["seconds"] = seconds_between(rep.get("started_at"), rep.get("finished_at"))
     out["scenarios"] = (rep.get("stats") or {}).get("scenarios")
     return out
+
+
+def scenario_routines():
+    """The routines the scenarios run (the program of each run(...) step of simulation.scenario)."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "priv", "programs", "simulation.scenario.py")
+    try:
+        return set(re.findall(r'run\(\s*[^,]+,\s*"([a-z_]+\.[a-z_]+)"', open(path, encoding="utf-8").read()))
+    except OSError:
+        return set()
+
+
+def exception_routines():
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "fixtures", "simulation_exceptions.json")
+    try:
+        return json.load(open(path, encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
 
 
 def seconds_between(a, b):
@@ -223,6 +241,13 @@ def coverage(current_file, history_dir):
         before = prev["coverage"].get(key) if prev else None
         print(f"| {label} | {c} | {t} | {pct(c, t)} | "
               f"{pct(len(before['covered']), before['total']) if before else '—'} |")
+    # T-067-09 (D9): the routines in a scenario or in the exceptions file with a reason — the guard of the battery
+    # keeps this at 100 %; what is still only an exception is the work left for the next tasks.
+    named, exceptions = scenario_routines(), exception_routines()
+    target = set(cur.get("target_names") or [])
+    if target:
+        print(f"\nConferidas (num cenário ou numa exceção com motivo): "
+              f"{len(target & (named | set(exceptions)))} de {len(target)}; só exceção: {len(target & set(exceptions))}.")
     secs = cur.get("seconds")
     print(f"\n{cur.get('scenarios') or 0} cenários; {len(cur['ran'])} rotinas distintas executadas pelas personas; "
           f"simulação em {round(secs / 60, 1) if secs is not None else '—'} min (meta da noite: até 45 min).")
@@ -233,6 +258,10 @@ def coverage(current_file, history_dir):
             print(f"\nNovas na cobertura ({len(gained)}): " + ", ".join(f"`{n}`" for n in gained[:40]))
         if lost:
             print(f"\n**Saíram da cobertura** ({len(lost)}): " + ", ".join(f"`{n}`" for n in lost[:40]))
+        if len(now) < len(was):
+            # D14: the coverage of a night never falls below the previous one.
+            print(f"\n**A cobertura caiu**: {len(was)} → {len(now)} rotinas (meta D14: nunca abaixo da noite anterior).")
+            sys.exit(1)
 
 
 def brasilia_date(epoch):

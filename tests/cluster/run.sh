@@ -5,6 +5,7 @@
 set -eu
 cd "$(dirname "$0")/../.."
 COMPOSE="docker compose -f docker-compose.yml -f tests/cluster/docker-compose.cluster.yml"
+scripts/pull-images.sh -f docker-compose.yml -f tests/cluster/docker-compose.cluster.yml
 $COMPOSE up -d --build
 status=0
 python3 -m unittest discover -s tests/cluster -v || status=$?

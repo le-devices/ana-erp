@@ -51,10 +51,19 @@
   criar o projeto como administrador, e o gestor faz o resto.
 
 ## Fase 2 — cobertura (T-067-09..14, 08/12/2026)
-- Guarda: `TestSimulationCoverage` lê os cenários (`simulation.scenario`, uma lista `COVERS` por cenário, conferida
-  contra os passos que ele de fato gera) e as rotinas do produto (`# ana:menu` e as que gravam, pelo mesmo detector de
-  escrita da spec 056). A diferença tem que estar em `tests/fixtures/simulation_exceptions.json` com o motivo; entrada
-  que sobra também reprova, como na guarda da L-026.
+- Guarda (feita em 11/12/2026): `TestSimulationCoverage`, na suíte de integração, compara as rotinas que os
+  cenários rodam (o programa de cada passo `run(...)` de `simulation.scenario`) com o catálogo do próprio núcleo
+  (rotina no menu e rotina que grava, pelo detector de escrita da spec 056, servido na coleta de desempenho). Assim
+  o catálogo é exato, sem um segundo detector. A diferença tem que estar em `tests/fixtures/simulation_exceptions.json`
+  com o motivo; entrada que sobra (rotina que não existe, que já tem cenário ou que não está no menu nem grava)
+  também reprova, como na guarda da L-026. A suíte de integração roda em todo PR que mexe em programas, então
+  rotina nova sem cenário nem motivo reprova o PR. `TestExceptionsFile` confere o arquivo sem núcleo, e todo motivo
+  "cenário planejado" aponta para uma tarefa aberta.
+- Noite: o resumo mostra quantas rotinas estão num cenário ou numa exceção e quantas só numa exceção; a noite
+  reprova quando a cobertura executada fica abaixo da noite anterior (D14).
+- Etapas do 21c7 (um PR cada, na ordem): guarda e inventário (T-067-09); visita de consultas (T-067-16); mês
+  financeiro (T-067-10); fiscal, governo, legislação e BPM (T-067-11); ficha, preço e fornecedor (T-067-12); esteiras
+  existentes por inteiro (T-067-17); rodada semanal (T-067-13); erros humanos e concorrência (T-067-14).
 - Inventário inicial: cada rotina fora dos cenários recebe um motivo (relatório só de leitura já coberto pela tela,
   configuração do administrador, cenário planejado com a tarefa que o traz). As de "cenário planejado" saem do
   arquivo quando a tarefa entra.
