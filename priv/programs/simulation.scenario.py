@@ -281,6 +281,124 @@ def cadastro(state, s, r):
     return [run("vendedor", "base.save_party", p)]
 
 
+def expecting(step, *codes):
+    """A step whose business refusal is one of `codes` is an answer the company's data allows (the adjustment already
+    posted, the receipt already settled by its identification): the scenario goes on. Any other failure is a finding."""
+    return {**step, "expect": list(codes)}
+
+
+def mes(state, s, r):
+    """T-067-10 (D10, RF-067-11): the finance month, once a night after the last day. The administrator sets up the
+    run's own bank account, cost centers, allocation rule, budget, payment term, statement rule and statement folder;
+    a sale is invoiced on the run's term and charged; the bank brings a PIX from an unknown payer, a fee and a TED
+    without reference; the finance persona associates the payer, leaves the money as credit and offsets it, matches
+    the TED by hand, undoes and matches again; the accountant posts the payroll and blocks and releases the customer;
+    the administrator allocates the month, reconciles everything and closes and reopens an old period. Gateway charges
+    are not here: they call an external system (RNF-067-01)."""
+    u = state["setup"]
+    tag, cust = u["tag"], u["customer"]
+    acct, src, dst1, dst2, term = f"SIM{tag}", f"SIM{tag}A", f"SIM{tag}B", f"SIM{tag}C", f"SIM{tag}"
+    month = today()[:7]
+    n = lambda: s["order"]["number"]                                            # noqa: E731
+    doc = lambda: f"ORD-{n()}"                                                  # noqa: E731
+    cents = 10 + int(tag) % 89                                                  # an amount no open bill has
+    payer = "11222333000181"
+
+    def open_bills():
+        return [b["id"] for b in ana.sql("SELECT id FROM finance.bill WHERE status = 'open' AND kind = 'receivable' "
+                                         "AND (document = $1 OR document LIKE $1 || '/%') ORDER BY id", doc())]
+
+    def receipt():
+        return ana.sql_value("SELECT r.id FROM finance.receipt r JOIN finance.bank_statement_line l ON l.id = r.line_id "
+                             "WHERE l.bank_account = $1 AND r.payer_document IS NOT NULL ORDER BY r.id DESC LIMIT 1", acct)
+
+    def ted_line():
+        return ana.sql_value("SELECT id FROM finance.bank_statement_line WHERE bank_account = $1 AND description LIKE 'TED%' "
+                             "ORDER BY id DESC LIMIT 1", acct)
+
+    def ted():
+        left = ana.sql_value("SELECT sum(amount) FROM finance.bill WHERE status = 'open' AND kind = 'receivable' "
+                             "AND (document = $1 OR document LIKE $1 || '/%')", doc())
+        if not left:
+            return None
+        return run("financeiro", "finance.import_statement", {
+            "bank_account": acct, "format": "lines", "reconcile": False,
+            "lines": [{"date": today(), "amount": str(left), "description": f"TED RECEBIDA {tag}", "id": f"TED{tag}"}]})
+
+    def closing():
+        """An old period, as the tests do: nothing of the company is in it, and it is reopened right after."""
+        cur = ana.sql_value("SELECT finance.closed_until()")
+        old = datetime.date.today() - datetime.timedelta(days=3650)
+        if cur:
+            old = max(old, cur + datetime.timedelta(days=1))
+        return old
+
+    policy = ana.sql_one("SELECT tolerance, auto_offset FROM finance.settlement_policy WHERE id = 1") or {}
+    return [
+        # the administrator's setup of the month
+        run("admin", "finance.save_bank_account", {"code": acct, "name": f"Banco simulado {tag}", "account": "1.1.1",
+                                                   "bank": "999", "branch": "0001", "number": tag}),
+        run("admin", "finance.save_cost_center", {"code": src, "name": f"Administração simulada {tag}", "kind": "administrative"}),
+        run("admin", "finance.save_cost_center", {"code": dst1, "name": f"Comercial simulado {tag}", "kind": "commercial"}),
+        run("admin", "finance.save_cost_center", {"code": dst2, "name": f"Operação simulada {tag}", "kind": "operational"}),
+        run("admin", "finance.save_allocation_rule", {"code": src, "name": f"Rateio simulado {tag}", "source": src,
+                                                      "targets": [{"cost_center": dst1, "pct": "60"}, {"cost_center": dst2, "pct": "40"}]}),
+        run("admin", "finance.save_budget", {"cost_center": src, "account": "5.5.1", "months": [month], "amount": "5000"}),
+        run("admin", "finance.save_budget_plan", {"start": month, "end": month, "cost_center": src, "changes": [
+            {"key": {"cost_center": src, "account": "5.2.1"}, "values": {month: "50"}}]}),
+        run("admin", "finance.save_payment_term", {"code": term, "name": f"Boleto 30 dias simulado {tag}", "method": "boleto",
+                                                   "installments": "30"}),
+        run("admin", "finance.settlement_policy", {"tolerance": str(policy.get("tolerance", "0")),
+                                                   "auto_offset": bool(policy.get("auto_offset"))}),     # as it is
+        run("admin", "finance.statement_rules", {"pattern": f"TARIFA SIM{tag}", "account": "5.2.1", "direction": "out",
+                                                 "bank_account": acct, "cost_center": src, "memo": "tarifa bancária"}),
+        run("admin", "finance.statement_sources", {"bank_account": acct, "kind": "folder"}),
+        run("admin", "finance.fetch_statements", {"bank_account": acct}),
+        expecting(run("admin", "finance.inventory_opening_adjustment", {}), "ALREADY_DONE"),          # the preview
+        run("financeiro", "finance.save_credit_profile", {"customer": cust, "credit_limit": "100000", "default_term": term}),
+        # a sale on the run's term, invoiced and charged (no gateway on this term: the boleto goes by the bank)
+        run("vendedor", "sales.create_order", {"customer": cust, "payment_term": term,
+                                               "items": [{"product": u["goods"][0], "quantity": r.randint(2, 6)}]}, "order"),
+        lambda: run("financeiro", "sales.invoice_order", {"number": n()}),
+        lambda: run("financeiro", "finance.charge_document", {"document": doc()}),
+        lambda: run("financeiro", "finance.bill_pdf", {"bill": open_bills()[0]}) if open_bills() else None,
+        # the bank: a PIX from a payer nobody knows yet, and the bank's fee
+        run("financeiro", "finance.import_statement", {"bank_account": acct, "format": "lines", "lines": [
+            {"date": today(), "amount": f"20.{cents}", "description": f"PIX RECEBIDO {tag}", "id": f"PIX{tag}",
+             "payer_document": payer, "payer_name": f"Pagador Simulado {tag}"},
+            {"date": today(), "amount": "-2.50", "description": f"TARIFA SIM{tag}", "id": f"TAR{tag}"}]}),
+        lambda: run("financeiro", "finance.receipt_action", {"receipt": receipt(), "action": "associate", "customer": cust})
+        if receipt() else None,
+        run("financeiro", "finance.identify_receipts", {}),
+        lambda: expecting(run("financeiro", "finance.receipt_action", {"receipt": receipt(), "action": "credit",
+                                                                       "reason": "simulação: pagamento sem título"}), "RECEIPT_DONE")
+        if receipt() else None,
+        run("financeiro", "finance.offset_credits", {"party": cust}),
+        # what is left of the bill arrives as a TED without reference: matched by hand, undone, matched again
+        lambda: ted(),
+        lambda: run("financeiro", "finance.match_statement_line", {"line": ted_line(), "bills": open_bills()})
+        if ted_line() and open_bills() else None,
+        lambda: run("financeiro", "finance.unmatch_statement_line", {"line": ted_line(), "reason": "simulação: baixa no título errado"})
+        if ted_line() and not open_bills() else None,
+        lambda: run("financeiro", "finance.match_statement_line", {"line": ted_line(), "bills": open_bills()})
+        if ted_line() and open_bills() else None,
+        run("financeiro", "finance.reconcile", {"bank_account": acct}),
+        lambda: run("financeiro", "finance.reconcile_document", {"flow": "sales", "key": str(n())}),
+        # the accountant: the payroll in the administration center, and the customer blocked and released
+        run("contador", "finance.post_entry", {"memo": f"Folha simulada {tag}", "lines": [
+            {"account": "5.5.1", "debit": "1000", "cost_center": src}, {"account": "1.1.1", "credit": "1000"}]}),
+        run("contador", "finance.credit_block", {"customer": cust, "action": "block", "reason": "simulação: conferência de crédito"}),
+        run("contador", "finance.credit_block", {"customer": cust, "action": "unblock", "reason": "simulação: conferido"}),
+        # the administrator's month end: allocation (preview, then for real), everything reconciled, an old period closed
+        run("admin", "finance.allocate_costs", {"month": today(), "rule": src}),
+        run("admin", "finance.allocate_costs", {"month": today(), "rule": src, "execute": True}),
+        run("admin", "finance.reconcile_all", {}),
+        lambda: run("admin", "finance.close_period", {"action": "close", "until": closing().isoformat()}),
+        lambda: run("admin", "finance.close_period", {"action": "reopen", "until": (closing() - datetime.timedelta(days=2)).isoformat(),
+                                                      "reason": "simulação: reabre o período antigo"}),
+    ]
+
+
 def visit(step, expect=()):
     """A read of the visit (T-067-16): a refusal does not stop the visit — it is a finding, unless it is one of the
     business answers the data of the run allows (`expect`, e.g. a company without coordinates)."""
@@ -400,7 +518,7 @@ def consultas(state, s, r):
 
 
 BUILDERS = {"setup": setup, "venda": venda, "compra": compra, "campo": campo, "producao": producao, "projeto": projeto,
-            "estoque": estoque, "cadastro": cadastro, "consultas": consultas}
+            "estoque": estoque, "cadastro": cadastro, "mes": mes, "consultas": consultas}
 
 
 # ------------------------------------------------------------------ human mistakes (D1)
