@@ -261,11 +261,16 @@ wait(A = #{<<"probe">> := Probe, <<"step">> := I}, N, State = #{<<"scenario">> :
     case Ok of
         true -> steps(N + 1, Next, St);
         false ->
-            Flow = maps:get(<<"flow">>, Probe, <<"?">>),
-            Stage = maps:get(<<"code">>, Probe, <<"?">>),
+            %% A pipeline (flow) or a process case (T-067-11: "tarefa de processo parada") that did not go on by itself.
+            {Flow, Stage, What, Seen} = case maps:is_key(<<"bpm_case">>, Probe) of
+                true -> {<<"bpm:", Name/binary>>, maps:get(<<"node">>, Probe, <<"fim">>), <<"Processo parado: "/utf8>>,
+                         maps:get(<<"tasks">>, Last, [])};
+                false -> {maps:get(<<"flow">>, Probe, <<"?">>), maps:get(<<"code">>, Probe, <<"?">>), <<"Esteira parada: "/utf8>>,
+                          maps:get(<<"steps">>, Last, #{})}
+            end,
             steps(N + 1, Next, add(automation, <<"serious">>, <<"stopped:", Flow/binary, ":", Stage/binary>>,
-                                   <<"Esteira parada: "/utf8, (maps:get(<<"title">>, A, <<>>))/binary>>,
-                                   #{probe => Probe, seen => maps:get(<<"steps">>, Last, #{})}, Name, null, St, scenario_log(Name, St)))
+                                   <<What/binary, (maps:get(<<"title">>, A, <<>>))/binary>>,
+                                   #{probe => Probe, seen => Seen}, Name, null, St, scenario_log(Name, St)))
     end.
 
 poll(Probe, Coord, Until) ->
@@ -437,7 +442,9 @@ finish(Id, St = #{findings := Fs, log := Log}) ->
     end,
     St.
 
-log(Entry, St = #{log := L}) -> St#{log => [Entry | L]}.
+%% Every step of the log has the same shape, whatever wrote it (a run, a probe, an oracle): L-052.
+log(Entry, St = #{log := L}) ->
+    St#{log => [maps:merge(#{mistake => false, execution => null, code => null, message => null}, Entry) | L]}.
 
 category(<<"automation">>) -> automation;
 category(<<"accounts">>) -> accounts;

@@ -8774,6 +8774,14 @@ class TestExecutionLog(Base):
 BUDGET_FILE = os.path.join(REPO, "priv", "disk_budget.json")
 
 
+def builder_body(src, name):
+    """The source of one scenario builder: from its `def` to the next top-level statement (L-052) — never up to the name
+    of the function that happened to follow it when the test was written."""
+    start = src.index(f"\ndef {name}(") + 1
+    nxt = re.search(r"\n(?=\S)", src[start + 1:])
+    return src[start:start + 1 + nxt.start()] if nxt else src[start:]
+
+
 def wal_bytes():
     return int(psql("SELECT wal_bytes::bigint FROM pg_stat_wal"))
 
@@ -12395,7 +12403,7 @@ class TestUsageSimulation(Base):
     def test_t_067_10_the_finance_month_runs_from_setup_to_closing(self):
         with open(os.path.join(REPO, "priv", "programs", "simulation.scenario.py"), encoding="utf-8") as f:
             src = f.read()
-        body = src[src.index("def mes("):src.index("def visit(")]
+        body = builder_body(src, "mes")
         routines = set(re.findall(r'run\(\s*[^,]+,\s*"([a-z_]+\.[a-z_]+)"', body))
         closed_before = self.scalar("SELECT finance.closed_until()")
         rep = self.simulate(seed=67010, per_day=2)
@@ -12428,8 +12436,8 @@ class TestUsageSimulation(Base):
         rep = self.simulate(seed=67011, per_day=2)
         self.assertEqual(rep["status"], "done", rep.get("reason"))
         tag = str(rep["id"] % 100000)
-        for name, body in (("fiscal", src[src.index("def fiscal("):src.index("def bpm_node(")]),
-                           ("processo", src[src.index("def processo("):src.index("def visit(")])):
+        for name in ("fiscal", "processo"):
+            body = builder_body(src, name)
             routines = set(re.findall(r'run\(\s*[^,]+,\s*"([a-z_]+\.[a-z_]+)"', body))
             steps = [s for s in rep["steps"] if s["scenario"] == name]
             self.assertEqual(sorted(routines - {s["program"] for s in steps}), [], f"passo de {name} que não rodou")
@@ -12456,7 +12464,7 @@ class TestUsageSimulation(Base):
     def test_t_067_16_the_visit_opens_every_query_of_the_menu_with_the_runs_data(self):
         with open(os.path.join(REPO, "priv", "programs", "simulation.scenario.py"), encoding="utf-8") as f:
             src = f.read()
-        body = src[src.index("def consultas("):src.index("BUILDERS = {")]
+        body = builder_body(src, "consultas")
         queries = set(re.findall(r'run\(\s*[^,]+,\s*"([a-z_]+\.[a-z_]+)"', body))
         self.assertGreaterEqual(len(queries), 75)
         rep = self.simulate(seed=67016, per_day=4)
