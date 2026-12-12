@@ -16,4 +16,14 @@ def main(probe):
         here = steps.get(probe["code"], {})
         return {"ok": here.get("status") in probe.get("statuses", ["done"]), "steps": steps,
                 "failed": [c for c, x in steps.items() if x["status"] == "failed"]}
+    if probe.get("bpm_case"):
+        # T-067-11 (RF-067-11): a process task that should be waiting (or a case that should have ended) — a case
+        # stopped where the engine should have moved it on is the finding "tarefa de processo parada".
+        case = ana.sql_one("SELECT status FROM bpm.case WHERE id = $1", int(probe["bpm_case"])) or {}
+        tasks = ana.sql("SELECT node, status FROM bpm.task WHERE case_id = $1 ORDER BY id", int(probe["bpm_case"]))
+        if probe.get("node"):
+            ok = any(t["node"] == probe["node"] and t["status"] in probe.get("statuses", ["waiting"]) for t in tasks)
+        else:
+            ok = case.get("status") in probe.get("statuses", ["done"])
+        return {"ok": ok, "case": case.get("status"), "tasks": [f"{t['node']}:{t['status']}" for t in tasks]}
     raise ana.Error("UNKNOWN_PROBE", "sonda desconhecida")

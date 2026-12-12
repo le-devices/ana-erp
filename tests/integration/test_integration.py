@@ -12376,9 +12376,11 @@ class TestUsageSimulation(Base):
             self.assertRegex(f["fingerprint"], "^[0-9a-f]{16}$")
         s, runs = http("GET", "/api/admin/simulation", token=self.token)[:2]
         self.assertEqual(runs["runs"][0]["id"], rep["id"])
-        # The personas of the table, whatever their number (L-050): the eight of phase 1 and the accountant (T-067-10).
+        # The personas of the table, whatever their number (L-050): the eight of phase 1, the accountant (T-067-10) and
+        # the tax officer (T-067-11).
         self.assertEqual(sorted(p["name"] for p in runs["personas"]),
-                         ["almoxarife", "aprovador", "comprador", "contador", "financeiro", "gestor", "producao", "tecnico", "vendedor"])
+                         ["almoxarife", "aprovador", "comprador", "contador", "financeiro", "fiscal", "gestor", "producao", "tecnico",
+                          "vendedor"])
         # Spec 067 (D14): the routines the personas ran are kept whole in the stats (the step log may be cut), and
         # the performance snapshot carries the catalog the night's coverage is measured against.
         ran = {st["program"] for st in rep["steps"] if st["persona"] not in ("esteira", "oráculo")}
@@ -12419,6 +12421,37 @@ class TestUsageSimulation(Base):
         # The visit comes after the month: it reads the month's data.
         at = [i for i, s in enumerate(rep["steps"]) if s["scenario"] == "consultas"]
         self.assertLess(max(i for i, s in enumerate(rep["steps"]) if s["scenario"] == "mes"), min(at))
+
+    def test_t_067_11_the_tax_officer_and_a_process_with_approval_run_every_night(self):
+        with open(os.path.join(REPO, "priv", "programs", "simulation.scenario.py"), encoding="utf-8") as f:
+            src = f.read()
+        rep = self.simulate(seed=67011, per_day=2)
+        self.assertEqual(rep["status"], "done", rep.get("reason"))
+        tag = str(rep["id"] % 100000)
+        for name, body in (("fiscal", src[src.index("def fiscal("):src.index("def bpm_node(")]),
+                           ("processo", src[src.index("def processo("):src.index("def visit(")])):
+            routines = set(re.findall(r'run\(\s*[^,]+,\s*"([a-z_]+\.[a-z_]+)"', body))
+            steps = [s for s in rep["steps"] if s["scenario"] == name]
+            self.assertEqual(sorted(routines - {s["program"] for s in steps}), [], f"passo de {name} que não rodou")
+            self.assertEqual([(f["title"], f.get("detail")) for f in rep["findings"] if f["scenario"] == name], [])
+        self.assertEqual([f["title"] for f in rep["findings"] if f["category"] == "accounts"], [])
+        self.assertIn("fiscal", {s["persona"] for s in rep["steps"] if s["scenario"] == "fiscal"})
+        # Four eyes: the tax officer filled and sent the norm, another person approved it.
+        self.assertEqual(psql(f"SELECT status || '/' || (decided_by <> filled_by) FROM legislation.proposal "
+                              f"WHERE title = 'Norma simulada {tag}'"), "approved/true")
+        # Nothing of the run stays in force for the company: its rules retired, its case off, its source and process off.
+        self.assertEqual(self.count("tax.rule", f"tax = 's{tag}' AND status = 'active'"), 0)
+        self.assertEqual(self.count("tax.test_case", f"name = 'Caso simulado {tag}' AND active"), 0)
+        self.assertEqual(self.count("legislation.source", f"code = 'sim{tag}' AND active"), 0)
+        self.assertEqual(self.count("bpm.process", f"code = 'sim{tag}' AND active"), 0)
+        # The process: approved, refused, cancelled — each by the persona of its lane.
+        self.assertEqual(psql(f"SELECT string_agg(title || ':' || status, ',' ORDER BY title) FROM bpm.case "
+                              f"WHERE process_code = 'sim{tag}'"),
+                         f"Pedido A {tag}:done,Pedido B {tag}:done,Pedido C {tag}:cancelled")
+        self.assertEqual(psql(f"SELECT string_agg(c.title || ':' || t.outcome || ':' || t.done_by, ',' ORDER BY c.title) "
+                              f"FROM bpm.task t JOIN bpm.case c ON c.id = t.case_id "
+                              f"WHERE c.process_code = 'sim{tag}' AND t.kind = 'approval'"),
+                         f"Pedido A {tag}:approved:sim_aprovador,Pedido B {tag}:rejected:sim_aprovador")
 
     def test_t_067_16_the_visit_opens_every_query_of_the_menu_with_the_runs_data(self):
         with open(os.path.join(REPO, "priv", "programs", "simulation.scenario.py"), encoding="utf-8") as f:
