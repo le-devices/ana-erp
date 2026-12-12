@@ -11,7 +11,7 @@ Fase 1 — simular e achar
 Fase 2 — cobertura (08/12/2026)
 - [x] T-067-15 Noite maior (item 21c6f, D14): 10 dias × 40 cenários, agendamento fora da hora cheia com disparo de reserva e trava de uma noite por data, rotinas executadas pelas personas guardadas na rodada, catálogo (menu/grava) na coleta de desempenho e cobertura no resumo da noite (RF-067-14, D14)
 - [x] T-067-09 Guarda de cobertura na bateria e arquivo de exceções com motivo; inventário inicial das ~310 rotinas (RF-067-10, D9, CA-067-08)
-- [ ] T-067-10 Mês financeiro: cobrança, recebimentos identificados, conciliação, rateio e fechamento; persona contador (RF-067-11, D10)
+- [x] T-067-10 Mês financeiro: cobrança, recebimentos identificados, conciliação, rateio e fechamento; persona contador (RF-067-11, D10)
 - [ ] T-067-11 Fiscal, portal do cliente e do fornecedor, processo BPM com aprovação (RF-067-11, D10)
 - [ ] T-067-12 Cadastro pela ficha (importação, aprovação de campo sensível), preço com aprovação, fornecedor certificado, campos da empresa e telas declarativas (RF-067-11, D10)
 - [x] T-067-16 Visita de consultas: as rotinas só de leitura do menu rodadas pela persona da área, com os dados da rodada (D9, D14)
