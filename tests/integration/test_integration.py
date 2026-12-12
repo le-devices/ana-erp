@@ -12340,7 +12340,9 @@ class TestUsageSimulation(Base):
             self.assertRegex(f["fingerprint"], "^[0-9a-f]{16}$")
         s, runs = http("GET", "/api/admin/simulation", token=self.token)[:2]
         self.assertEqual(runs["runs"][0]["id"], rep["id"])
-        self.assertEqual(len(runs["personas"]), 8)
+        # The personas of the table, whatever their number (L-050): the eight of phase 1 and the accountant (T-067-10).
+        self.assertEqual(sorted(p["name"] for p in runs["personas"]),
+                         ["almoxarife", "aprovador", "comprador", "contador", "financeiro", "gestor", "producao", "tecnico", "vendedor"])
         # Spec 067 (D14): the routines the personas ran are kept whole in the stats (the step log may be cut), and
         # the performance snapshot carries the catalog the night's coverage is measured against.
         ran = {st["program"] for st in rep["steps"] if st["persona"] not in ("esteira", "oráculo")}
