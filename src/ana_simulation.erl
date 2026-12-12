@@ -16,7 +16,7 @@
 
 -export([start/2, runs/0, report/1, stop/1]).
 
--define(MAX_STEPS, 80).                 % per scenario
+-define(MAX_STEPS, 120).                % per scenario (the visit of queries has ~80)
 -define(MAX_LOG, 3000).                 % steps kept in the run's record
 -define(PROBE_EVERY_MS, 2000).
 -define(TECHNICAL, [<<"EXCEPTION">>, <<"INTERNAL">>, <<"SQL">>, <<"SQL_PARAMETER">>, <<"PROCESS_EXITED">>, <<"PROTOCOL">>,
@@ -120,7 +120,7 @@ run(Id, Opts = #{seed := Seed, days := Days, per_day := PerDay, flows := Flows},
     try
         {SetupCtx, St1} = scenario(<<"setup">>, 0, #{}, Base),
         St2 = case maps:size(maps:get(findings, St1)) of
-            0 -> days(1, Days, PerDay, SetupCtx, watch_on(SetupCtx, St1), Opts);
+            0 -> visit(SetupCtx, days(1, Days, PerDay, SetupCtx, watch_on(SetupCtx, St1), Opts));
             _ -> St1                                                % the setup failed: no scenario can run
         end,
         St3 = watch_check(oracles(Started, Recon, LastEntry, St2)),
@@ -131,6 +131,14 @@ run(Id, Opts = #{seed := Seed, days := Days, per_day := PerDay, flows := Flows},
     end.
 
 tag(Id) -> integer_to_binary(Id rem 100000).
+
+%% T-067-16 (D9, D14): after the last day, each area's persona opens the read-only routines of the menu with the run's
+%% data — once a night, so every query is in the night's coverage.
+visit(Setup, St = #{run := Id}) ->
+    case running(Id) of
+        true -> element(2, scenario(<<"consultas">>, 0, Setup, St));
+        false -> St
+    end.
 
 days(D, Days, _, _, St, _) when D > Days -> St;
 days(D, Days, PerDay, Setup, St, Opts = #{seed := Seed}) ->
@@ -202,7 +210,19 @@ act(A = #{<<"persona">> := P, <<"program">> := Prog, <<"step">> := I}, N, State 
                       _ -> Ctx
                   end},
     Steps = scenario_log(Name, St),
+    Visit = maps:get(<<"visit">>, A, false) =:= true,
+    Expected = lists:member(Code, [C || C <- maps:get(<<"expect">>, A, []), is_binary(C)]),
     case {Ok, Mistake, MayFail, lists:member(Code, ?TECHNICAL)} of
+        {false, _, _, Technical} when Visit, not Expected ->
+            %% T-067-16: a read of the visit refused — a finding, and the visit goes on to the next read.
+            {Category, Severity, Title} = case {Technical, Code} of
+                {true, _} -> {robustness, <<"critical">>, <<"Erro técnico na consulta "/utf8, Prog/binary, ": "/utf8, Code/binary>>};
+                {_, <<"FORBIDDEN">>} -> {access, <<"warning">>, iolist_to_binary([<<"A persona "/utf8>>, P, <<" não tem acesso a "/utf8>>, Prog])};
+                _ -> {robustness, <<"serious">>, <<"Consulta "/utf8, Prog/binary, " recusada com os dados da rodada (", Code/binary, ")">>}
+            end,
+            steps(N + 1, Next, add(Category, Severity, <<"visit:", Prog/binary, ":", Code/binary>>, Title,
+                                   #{params => cut(Params), message => Msg, execution => Exec}, Name, P, St, Steps));
+        {false, _, _, _} when Visit -> steps(N + 1, Next, St);   % the business answer the run's data allows
         {true, true, _, _} ->
             %% A person's mistake (negative quantity, an order without items) was accepted: validation is missing.
             steps(N + 1, Next, add(robustness, <<"serious">>, <<"accepted:", Prog/binary>>,
