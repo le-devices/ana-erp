@@ -12314,6 +12314,9 @@ class TestUsageSimulation(Base):
         while time.time() < end:
             s, rep = http("GET", f"/api/admin/simulation/runs/{r['id']}", token=self.token)[:2]
             if rep["status"] != "running":
+                # L-049: a setup that failed runs no scenario — say so, with its message, before any other assertion.
+                self.assertEqual([(f["title"], f.get("detail")) for f in rep.get("findings", []) if f.get("scenario") == "setup"], [],
+                                 "a preparação da rodada falhou: nenhum cenário rodou")
                 return rep
             time.sleep(1)
         self.fail("a simulação não terminou em 5 minutos")
@@ -12348,6 +12351,24 @@ class TestUsageSimulation(Base):
         self.assertTrue(catalog["simulation.start"]["in_menu"] in (True, False))
         self.assertTrue(any(p["writes"] for p in snap["programs"]) and any(p["in_menu"] for p in snap["programs"]))
         self.assertTrue(ran <= set(catalog), ran - set(catalog))
+
+    def test_t_067_16_the_visit_opens_every_query_of_the_menu_with_the_runs_data(self):
+        with open(os.path.join(REPO, "priv", "programs", "simulation.scenario.py"), encoding="utf-8") as f:
+            src = f.read()
+        body = src[src.index("def consultas("):src.index("BUILDERS = {")]
+        queries = set(re.findall(r'run\(\s*[^,]+,\s*"([a-z_]+\.[a-z_]+)"', body))
+        self.assertGreaterEqual(len(queries), 75)
+        rep = self.simulate(seed=67016, per_day=4)
+        self.assertEqual(rep["status"], "done", rep.get("reason"))
+        visit = [s for s in rep["steps"] if s["scenario"] == "consultas"]
+        self.assertEqual(sorted(queries - {s["program"] for s in visit}), [], "consulta que a visita não abriu")
+        # A read refused, with a technical error or without access, is a finding — none with the run's own data.
+        self.assertEqual([(f["title"], f.get("detail")) for f in rep["findings"] if f["scenario"] == "consultas"], [])
+        self.assertTrue(set(queries) <= set(rep["stats"]["programs"]))       # in the night's coverage (D14)
+        # The visit goes after the last day: every step of the day's scenarios comes first (the oracles come after).
+        at = [i for i, s in enumerate(rep["steps"]) if s["scenario"] == "consultas"]
+        day = [i for i, s in enumerate(rep["steps"]) if s["scenario"] not in ("consultas", "setup") and s["persona"] != "oráculo"]
+        self.assertLess(max(day), min(at))
 
     def test_rehearsing_the_start_holds_the_run(self):
         """A rehearsal (spec 056) of simulation.start lists the run it would begin and begins none: the run lives

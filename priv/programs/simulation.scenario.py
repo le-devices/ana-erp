@@ -72,12 +72,20 @@ def setup(state, s, r):
         run("admin", "logistics.save_carrier", {"name": f"Transportadora Simulada {tag}"}, "carrier"),
         run("admin", "production.save_item_plan", {"product": made, "make_or_buy": "make", "lead_time_days": 1, "standard_cost": "12"}),
         run("admin", "production.save_structure", {"product": made, "lines": [{"component": comp, "quantity": 2}]}),
-        run("admin", "projects.save_employee", {"name": f"Técnico Simulado {tag}", "profile": prof, "hourly_cost": "40"}, "employee"),
+        run("admin", "projects.save_employee", {"name": f"Técnico Simulado {tag}", "profile": prof, "hourly_cost": "40",
+                                                  "username": free_username(state["personas"]["tecnico"]["username"])}, "employee"),
         lambda: run("admin", "field.save_technician", {"employee": s["employee"]["id"], "warehouse": "LAB"}),
         lambda: run("admin", "supply.save_supplier_item", {"product": goods[0], "supplier": s["supplier"]["id"], "price": "20",
                                                             "lead_time_days": 3, "preferred": True}),
         run("admin", "supply.settings", {"limit_kind": "group", "limit_target": "sim_aprovadores"}),
     ]
+
+
+def free_username(username):
+    """The run's technician is the technician persona's employee (its "my week" has something to show), when no
+    employee is the persona's yet: the system user of an employee is unique (L-049) — an earlier run's keeps it."""
+    taken = ana.sql_value("SELECT 1 FROM projects.employee WHERE username = $1", username)
+    return None if taken else username
 
 
 # ------------------------------------------------------------------ scenarios
@@ -273,8 +281,126 @@ def cadastro(state, s, r):
     return [run("vendedor", "base.save_party", p)]
 
 
+def visit(step, expect=()):
+    """A read of the visit (T-067-16): a refusal does not stop the visit — it is a finding, unless it is one of the
+    business answers the data of the run allows (`expect`, e.g. a company without coordinates)."""
+    return {**step, "visit": True, "expect": list(expect)}
+
+
+def latest(sql, *args):
+    """The run's own record when it has one, the newest of the company's otherwise (the visit reads what exists)."""
+    return ana.sql_value(sql, *args)
+
+
+def consultas(state, s, r):
+    """T-067-16 (D9, D14): once a night, after the last day, each area's persona opens the read-only routines of the
+    menu with the run's data — its customer, supplier, order, project — in an order drawn from the seed. A read that
+    fails with a technical error, refuses the persona or refuses data that exists is a finding; the visit goes on."""
+    u = state["setup"]
+    cust, supp, goods = u["customer"], u["supplier"], u["goods"]
+    order = latest("SELECT max(number) FROM sales.sales_order WHERE customer_id = $1", cust) \
+        or latest("SELECT max(number) FROM sales.sales_order")
+    project = latest("SELECT code FROM projects.project WHERE customer_id = $1 ORDER BY id DESC LIMIT 1", cust) \
+        or latest("SELECT code FROM projects.project ORDER BY id DESC LIMIT 1")
+    case = latest("SELECT max(id) FROM bpm.case")
+    calc = latest("SELECT max(id) FROM tax.calculation")
+    no_geo = ("NO_COORDINATES",)
+    steps = [
+        # sales: what the salesperson looks at
+        visit(run("vendedor", "analytics.sales_dashboard", {})),
+        visit(run("vendedor", "sales.shortages", {})),
+        visit(run("vendedor", "base.list_products", {"search": goods[0]})),
+        visit(run("vendedor", "base.customers_by_distance", {}), no_geo),
+        visit(run("vendedor", "base.distance", {"customer": cust}), no_geo),
+        visit(run("vendedor", "base.lookup_tax_id", {"tax_id": "11222333000181"}),
+              ("NO_LOOKUP_CONNECTOR", "TAX_ID_NOT_FOUND", "LOOKUP_FAILED")),        # no connector in the test instance
+        visit(run("vendedor", "flows.board", {"flow": "sales"})),
+        visit(run("vendedor", "files.my_invoices", {"customer": cust})),
+        visit(run("vendedor", "files.my_documents", {"party": cust})),
+        visit(run("vendedor", "pricing.price_list", {})),
+        visit(run("vendedor", "pricing.run_tests", {})),
+        # master data: the run's customer
+        visit(run("vendedor", "master.describe", {})),
+        visit(run("vendedor", "master.quality", {})),
+        visit(run("vendedor", "master.search", {"entity": "party", "q": "Simulado"})),
+        visit(run("vendedor", "master.lookup", {"entity": "party", "q": "Simulado"})),
+        visit(run("vendedor", "master.get", {"entity": "party", "key": str(cust)})),
+        visit(run("vendedor", "master.history", {"entity": "party", "key": str(cust)})),
+        visit(run("vendedor", "master.usage", {"entity": "party", "key": str(cust)})),
+        visit(run("vendedor", "master.duplicates", {"entity": "party", "key": str(cust)})),
+        visit(run("vendedor", "master.export", {"entity": "product", "q": f"SIM{u['tag']}"})),
+        # purchasing and certified suppliers
+        visit(run("comprador", "supply.workbench", {})),
+        visit(run("comprador", "supply.supplier_performance", {})),
+        visit(run("comprador", "supplier.overview", {})),
+        visit(run("comprador", "supplier.requirements", {})),
+        visit(run("comprador", "supplier.certifications", {"supplier": supp})),
+        visit(run("comprador", "supplier.my_certifications", {"supplier": supp})),
+        # stock and shipping
+        visit(run("almoxarife", "inventory.balance", {"product": goods[0]})),
+        visit(run("almoxarife", "logistics.shipping_workbench", {})),
+        # finance, tax, government, legislation, carbon
+        visit(run("financeiro", "finance.receipts", {})),
+        visit(run("financeiro", "finance.reconciliation", {"bank_account": "CAIXA"})),
+        visit(run("financeiro", "finance.reconciliations", {})),
+        visit(run("financeiro", "finance.trial_balance", {})),
+        visit(run("financeiro", "finance.cost_center_report", {})),
+        visit(run("financeiro", "finance.credit_report", {})),
+        visit(run("financeiro", "finance.simulate_payment", {"term": "D30", "amount": "1000"})),
+        visit(run("admin", "finance.budget_plan", {})),                                # the plan is the administrator's
+        visit(run("financeiro", "tax.overview", {})),
+        visit(run("financeiro", "tax.rules", {})),
+        visit(run("financeiro", "tax.watch", {})),
+        visit(run("financeiro", "tax.run_cases", {})),
+        visit(run("financeiro", "tax.which_rule", {"document": {"date": today(), "recipient": cust, "operation": "sale",
+                                                                "items": [{"product": goods[0], "quantity": 1, "unit_price": 50}]}})),
+        visit(run("financeiro", "gov.panel", {})),
+        visit(run("financeiro", "gov.archive_search", {})),
+        visit(run("financeiro", "legislation.overview", {})),
+        visit(run("financeiro", "carbon.footprint", {})),
+        visit(run("financeiro", "carbon.factors", {})),
+        # field service
+        visit(run("tecnico", "field.agenda", {})),
+        visit(run("tecnico", "projects.my_week", {})),                 # the run's technician is the persona's employee
+        visit(run("gestor", "field.workbench", {})),
+        visit(run("gestor", "field.sla_report", {})),
+        # production
+        visit(run("producao", "production.workbench", {})),
+        visit(run("producao", "production.capacity_load", {})),
+        visit(run("producao", "production.forecast_plan", {})),
+        visit(run("producao", "production.service_capacity", {})),
+        # projects, processes and "what if"
+        visit(run("gestor", "projects.dashboard", {})),
+        visit(run("gestor", "projects.portfolio", {})),
+        visit(run("gestor", "projects.allocation_board", {})),
+        visit(run("gestor", "projects.my_projects", {"customer": cust})),
+        visit(run("gestor", "bpm.catalog", {})),
+        visit(run("gestor", "bpm.cases", {})),
+        visit(run("gestor", "bpm.tasks", {})),
+        visit(run("gestor", "bpm.dashboard", {"process": "esteira.sales"})),
+        visit(run("gestor", "bpm.model", {"process": "esteira.sales"})),
+        visit(run("gestor", "bpm.compare", {"process": "esteira.sales", "a": "1", "b": "1"})),
+        visit(run("gestor", "scenario.workbench", {})),
+        visit(run("gestor", "scenario.project", {})),
+    ]
+    # Reads that need a document of the run: when the night has none yet, the read is skipped (and the coverage says
+    # so). Always the same number of places, so the order drawn from the seed does not move between the calls.
+    steps += [order and visit(run("vendedor", "docs.view", {"kind": "order", "key": str(order)})),
+              order and visit(run("vendedor", "flows.guide", {"flow": "sales", "document": str(order)})),
+              project and visit(run("gestor", "projects.workspace", {"project": project})),
+              project and visit(run("gestor", "projects.allocation_plan", {"project": project})),
+              project and visit(run("gestor", "projects.baselines", {"project": project})),
+              project and visit(run("gestor", "projects.projection", {"project": project})),
+              project and visit(run("gestor", "projects.time_report", {"project": project})),
+              case and visit(run("gestor", "bpm.case", {"case": case})),
+              calc and visit(run("financeiro", "tax.recalculate", {"calculation": calc}))]
+    steps = [x or None for x in steps]
+    r.shuffle(steps)                                            # the order a day brings, from the seed
+    return steps
+
+
 BUILDERS = {"setup": setup, "venda": venda, "compra": compra, "campo": campo, "producao": producao, "projeto": projeto,
-            "estoque": estoque, "cadastro": cadastro}
+            "estoque": estoque, "cadastro": cadastro, "consultas": consultas}
 
 
 # ------------------------------------------------------------------ human mistakes (D1)
@@ -323,7 +449,7 @@ def main(state):
         if step["action"] == "run":
             step = {**step, "params": resolve(step["params"])}
             persona = state.get("personas", {}).get(step["persona"], {})
-            if (step["persona"] != "admin" and i not in (state.get("mistakes") or [])
+            if (step["persona"] != "admin" and not step.get("visit") and i not in (state.get("mistakes") or [])
                     and rng(state, i, "mistake").random() < float(persona.get("error_rate", 0))):
                 wrong = mistake(step)
                 if wrong:
