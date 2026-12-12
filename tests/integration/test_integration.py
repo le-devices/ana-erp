@@ -12340,7 +12340,9 @@ class TestUsageSimulation(Base):
             self.assertRegex(f["fingerprint"], "^[0-9a-f]{16}$")
         s, runs = http("GET", "/api/admin/simulation", token=self.token)[:2]
         self.assertEqual(runs["runs"][0]["id"], rep["id"])
-        self.assertEqual(len(runs["personas"]), 8)
+        # The personas of the table, whatever their number (L-050): the eight of phase 1 and the accountant (T-067-10).
+        self.assertEqual(sorted(p["name"] for p in runs["personas"]),
+                         ["almoxarife", "aprovador", "comprador", "contador", "financeiro", "gestor", "producao", "tecnico", "vendedor"])
         # Spec 067 (D14): the routines the personas ran are kept whole in the stats (the step log may be cut), and
         # the performance snapshot carries the catalog the night's coverage is measured against.
         ran = {st["program"] for st in rep["steps"] if st["persona"] not in ("esteira", "oráculo")}
@@ -12351,6 +12353,36 @@ class TestUsageSimulation(Base):
         self.assertTrue(catalog["simulation.start"]["in_menu"] in (True, False))
         self.assertTrue(any(p["writes"] for p in snap["programs"]) and any(p["in_menu"] for p in snap["programs"]))
         self.assertTrue(ran <= set(catalog), ran - set(catalog))
+
+    def test_t_067_10_the_finance_month_runs_from_setup_to_closing(self):
+        with open(os.path.join(REPO, "priv", "programs", "simulation.scenario.py"), encoding="utf-8") as f:
+            src = f.read()
+        body = src[src.index("def mes("):src.index("def visit(")]
+        routines = set(re.findall(r'run\(\s*[^,]+,\s*"([a-z_]+\.[a-z_]+)"', body))
+        closed_before = self.scalar("SELECT finance.closed_until()")
+        rep = self.simulate(seed=67010, per_day=2)
+        self.assertEqual(rep["status"], "done", rep.get("reason"))
+        month = [s for s in rep["steps"] if s["scenario"] == "mes"]
+        self.assertEqual(sorted(routines - {s["program"] for s in month}), [], "passo do mês que não rodou")
+        self.assertEqual([(f["title"], f.get("detail")) for f in rep["findings"] if f["scenario"] == "mes"], [])
+        self.assertEqual([f["title"] for f in rep["findings"] if f["category"] == "accounts"], [])      # the books still close
+        self.assertIn("contador", {s["persona"] for s in month})
+        tag = str(rep["id"] % 100000)
+        order = next(s for s in month if s["program"] == "sales.invoice_order")["params"]["number"]
+        # The sale was paid in full: part by the PIX left as credit and offset, the rest by the TED matched by hand.
+        self.assertEqual(self.count("finance.bill", f"kind = 'receivable' AND status = 'open' AND document LIKE 'ORD-{order}%'"), 0)
+        self.assertEqual(self.count("finance.bank_statement_line", f"bank_account = 'SIM{tag}' AND status = 'open'"), 0)
+        self.assertEqual(self.count("finance.journal_entry", f"document LIKE 'RATEIO-SIM{tag}A-%'"), 1)          # allocated once
+        # The old period was closed and reopened: the company's closing is where it was (or, with nothing closed
+        # before, only a day ten years ago stays closed — nothing of the company is there).
+        closed = self.scalar("SELECT finance.closed_until()")
+        if closed_before:
+            self.assertEqual(closed, closed_before)
+        else:
+            self.assertLess(datetime.date.fromisoformat(str(closed)[:10]), ana_today() - datetime.timedelta(days=3000))
+        # The visit comes after the month: it reads the month's data.
+        at = [i for i, s in enumerate(rep["steps"]) if s["scenario"] == "consultas"]
+        self.assertLess(max(i for i, s in enumerate(rep["steps"]) if s["scenario"] == "mes"), min(at))
 
     def test_t_067_16_the_visit_opens_every_query_of_the_menu_with_the_runs_data(self):
         with open(os.path.join(REPO, "priv", "programs", "simulation.scenario.py"), encoding="utf-8") as f:

@@ -132,13 +132,15 @@ run(Id, Opts = #{seed := Seed, days := Days, per_day := PerDay, flows := Flows},
 
 tag(Id) -> integer_to_binary(Id rem 100000).
 
-%% T-067-16 (D9, D14): after the last day, each area's persona opens the read-only routines of the menu with the run's
-%% data — once a night, so every query is in the night's coverage.
-visit(Setup, St = #{run := Id}) ->
-    case running(Id) of
-        true -> element(2, scenario(<<"consultas">>, 0, Setup, St));
-        false -> St
-    end.
+%% After the last day, once a night: the finance month (T-067-10) and then the visit, where each area's persona opens
+%% the read-only routines of the menu with the run's data (T-067-16) — so both are in every night's coverage.
+visit(Setup, St0) ->
+    lists:foldl(fun(Name, St = #{run := Id}) ->
+                        case running(Id) of
+                            true -> element(2, scenario(Name, 0, Setup, St));
+                            false -> St
+                        end
+                end, St0, [<<"mes">>, <<"consultas">>]).
 
 days(D, Days, _, _, St, _) when D > Days -> St;
 days(D, Days, PerDay, Setup, St, Opts = #{seed := Seed}) ->
@@ -222,7 +224,7 @@ act(A = #{<<"persona">> := P, <<"program">> := Prog, <<"step">> := I}, N, State 
             end,
             steps(N + 1, Next, add(Category, Severity, <<"visit:", Prog/binary, ":", Code/binary>>, Title,
                                    #{params => cut(Params), message => Msg, execution => Exec}, Name, P, St, Steps));
-        {false, _, _, _} when Visit -> steps(N + 1, Next, St);   % the business answer the run's data allows
+        {false, _, _, false} when Expected -> steps(N + 1, Next, St);   % the business answer the run's data allows
         {true, true, _, _} ->
             %% A person's mistake (negative quantity, an order without items) was accepted: validation is missing.
             steps(N + 1, Next, add(robustness, <<"serious">>, <<"accepted:", Prog/binary>>,
