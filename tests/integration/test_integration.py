@@ -8778,6 +8778,38 @@ def wal_bytes():
     return int(psql("SELECT wal_bytes::bigint FROM pg_stat_wal"))
 
 
+def wal_lsn():
+    """The current WAL position: two of them bound a measurement, so a budget that goes over can say what was written."""
+    return psql("SELECT pg_current_wal_insert_lsn()")
+
+
+def wal_report(start, end, title):
+    """L-051: what the WAL between two positions holds — bytes by kind of record and by table — printed when a WAL budget
+    goes over. Read with pg_walinspect as the database superuser, in the test stack only (the product never needs it)."""
+    import subprocess
+
+    def su(sql):
+        r = subprocess.run(["docker", "compose", "exec", "-T", "db", "psql", "-U", "postgres", "-d", "ana", "-At",
+                            "-v", "ON_ERROR_STOP=1", "-c", sql], cwd=REPO, capture_output=True, text=True, timeout=60)
+        if r.returncode != 0:
+            raise RuntimeError(r.stderr.strip())
+        return r.stdout.strip()
+    try:
+        su("CREATE EXTENSION IF NOT EXISTS pg_walinspect")
+        kinds = su(f"SELECT resource_manager || '/' || record_type || ' ' || count(*) || 'x ' || sum(record_length + fpi_length) || ' B'"
+                   f" || CASE WHEN sum(fpi_length) > 0 THEN ' (' || sum(fpi_length) || ' B de página inteira)' ELSE '' END "
+                   f"FROM pg_get_wal_records_info('{start}', '{end}') GROUP BY resource_manager, record_type "
+                   f"ORDER BY sum(record_length + fpi_length) DESC LIMIT 8")
+        tables = su(f"SELECT COALESCE(c.relname, 'relfilenode ' || x.node) || ' ' || sum(x.len) || ' B' FROM ("
+                    f"  SELECT (regexp_match(block_ref, 'rel \\d+/\\d+/(\\d+)'))[1]::oid AS node, record_length + fpi_length AS len "
+                    f"  FROM pg_get_wal_records_info('{start}', '{end}') WHERE block_ref IS NOT NULL) x "
+                    f"LEFT JOIN pg_class c ON c.relfilenode = x.node GROUP BY c.relname, x.node ORDER BY sum(x.len) DESC LIMIT 8")
+        return (f"{title} ({start} → {end}):\n    por registro: " + (kinds.replace("\n", "; ") or "nada")
+                + "\n    por tabela: " + (tables.replace("\n", "; ") or "nada"))
+    except Exception as e:                                       # a diagnostic never hides the failure it explains
+        return f"{title}: sem o detalhe do WAL ({e})"
+
+
 class TestDiskEndurance(Base):
     """Spec 063 (T-063-01..03; P15): bytes of WAL per typical operation and with the system idle, against the
     versioned budget in priv/disk_budget.json; the "Disco" panel; a jump in writing becomes an incident naming
@@ -10934,13 +10966,17 @@ class TestCompanyValues(Base):
         def wal(n):
             best = None
             for _ in range(3):
-                a = wal_bytes()
+                a, lsn = wal_bytes(), wal_lsn()
                 self.run_program(prog, {"name": name, "n": n})
                 time.sleep(1.5)                                     # the access log is written in batches
                 got = wal_bytes() - a
-                best = got if best is None else min(best, got)
+                if best is None or got < best[0]:
+                    best = (got, lsn, wal_lsn())
             return best
-        none, many = wal(0), wal(500)
+        (none, *none_at), (many, *many_at) = wal(0), wal(500)
+        if many - none >= 4096:                                    # L-051: what each one wrote, before failing
+            print("\n  " + wal_report(*none_at, "nenhuma leitura") + "\n  " + wal_report(*many_at, "500 leituras"),
+                  file=sys.stderr, flush=True)
         self.assertLess(many - none, 4096, f"500 leituras escreveram {many - none} bytes a mais que nenhuma")
 
 
