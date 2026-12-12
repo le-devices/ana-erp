@@ -12314,6 +12314,9 @@ class TestUsageSimulation(Base):
         while time.time() < end:
             s, rep = http("GET", f"/api/admin/simulation/runs/{r['id']}", token=self.token)[:2]
             if rep["status"] != "running":
+                # L-049: a setup that failed runs no scenario — say so, with its message, before any other assertion.
+                self.assertEqual([(f["title"], f.get("detail")) for f in rep.get("findings", []) if f.get("scenario") == "setup"], [],
+                                 "a preparação da rodada falhou: nenhum cenário rodou")
                 return rep
             time.sleep(1)
         self.fail("a simulação não terminou em 5 minutos")

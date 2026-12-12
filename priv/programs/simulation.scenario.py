@@ -73,12 +73,19 @@ def setup(state, s, r):
         run("admin", "production.save_item_plan", {"product": made, "make_or_buy": "make", "lead_time_days": 1, "standard_cost": "12"}),
         run("admin", "production.save_structure", {"product": made, "lines": [{"component": comp, "quantity": 2}]}),
         run("admin", "projects.save_employee", {"name": f"Técnico Simulado {tag}", "profile": prof, "hourly_cost": "40",
-                                                  "username": state["personas"]["tecnico"]["username"]}, "employee"),
+                                                  "username": free_username(state["personas"]["tecnico"]["username"])}, "employee"),
         lambda: run("admin", "field.save_technician", {"employee": s["employee"]["id"], "warehouse": "LAB"}),
         lambda: run("admin", "supply.save_supplier_item", {"product": goods[0], "supplier": s["supplier"]["id"], "price": "20",
                                                             "lead_time_days": 3, "preferred": True}),
         run("admin", "supply.settings", {"limit_kind": "group", "limit_target": "sim_aprovadores"}),
     ]
+
+
+def free_username(username):
+    """The run's technician is the technician persona's employee (its "my week" has something to show), when no
+    employee is the persona's yet: the system user of an employee is unique (L-049) — an earlier run's keeps it."""
+    taken = ana.sql_value("SELECT 1 FROM projects.employee WHERE username = $1", username)
+    return None if taken else username
 
 
 # ------------------------------------------------------------------ scenarios
