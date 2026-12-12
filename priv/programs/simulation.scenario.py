@@ -399,6 +399,160 @@ def mes(state, s, r):
     ]
 
 
+def fiscal(state, s, r):
+    """T-067-11 (D10, RF-067-11): the tax officer's month, once a night. The fiscal persona keeps the run's own tax,
+    attributes and table (nothing of the company's: the rules match only documents that carry the run's attribute), a
+    rule with its test case, a new validity copied and activated, the calculation and the simulation of a future date;
+    a norm arrives by hand as a proposal, is filled over the run's rule, measured, sent, withdrawn to adjust, sent again
+    and approved by another person (the administrator: four eyes); the certificate deadline is checked; at the end the
+    run's rules are retired and its case switched off, so no other night runs them. Collecting official sources, the
+    language model's reading and applying a product package call outside systems or change the company's taxes
+    (RNF-067-01): the battery covers them (spec 049 and 070)."""
+    u = state["setup"]
+    tag, cust = u["tag"], u["customer"]
+    tax, item_attr, party_attr, table = f"s{tag}", f"sa{tag}", f"sp{tag}", f"sim{tag}"
+    year = datetime.date.today().year
+    doc = {"operation": "service_sale", "items": [{"amount": "1000.00", "attributes": {item_attr: "A"}}]}
+    rate = lambda pct: [["base", "amount"], ["rate", pct], ["amount", "round(base * rate, 2)"]]   # noqa: E731
+    rule = lambda: s["rule"]["rule"]                                            # noqa: E731
+    case = lambda: s["case"]["case"]                                            # noqa: E731
+    prop = lambda: s["proposal"]["proposal"]                                    # noqa: E731
+
+    def active():
+        """The run's rule still in force (newest first): the cleanup retires them one by one."""
+        return ana.sql_value("SELECT id FROM tax.rule WHERE tax = $1 AND status = 'active' ORDER BY valid_from DESC, id DESC "
+                             "LIMIT 1", tax)
+
+    def retire():
+        return run("fiscal", "tax.retire_rule", {"rule": active(), "reason": "simulação: fim da rodada"}) if active() else None
+
+    return [
+        # the run's own tax, attributes and table
+        run("fiscal", "tax.save_tax", {"code": tax, "name": f"Tributo simulado {tag}", "sequence": 980, "scope": "item",
+                                       "roles": {"expense": "tax_on_revenue", "payable": "revenue_tax_payable"}}),
+        run("fiscal", "tax.save_attribute", {"entity": "item", "code": item_attr, "description": f"Atributo simulado {tag}"}),
+        run("fiscal", "tax.save_attribute", {"entity": "party", "code": party_attr, "description": f"Cliente simulado {tag}"}),
+        run("fiscal", "tax.import_table", {"table": table, "rehearse": False,
+                                           "csv": f"key;valid_from;valid_to;value\nx;2020-01-01;{year}-12-31;0.009\n"
+                                                  f"x;{year + 1}-01-01;;0.011"}),
+        # a rule of 1% with its test case, then a new validity of 2% from today (the case changes: confirmed)
+        run("fiscal", "tax.save_rule", {"tax": tax, "name": f"Simulado {tag} 1%", "valid_from": "2020-01-01",
+                                        "criteria": {f"item.{item_attr}": "A"}, "formulas": rate("0.01")}, "rule"),
+        run("fiscal", "tax.save_case", {"name": f"Caso simulado {tag}", "document": doc,
+                                        "expected": {"taxes": {tax: {"amount": "10.00"}}}}, "case"),
+        lambda: run("fiscal", "tax.activate_rule", {"rule": rule(), "reason": "simulação: regra nova", "confirm": True}),
+        run("fiscal", "tax.calculate", {"document": doc}),
+        lambda: run("fiscal", "tax.copy_rule", {"rule": rule(), "valid_from": today(), "formulas": rate("0.02")}, "copy"),
+        lambda: run("fiscal", "tax.activate_rule", {"rule": s["copy"]["rule"], "reason": "simulação: nova alíquota",
+                                                    "confirm": True}),
+        lambda: run("fiscal", "tax.save_case", {"case": case(), "name": f"Caso simulado {tag}", "document": doc,
+                                                "expected": {"taxes": {tax: {"amount": "20.00"}}}}),
+        run("fiscal", "tax.simulate", {"on": today(60), "document": doc}),
+        # the run's customer gets the attribute from today; a rule by table for it, activated and then retired
+        run("fiscal", "tax.set_attribute", {"attribute": f"party.{party_attr}", "target": str(cust), "value": "sim",
+                                            "valid_from": today()}),
+        run("fiscal", "tax.save_rule", {"tax": tax, "name": f"Simulado {tag} por tabela", "valid_from": "2020-01-01",
+                                        "criteria": {f"recipient.{party_attr}": "sim", f"item.{item_attr}": "T"},
+                                        "formulas": [["rate", f"table('{table}', 'x')"], ["base", "amount"],
+                                                     ["amount", "round(base * rate, 2)"]]}, "by_table"),
+        lambda: run("fiscal", "tax.activate_rule", {"rule": s["by_table"]["rule"], "reason": "simulação: alíquota por tabela",
+                                                    "confirm": True}),
+        lambda: run("fiscal", "tax.retire_rule", {"rule": s["by_table"]["rule"], "reason": "simulação: não vale mais"}),
+        # a norm by hand (in force from tomorrow): proposal over the run's rule, measured, sent, withdrawn, sent again,
+        # approved by another person
+        run("fiscal", "legislation.new_proposal", {"title": f"Norma simulada {tag}", "excerpt": "a alíquota passa a 3%"},
+            "proposal"),
+        lambda: run("fiscal", "legislation.fill_proposal", {"proposal": prop(), "valid_from": today(1), "rule": s["copy"]["rule"],
+                                                            "formula": "rate", "expression": "0.03"}),
+        lambda: run("fiscal", "legislation.impact", {"proposal": prop(), "weeks": 4}),
+        lambda: run("fiscal", "legislation.submit_proposal", {"proposal": prop()}),
+        lambda: run("fiscal", "legislation.withdraw_proposal", {"proposal": prop()}),
+        lambda: run("fiscal", "legislation.submit_proposal", {"proposal": prop()}),
+        lambda: run("admin", "legislation.decide", {"proposal": prop(), "approve": True, "reason": "simulação: conferido"}),
+        # an official source of the company, kept switched off (the run never reads outside: RNF-067-01)
+        run("fiscal", "legislation.save_source", {"code": f"sim{tag}", "active": False, "name": f"Diário simulado {tag}",
+                                                  "base_url": "https://www.in.gov.br", "path": "/sim", "adapter": "rss",
+                                                  "scope": "federal", "every_minutes": 1440}),
+        run("admin", "gov.cert_watch", {}),
+        # the run's rules leave: retired, and the case switched off
+        retire, retire, retire,
+        lambda: run("fiscal", "tax.save_case", {"case": case(), "name": f"Caso simulado {tag}", "document": doc, "active": False}),
+    ]
+
+
+def bpm_node(i, kind, name, lane="l1", **props):
+    return {"id": i, "type": kind, "name": name, "x": 0, "y": 0, "lane": lane, "props": props}
+
+
+def processo(state, s, r):
+    """T-067-11 (D10, RF-067-11): a process with approval, once a night. The administrator draws the run's process
+    (a check by the area, an approval by the approvers' group), exports it, publishes and simulates it; the manager
+    starts three cases: one checked and approved, one released, checked again and refused, one cancelled; the engine
+    must open each task by itself (a case stopped where it should go on is a finding); the process is calibrated and
+    discovered from the cases and switched off at the end. Starting by a message comes from an integration connector
+    (RNF-067-01): the battery covers it (spec 039)."""
+    tag = state["setup"]["tag"]
+    code = f"sim{tag}"
+    model = {"document": "none", "run_as": "system", "variables": [],
+             "lanes": [{"id": "l1", "name": "Área", "role": "user"}, {"id": "l2", "name": "Aprovadores", "group": "sim_aprovadores"}],
+             "nodes": [bpm_node("s", "start", "Pedido interno", trigger="manual"),
+                       bpm_node("t", "task_human", "Conferir pedido"),
+                       bpm_node("a", "task_approval", "Aprovar pedido", lane="l2"),
+                       bpm_node("e", "end", "Fim")],
+             "edges": [{"id": "s-t", "from": "s", "to": "t"}, {"id": "t-a", "from": "t", "to": "a"},
+                       {"id": "a-e", "from": "a", "to": "e"}]}
+    case = lambda k: s[k]["case"]                                               # noqa: E731
+
+    def task(k, node):
+        return ana.sql_value("SELECT id FROM bpm.task WHERE case_id = $1 AND node = $2 AND status = 'waiting' "
+                             "ORDER BY id DESC LIMIT 1", case(k), node)
+
+    def wait(k, node, title):
+        return lambda: probe(title, timeout_s=60, bpm_case=case(k), node=node)
+
+    def act(persona, k, node, action, **extra):
+        return lambda: run(persona, "bpm.task_action", {"task": task(k, node), "action": action, **extra}) if task(k, node) else None
+
+    sim = {"days": 5, "arrivals_per_day": 4, "hours_per_day": 8, "runs": 2, "seed": int(tag) % 1000,
+           "resources": {"l1": {"count": 1, "cost_hour": 40}, "l2": {"count": 1, "cost_hour": 60}}}
+    return [
+        run("admin", "bpm.save_process", {"code": code, "name": f"Pedido interno simulado {tag}",
+                                          "objective": "conferir e aprovar pedidos internos"}),
+        run("admin", "bpm.save_model", {"process": code, "model": model}),
+        run("admin", "bpm.bpmn", {"action": "export", "process": code}),
+        run("admin", "bpm.publish", {"process": code, "comment": "simulação"}),
+        run("admin", "bpm.simulate", {"process": code, "params": sim, "name": "1 pessoa por raia", "save": True}),
+        run("admin", "bpm.scenarios", {"process": code}),
+        # three requests
+        run("gestor", "bpm.start", {"process": code, "title": f"Pedido A {tag}", "data": {"valor": r.randint(100, 900)}}, "c1"),
+        run("gestor", "bpm.start", {"process": code, "title": f"Pedido B {tag}", "data": {"valor": r.randint(100, 900)}}, "c2"),
+        run("gestor", "bpm.start", {"process": code, "title": f"Pedido C {tag}", "data": {"valor": r.randint(100, 900)}}, "c3"),
+        # A: checked and approved
+        wait("c1", "t", "o processo abre a conferência sozinho"),
+        act("gestor", "c1", "t", "claim"),
+        act("gestor", "c1", "t", "comment", comment="conferindo o pedido"),
+        act("gestor", "c1", "t", "complete", vars={"conferido": True}),
+        wait("c1", "a", "a conferência leva à aprovação sozinha"),
+        act("aprovador", "c1", "a", "approve", comment="de acordo"),
+        # B: taken, given back to the area, taken again, checked, and refused
+        wait("c2", "t", "o processo abre a conferência sozinho"),
+        act("gestor", "c2", "t", "claim"),
+        act("gestor", "c2", "t", "release"),
+        act("gestor", "c2", "t", "claim"),
+        act("gestor", "c2", "t", "complete", vars={"conferido": True}),
+        wait("c2", "a", "a conferência leva à aprovação sozinha"),
+        act("aprovador", "c2", "a", "reject", comment="fora do orçamento do mês"),
+        # C: cancelled by who keeps the process
+        wait("c3", "t", "o processo abre a conferência sozinho"),
+        lambda: run("admin", "bpm.case_action", {"case": case("c3"), "action": "cancel", "reason": "simulação: pedido desistido"}),
+        lambda: probe("o caso aprovado termina sozinho", timeout_s=60, bpm_case=case("c1")),
+        run("gestor", "bpm.notifications", {"all_read": True}),
+        run("admin", "bpm.calibrate", {"process": code, "days": 2}),
+        run("admin", "bpm.discover", {"process": code, "days": 2}),
+        run("admin", "bpm.save_process", {"code": code, "name": f"Pedido interno simulado {tag}", "active": False}),
+    ]
+
+
 def visit(step, expect=()):
     """A read of the visit (T-067-16): a refusal does not stop the visit — it is a finding, unless it is one of the
     business answers the data of the run allows (`expect`, e.g. a company without coordinates)."""
@@ -518,7 +672,8 @@ def consultas(state, s, r):
 
 
 BUILDERS = {"setup": setup, "venda": venda, "compra": compra, "campo": campo, "producao": producao, "projeto": projeto,
-            "estoque": estoque, "cadastro": cadastro, "mes": mes, "consultas": consultas}
+            "estoque": estoque, "cadastro": cadastro, "mes": mes, "fiscal": fiscal, "processo": processo,
+            "consultas": consultas}
 
 
 # ------------------------------------------------------------------ human mistakes (D1)

@@ -132,15 +132,16 @@ run(Id, Opts = #{seed := Seed, days := Days, per_day := PerDay, flows := Flows},
 
 tag(Id) -> integer_to_binary(Id rem 100000).
 
-%% After the last day, once a night: the finance month (T-067-10) and then the visit, where each area's persona opens
-%% the read-only routines of the menu with the run's data (T-067-16) — so both are in every night's coverage.
+%% After the last day, once a night: the finance month (T-067-10), the tax officer's month and a process with approval
+%% (T-067-11), and then the visit, where each area's persona opens the read-only routines of the menu with the run's
+%% data (T-067-16) — so all of them are in every night's coverage.
 visit(Setup, St0) ->
     lists:foldl(fun(Name, St = #{run := Id}) ->
                         case running(Id) of
                             true -> element(2, scenario(Name, 0, Setup, St));
                             false -> St
                         end
-                end, St0, [<<"mes">>, <<"consultas">>]).
+                end, St0, [<<"mes">>, <<"fiscal">>, <<"processo">>, <<"consultas">>]).
 
 days(D, Days, _, _, St, _) when D > Days -> St;
 days(D, Days, PerDay, Setup, St, Opts = #{seed := Seed}) ->
@@ -260,11 +261,16 @@ wait(A = #{<<"probe">> := Probe, <<"step">> := I}, N, State = #{<<"scenario">> :
     case Ok of
         true -> steps(N + 1, Next, St);
         false ->
-            Flow = maps:get(<<"flow">>, Probe, <<"?">>),
-            Stage = maps:get(<<"code">>, Probe, <<"?">>),
+            %% A pipeline (flow) or a process case (T-067-11: "tarefa de processo parada") that did not go on by itself.
+            {Flow, Stage, What, Seen} = case maps:is_key(<<"bpm_case">>, Probe) of
+                true -> {<<"bpm:", Name/binary>>, maps:get(<<"node">>, Probe, <<"fim">>), <<"Processo parado: "/utf8>>,
+                         maps:get(<<"tasks">>, Last, [])};
+                false -> {maps:get(<<"flow">>, Probe, <<"?">>), maps:get(<<"code">>, Probe, <<"?">>), <<"Esteira parada: "/utf8>>,
+                          maps:get(<<"steps">>, Last, #{})}
+            end,
             steps(N + 1, Next, add(automation, <<"serious">>, <<"stopped:", Flow/binary, ":", Stage/binary>>,
-                                   <<"Esteira parada: "/utf8, (maps:get(<<"title">>, A, <<>>))/binary>>,
-                                   #{probe => Probe, seen => maps:get(<<"steps">>, Last, #{})}, Name, null, St, scenario_log(Name, St)))
+                                   <<What/binary, (maps:get(<<"title">>, A, <<>>))/binary>>,
+                                   #{probe => Probe, seen => Seen}, Name, null, St, scenario_log(Name, St)))
     end.
 
 poll(Probe, Coord, Until) ->
@@ -436,7 +442,9 @@ finish(Id, St = #{findings := Fs, log := Log}) ->
     end,
     St.
 
-log(Entry, St = #{log := L}) -> St#{log => [Entry | L]}.
+%% Every step of the log has the same shape, whatever wrote it (a run, a probe, an oracle): L-052.
+log(Entry, St = #{log := L}) ->
+    St#{log => [maps:merge(#{mistake => false, execution => null, code => null, message => null}, Entry) | L]}.
 
 category(<<"automation">>) -> automation;
 category(<<"accounts">>) -> accounts;
