@@ -10,7 +10,11 @@ The answer is one of:
   {"action": "run", "persona", "program", "params", "save"?, "may_fail"?, "advance"?, "mistake"?}
   {"action": "probe", "probe": {...}, "timeout_s", "title"}   — wait until the pipeline reaches a state (simulation.probe)
   {"action": "done"}
-This program only reads (it runs read-only): it decides, it does not act."""
+This program only reads (it runs read-only): it decides, it does not act.
+
+The plan is built again at every step (the same choices from the seed). A value the plan reads from the database is
+read again at the next step: a setting changed by the scenario and restored at the end is saved by a step of its own
+first (`save`), never read when the plan is built (L-053)."""
 
 import datetime
 import random
@@ -553,6 +557,99 @@ def processo(state, s, r):
     ]
 
 
+def ficha(state, s, r):
+    """T-067-12 (D10, RF-067-11): the master sheet, the price and the certified supplier, once a night, on records of the
+    run (an item and its group, a supplier, two imported customers) so nothing the day's scenarios use is touched.
+    Sheet: the buyer creates the item and a supplier, imports two customers (preview, then confirmed), the administrator
+    merges the duplicate; an item never used is deleted; the item is switched off and on; with the approval of sensitive
+    fields on (as the company had it before, restored at the end), the price keeper changes the item's price and the
+    administrator approves it; a field of the company's own on customers and on sales orders is switched on and off.
+    Price: a list price, a test case, the price calculated and explained, a big reajuste waiting for a second person,
+    a price table imported, the case deleted. Supplier: a requirement for the run's group, a certification registered
+    and revoked, an exception asked and approved by another person, a public list registered switched off, the
+    deadlines checked, the requirement switched off. A document sent through the portal comes as a file uploaded by
+    the supplier's account, and the public lists are read outside (RNF-067-01): the battery covers them (spec 071)."""
+    u = state["setup"]
+    tag, cust = u["tag"], u["customer"]
+    item, spare, group = f"SIM{tag}P", f"SIM{tag}X", f"SIM{tag}G"
+    sup_name, imp = f"Fornecedor simulado {tag}", f"Importado simulado {tag}"
+    party = lambda name: ana.sql_value("SELECT id FROM base.party WHERE name = $1 ORDER BY id DESC LIMIT 1", name)  # noqa: E731
+    field = {"name": "sim_obs", "label": "Observação da simulação", "type": "text"}
+    order_field = {"name": "sim_ref", "label": "Referência da simulação", "type": "text"}
+
+    def pending():
+        return ana.sql_value("SELECT r.id FROM master.change_request r JOIN base.product p ON p.id::text = r.row_key "
+                             "WHERE r.status = 'pending' AND r.entity = 'product' AND p.code = $1 ORDER BY r.id DESC LIMIT 1", item)
+
+    return [
+        # the sheet: the run's item and supplier, two customers imported (one a duplicate), merged
+        run("comprador", "master.save", {"entity": "product", "values": {"code": item, "description": f"Item da ficha {tag}",
+                                                                          "price": "20,00", "item_group": group},
+                                         "confirm_duplicate": True, "reason": "simulação: item novo"}),
+        run("comprador", "master.save", {"entity": "party", "values": {"name": sup_name, "kind": "supplier"},
+                                         "confirm_duplicate": True, "reason": "simulação: fornecedor novo"}),
+        run("vendedor", "master.import", {"entity": "party", "content": f"Nome;Tipo;UF\n{imp} A;customer;SP\n{imp} B;customer;SP\n"}),
+        run("vendedor", "master.import", {"entity": "party", "confirm": True,
+                                          "content": f"Nome;Tipo;UF\n{imp} A;customer;SP\n{imp} B;customer;SP\n"}),
+        lambda: run("admin", "master.merge", {"entity": "party", "keep": str(party(f"{imp} A")), "drop": str(party(f"{imp} B")),
+                                              "reason": "simulação: mesmo cliente"}) if party(f"{imp} B") else None,
+        run("comprador", "master.save", {"entity": "product", "values": {"code": spare, "description": f"Item nunca usado {tag}",
+                                                                          "price": "1"}, "confirm_duplicate": True,
+                                         "reason": "simulação: cadastro errado"}),
+        run("comprador", "master.delete", {"entity": "product", "key": spare}),
+        run("comprador", "master.set_active", {"entity": "product", "keys": [item], "active": False}),
+        run("comprador", "master.set_active", {"entity": "product", "keys": [item], "active": True}),
+        # a sensitive field under approval: the price keeper asks, the administrator approves. The company's setting is
+        # read and saved first: the plan is built again at every step, so it cannot be read later (L-053)
+        run("admin", "master.settings", {}, "policy"),
+        run("admin", "master.settings", {"entity": "product", "approval": True}),
+        run("precos", "master.save", {"entity": "product", "key": item, "values": {"price": "22,00"},
+                                      "reason": "simulação: preço novo"}),
+        lambda: run("admin", "master.requests", {"id": pending(), "decision": "approve", "reason": "conferido"}) if pending() else None,
+        lambda: run("admin", "master.settings", {"entity": "product",
+                                                 "approval": bool(s["policy"]["policies"].get("product"))}),
+        # the company's own fields, on customers and on sales orders, switched on and off again
+        run("admin", "master.settings", {"entity": "party", "field": field}),
+        lambda: run("vendedor", "master.save", {"entity": "party", "key": str(cust), "values": {"sim_obs": f"rodada {tag}"},
+                                                "reason": "simulação: campo próprio"}),
+        run("admin", "master.settings", {"entity": "party", "field": {**field, "active": False}}),
+        run("admin", "master.settings", {"entity": "sales_order", "field": order_field}),
+        run("admin", "master.settings", {"entity": "sales_order", "field": {**order_field, "active": False}}),
+        # the price of the run's item: rule, case, calculation, a big reajuste for two people, a table, the case gone
+        run("precos", "pricing.save_rule", {"component": "list_price", "name": f"{item} base", "value": "22.00", "item": item,
+                                            "valid_from": today(), "reason": "simulação: preço de tabela"}),
+        run("precos", "pricing.save_test_case", {"name": f"Caso simulado {tag}", "customer": cust,
+                                                 "items": [{"product": item, "quantity": 2}]}, "case"),
+        run("vendedor", "pricing.calculate", {"customer": cust, "items": [{"product": item, "quantity": r.randint(1, 5)}]}),
+        run("vendedor", "pricing.explain", {"customer": cust, "items": [{"product": item, "quantity": 1}]}),
+        run("precos", "pricing.adjust", {"pct": "40", "valid_from": today(2), "items": [item], "reason": "simulação: reajuste grande",
+                                         "accept_changes": True}, "adjust"),
+        lambda: run("admin", "pricing.approve_batch", {"batch": s["adjust"]["batch"], "approve": True})
+        if s["adjust"].get("status") == "draft" else None,
+        run("precos", "pricing.import_prices", {"content": f"codigo;preco\n{item};33,00\n", "valid_from": today(5),
+                                                "reason": "simulação: tabela do fornecedor", "accept_changes": True}),
+        lambda: run("precos", "pricing.delete_test_case", {"id": s["case"]["id"]}),
+        # the certified supplier of the run's group
+        run("comprador", "supplier.save_requirement", {"cert_type": "LICENCA_AMBIENTAL", "scope": "item_group", "scope_value": group,
+                                                       "reason": f"simulação {tag}"}, "requirement"),
+        lambda: run("comprador", "supplier.save_certification", {"supplier": party(sup_name), "cert_type": "LICENCA_AMBIENTAL",
+                                                                 "valid_until": today(365), "number": f"LO-{tag}"}, "cert"),
+        lambda: run("comprador", "supplier.revoke_certification", {"certification": s["cert"]["certification"],
+                                                                   "reason": "simulação: licença cassada"}),
+        lambda: run("comprador", "supplier.request_exception", {"supplier": party(sup_name), "days": 5,
+                                                                "reason": "simulação: renovação protocolada no órgão"}, "exception"),
+        lambda: run("admin", "supplier.decide_exception", {"exception": s["exception"]["exception"], "decision": "approve",
+                                                           "note": "conferido o protocolo"}),
+        run("comprador", "supplier.save_list_source", {"code": f"sim{tag}", "active": False, "name": f"Lista simulada {tag}",
+                                                       "base_url": "https://www.portaltransparencia.gov.br", "path": "/sim",
+                                                       "mode": "bulk"}),
+        run("admin", "supplier.cert_watch", {}),
+        lambda: run("comprador", "supplier.save_requirement", {"id": s["requirement"]["requirement"], "cert_type": "LICENCA_AMBIENTAL",
+                                                               "scope": "item_group", "scope_value": group,
+                                                               "reason": f"simulação {tag}", "active": False}),
+    ]
+
+
 def visit(step, expect=()):
     """A read of the visit (T-067-16): a refusal does not stop the visit — it is a finding, unless it is one of the
     business answers the data of the run allows (`expect`, e.g. a company without coordinates)."""
@@ -672,7 +769,7 @@ def consultas(state, s, r):
 
 
 BUILDERS = {"setup": setup, "venda": venda, "compra": compra, "campo": campo, "producao": producao, "projeto": projeto,
-            "estoque": estoque, "cadastro": cadastro, "mes": mes, "fiscal": fiscal, "processo": processo,
+            "estoque": estoque, "cadastro": cadastro, "mes": mes, "fiscal": fiscal, "processo": processo, "ficha": ficha,
             "consultas": consultas}
 
 

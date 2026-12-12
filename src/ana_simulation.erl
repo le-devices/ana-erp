@@ -133,7 +133,7 @@ run(Id, Opts = #{seed := Seed, days := Days, per_day := PerDay, flows := Flows},
 tag(Id) -> integer_to_binary(Id rem 100000).
 
 %% After the last day, once a night: the finance month (T-067-10), the tax officer's month and a process with approval
-%% (T-067-11), and then the visit, where each area's persona opens the read-only routines of the menu with the run's
+%% (T-067-11), the master sheet, the price and the certified supplier (T-067-12), and then the visit, where each area's persona opens the read-only routines of the menu with the run's
 %% data (T-067-16) — so all of them are in every night's coverage.
 visit(Setup, St0) ->
     lists:foldl(fun(Name, St = #{run := Id}) ->
@@ -141,7 +141,7 @@ visit(Setup, St0) ->
                             true -> element(2, scenario(Name, 0, Setup, St));
                             false -> St
                         end
-                end, St0, [<<"mes">>, <<"fiscal">>, <<"processo">>, <<"consultas">>]).
+                end, St0, [<<"mes">>, <<"fiscal">>, <<"processo">>, <<"ficha">>, <<"consultas">>]).
 
 days(D, Days, _, _, St, _) when D > Days -> St;
 days(D, Days, PerDay, Setup, St, Opts = #{seed := Seed}) ->

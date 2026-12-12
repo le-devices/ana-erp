@@ -12384,11 +12384,11 @@ class TestUsageSimulation(Base):
             self.assertRegex(f["fingerprint"], "^[0-9a-f]{16}$")
         s, runs = http("GET", "/api/admin/simulation", token=self.token)[:2]
         self.assertEqual(runs["runs"][0]["id"], rep["id"])
-        # The personas of the table, whatever their number (L-050): the eight of phase 1, the accountant (T-067-10) and
-        # the tax officer (T-067-11).
+        # The personas of the table, whatever their number (L-050): the eight of phase 1, the accountant (T-067-10), the
+        # tax officer (T-067-11) and the price keeper (T-067-12).
         self.assertEqual(sorted(p["name"] for p in runs["personas"]),
-                         ["almoxarife", "aprovador", "comprador", "contador", "financeiro", "fiscal", "gestor", "producao", "tecnico",
-                          "vendedor"])
+                         ["almoxarife", "aprovador", "comprador", "contador", "financeiro", "fiscal", "gestor", "precos", "producao",
+                          "tecnico", "vendedor"])
         # Spec 067 (D14): the routines the personas ran are kept whole in the stats (the step log may be cut), and
         # the performance snapshot carries the catalog the night's coverage is measured against.
         ran = {st["program"] for st in rep["steps"] if st["persona"] not in ("esteira", "oráculo")}
@@ -12460,6 +12460,38 @@ class TestUsageSimulation(Base):
                               f"FROM bpm.task t JOIN bpm.case c ON c.id = t.case_id "
                               f"WHERE c.process_code = 'sim{tag}' AND t.kind = 'approval'"),
                          f"Pedido A {tag}:approved:sim_aprovador,Pedido B {tag}:rejected:sim_aprovador")
+
+    def test_t_067_12_the_sheet_the_price_and_the_certified_supplier_run_every_night(self):
+        with open(os.path.join(REPO, "priv", "programs", "simulation.scenario.py"), encoding="utf-8") as f:
+            routines = set(re.findall(r'run\(\s*[^,]+,\s*"([a-z_]+\.[a-z_]+)"', builder_body(f.read(), "ficha")))
+        approval = psql("SELECT COALESCE((SELECT approval::text FROM master.policy WHERE entity = 'product'), 'false')")
+        rep = self.simulate(seed=67012, per_day=2)
+        self.assertEqual(rep["status"], "done", rep.get("reason"))
+        tag = str(rep["id"] % 100000)
+        steps = [s for s in rep["steps"] if s["scenario"] == "ficha"]
+        self.assertEqual(sorted(routines - {s["program"] for s in steps}), [], "passo da ficha que não rodou")
+        self.assertEqual([(f["title"], f.get("detail")) for f in rep["findings"] if f["scenario"] == "ficha"], [])
+        self.assertEqual([f["title"] for f in rep["findings"] if f["category"] == "accounts"], [])
+        # Four eyes on the sheet: the price keeper asked, another person approved; the company's setting is as it was.
+        self.assertEqual(psql(f"SELECT string_agg(r.status || ':' || r.requested_by || ':' || (r.decided_by <> r.requested_by), ',') "
+                              f"FROM master.change_request r JOIN base.product p ON p.id::text = r.row_key "
+                              f"WHERE r.entity = 'product' AND p.code = 'SIM{tag}P'"), "applied:sim_precos:true")
+        self.assertEqual(psql("SELECT COALESCE((SELECT approval::text FROM master.policy WHERE entity = 'product'), 'false')"),
+                         approval)
+        self.assertEqual(self.count("master.custom_field", "name IN ('sim_obs', 'sim_ref') AND active"), 0)
+        # The duplicate was merged, the item never used deleted, the run's item back on.
+        self.assertEqual(self.count("base.party", f"name LIKE 'Importado simulado {tag} %' AND active"), 1)
+        self.assertEqual(self.count("base.product", f"code = 'SIM{tag}X'"), 0)
+        self.assertEqual(self.count("base.product", f"code = 'SIM{tag}P' AND active"), 1)
+        # The big reajuste waited for a second person; the run's price case is gone.
+        self.assertEqual(self.count("pricing.test_case", f"name = 'Caso simulado {tag}'"), 0)
+        self.assertGreaterEqual(self.count("pricing.rule", f"criteria->>'item.code' = 'SIM{tag}P' AND batch IS NOT NULL "
+                                                           f"AND status = 'active'"), 1)
+        # The supplier: exception approved by another person; nothing of the run stays in force.
+        self.assertEqual(psql(f"SELECT string_agg(e.status || ':' || (e.approved_by <> e.requested_by), ',') FROM supplier.exception e "
+                              f"JOIN base.party p ON p.id = e.party_id WHERE p.name = 'Fornecedor simulado {tag}'"), "approved:true")
+        self.assertEqual(self.count("supplier.requirement", f"scope_value = 'SIM{tag}G' AND active"), 0)
+        self.assertEqual(self.count("supplier.list_source", f"code = 'sim{tag}' AND active"), 0)
 
     def test_t_067_16_the_visit_opens_every_query_of_the_menu_with_the_runs_data(self):
         with open(os.path.join(REPO, "priv", "programs", "simulation.scenario.py"), encoding="utf-8") as f:
