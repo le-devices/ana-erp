@@ -33,7 +33,7 @@ def apply_rules(bank_account, user, exclude=(), only=None):
     if not rules:
         return 0
     lines = ana.sql("SELECT id, bank_account, posted_on, amount, description, document FROM finance.bank_statement_line "
-                    "WHERE bank_account = $1 AND status = 'open' AND ($2::bigint[] IS NULL OR id = ANY($2::bigint[])) "
+                    "WHERE bank_account = $1 AND status = 'open' AND ($2::bigint[] IS NULL OR id IN (SELECT unnest($2::bigint[]))) "
                     "ORDER BY posted_on, id FOR UPDATE SKIP LOCKED", bank_account, list(only) if only is not None else None)
     n = 0
     for l in lines:
@@ -50,32 +50,15 @@ def apply_rules(bank_account, user, exclude=(), only=None):
 
 def own_transfers(user, only=None):
     """A line out of one own account and the same amount into another (±2 days): one entry, both matched."""
-    cols = ("SELECT o.id AS out_id, i.id AS in_id, o.amount AS out_amount, i.amount AS in_amount, o.posted_on AS out_day, "
-            "  i.posted_on AS in_day, o.bank_account AS out_bank, i.bank_account AS in_bank, "
-            "  (SELECT account FROM finance.bank_account WHERE code = o.bank_account) AS out_ledger, "
-            "  (SELECT account FROM finance.bank_account WHERE code = i.bank_account) AS in_ledger ")
-    if only is None:
-        pairs = ana.sql(
-            cols + "FROM finance.bank_statement_line o JOIN finance.bank_statement_line i ON i.amount = -o.amount "
-            "  AND i.bank_account <> o.bank_account AND i.posted_on BETWEEN o.posted_on - 2 AND o.posted_on + 2 "
-            "WHERE o.status = 'open' AND i.status = 'open' AND o.amount < 0 ORDER BY o.posted_on, o.id")
-    else:
-        # L-048: an import looks at its own lines and finds the other side of each through the open-lines index (own
-        # account × amount, one lookup per other account) — never by joining the whole open backlog of every account.
-        pairs = ana.sql(
-            "SELECT * FROM ("
-            + cols + "FROM finance.bank_statement_line o JOIN finance.bank_account b ON b.code <> o.bank_account "
-            "  CROSS JOIN LATERAL (SELECT id, amount, posted_on, bank_account FROM finance.bank_statement_line x "
-            "    WHERE x.bank_account = b.code AND x.status = 'open' AND x.amount = -o.amount "
-            "      AND x.posted_on BETWEEN o.posted_on - 2 AND o.posted_on + 2 OFFSET 0) i "
-            "WHERE o.id = ANY($1::bigint[]) AND o.status = 'open' AND o.amount < 0 "
-            "UNION "
-            + cols + "FROM finance.bank_statement_line i JOIN finance.bank_account b ON b.code <> i.bank_account "
-            "  CROSS JOIN LATERAL (SELECT id, amount, posted_on, bank_account FROM finance.bank_statement_line x "
-            "    WHERE x.bank_account = b.code AND x.status = 'open' AND x.amount = -i.amount "
-            "      AND i.posted_on BETWEEN x.posted_on - 2 AND x.posted_on + 2 OFFSET 0) o "
-            "WHERE i.id = ANY($1::bigint[]) AND i.status = 'open' AND i.amount > 0"
-            ") x ORDER BY out_day, out_id", list(only))
+    pairs = ana.sql(
+        "SELECT o.id AS out_id, i.id AS in_id, o.amount AS out_amount, i.amount AS in_amount, o.posted_on AS out_day, "
+        "  i.posted_on AS in_day, o.bank_account AS out_bank, i.bank_account AS in_bank, "
+        "  (SELECT account FROM finance.bank_account WHERE code = o.bank_account) AS out_ledger, "
+        "  (SELECT account FROM finance.bank_account WHERE code = i.bank_account) AS in_ledger "
+        "FROM finance.bank_statement_line o JOIN finance.bank_statement_line i ON i.amount = -o.amount "
+        "  AND i.bank_account <> o.bank_account AND i.posted_on BETWEEN o.posted_on - 2 AND o.posted_on + 2 "
+        "WHERE o.status = 'open' AND i.status = 'open' AND o.amount < 0 "
+        "  AND ($1::bigint[] IS NULL OR o.id IN (SELECT unnest($1::bigint[])) OR i.id IN (SELECT unnest($1::bigint[]))) ORDER BY o.posted_on, o.id", list(only) if only is not None else None)
     used, n = set(), 0
     for p in pairs:
         if p["out_id"] in used or p["in_id"] in used:
@@ -101,7 +84,7 @@ def gateway_payouts(bank_account, user, only=None):
     """A payout (money in) equal to the net of the oldest paid charges of one gateway not yet paid out, up to its date:
     D bank / C gateway receivable; the charges point to the line. Two gateways that fit the same line: a person decides."""
     lines = ana.sql("SELECT id, bank_account, posted_on, amount, description FROM finance.bank_statement_line "
-                    "WHERE bank_account = $1 AND status = 'open' AND amount > 0 AND ($2::bigint[] IS NULL OR id = ANY($2::bigint[])) "
+                    "WHERE bank_account = $1 AND status = 'open' AND amount > 0 AND ($2::bigint[] IS NULL OR id IN (SELECT unnest($2::bigint[]))) "
                     "ORDER BY posted_on, id FOR UPDATE SKIP LOCKED", bank_account, list(only) if only is not None else None)
     if not lines:
         return 0

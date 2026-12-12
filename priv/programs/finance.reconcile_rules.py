@@ -20,14 +20,14 @@ def candidates(account, tolerance_days, only=None, bills=None):
     # ana:lint-ok leading_wildcard — open lines × issued/paid charges and open bills, bounded by the open set
     rows = ana.sql(
         "WITH l AS (SELECT id, posted_on, amount, lower(description || ' ' || COALESCE(document, '')) AS txt "
-        "           FROM finance.bank_statement_line WHERE bank_account = $1 AND status = 'open' AND ($3::bigint[] IS NULL OR id = ANY($3::bigint[])) AND ($5::numeric[] IS NULL OR amount = ANY($5::numeric[]))), "
+        "           FROM finance.bank_statement_line WHERE bank_account = $1 AND status = 'open' AND ($3::bigint[] IS NULL OR id IN (SELECT unnest($3::bigint[]))) AND ($5::numeric[] IS NULL OR amount = ANY($5::numeric[]))), "
         "c1 AS (SELECT x.id AS line_id, ch.bill_id, 'charge' AS rule, 1.0 AS confidence, ch.id AS charge_id, "
         "              ch.status AS charge_status, ch.entry_id AS charge_entry "
         # One trigram-index lookup per charge that can still meet a line (issued, or paid and not yet paid out).
         "       FROM finance.charge ch JOIN finance.bank_statement_line x "
         "         ON lower(x.description || ' ' || COALESCE(x.document, '')) LIKE '%' || lower(ch.external_id) || '%' "
         "       WHERE length(ch.external_id) >= 6 AND (ch.status = 'issued' OR (ch.status = 'paid' AND ch.payout_line_id IS NULL)) "
-        "         AND x.bank_account = $1 AND x.status = 'open' AND ($3::bigint[] IS NULL OR x.id = ANY($3::bigint[])) "
+        "         AND x.bank_account = $1 AND x.status = 'open' AND ($3::bigint[] IS NULL OR x.id IN (SELECT unnest($3::bigint[]))) "
         "         AND ($4::bigint[] IS NULL OR ch.bill_id = ANY($4))), "
         "c2 AS (SELECT l.id AS line_id, b.id AS bill_id, 'document' AS rule, 0.95 AS confidence, NULL::bigint AS charge_id, "
         "              NULL::text AS charge_status, NULL::bigint AS charge_entry "
