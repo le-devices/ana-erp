@@ -9285,6 +9285,49 @@ class TestPerformanceBudget(Base):
             print("\n  " + db_activity_report(activity, db_activity_snapshot(), 0), file=sys.stderr, flush=True)
         self.assertEqual(over, [], "operação crítica acima da meta (priv/performance_budget.json): " + "; ".join(over))
 
+    def test_l_048_reconciliation_query_plans_with_the_ci_data(self):
+        """L-048 (temporary diagnostic, prints and never fails): each form of the reconciliation's queries over the lines
+        an import just brought, with this battery's data — the plan and the rows each reads, in a transaction undone."""
+        if not psql_available():
+            self.skipTest("psql no contêiner indisponível")
+        with open(os.path.join(REPO, "tests", "fixtures", "l048_reconciliation_sql.json"), encoding="utf-8") as f:
+            variants = {k: v for k, v in json.load(f).items() if k != "_"}
+        bank = self.bank()
+        lines = [{"date": ana_today().isoformat(), "amount": f"{100 + k}.{k % 100:02d}", "description": f"TED RECEBIDA {k}",
+                  "id": f"{bank}-plan-{k}"} for k in range(100)]
+        self.run_ok("finance.import_statement", {"bank_account": bank, "format": "lines", "lines": lines, "reconcile": False})
+        ids = psql(f"SELECT string_agg(id::text, ',' ORDER BY id) FROM finance.bank_statement_line WHERE bank_account = '{bank}'")
+        accounts = psql("SELECT string_agg(quote_literal(code), ',') FROM finance.bank_account")
+        amounts = psql(f"SELECT string_agg(DISTINCT (-amount)::text, ',') FROM finance.bank_statement_line WHERE bank_account = '{bank}'")
+        sizes = psql("SELECT (SELECT count(*) FROM finance.bank_statement_line) || ' linhas, ' || "
+                     "(SELECT count(*) FROM finance.bank_statement_line WHERE status = 'open') || ' abertas, ' || "
+                     "(SELECT count(*) FROM finance.bank_account) || ' contas, ' || (SELECT count(*) FROM finance.charge) || ' cobranças'")
+        out = [f"\n  L-048 — planos com os dados da bateria ({sizes}; 100 linhas importadas na conta {bank}):"]
+        try:
+            self.plans(variants, ids, bank, accounts, amounts, out)
+        except Exception as e:                                # a diagnostic: what it got so far, and why it stopped
+            out.append(f"  (parou: {e})")
+        finally:
+            psql(f"DELETE FROM finance.bank_statement_line WHERE bank_account = '{bank}' AND status = 'open'")   # no backlog left
+        print("\n".join(out), file=sys.stderr, flush=True)
+
+    @staticmethod
+    def plans(variants, ids, bank, accounts, amounts, out):
+        for name, queries in variants.items():
+            total = {}
+            for q in queries:
+                sql = q.format(ids=f"ARRAY[{ids}]", acct=f"'{bank}'", accounts=accounts, amounts=amounts)
+                got = psql("BEGIN; EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF, SUMMARY OFF) " + sql + "; "
+                           "SELECT '#rows', relname, seq_tup_read + COALESCE(idx_tup_fetch, 0) FROM pg_stat_xact_user_tables "
+                           "WHERE seq_tup_read + COALESCE(idx_tup_fetch, 0) > 0; ROLLBACK;")
+                plan = [ln for ln in got.splitlines() if not ln.startswith("#rows")]
+                for ln in got.splitlines():
+                    if ln.startswith("#rows|"):
+                        _, rel, n = ln.split("|")
+                        total[rel] = total.get(rel, 0) + int(n)
+                out.append(f"  — {name}: plano\n      " + "\n      ".join(plan[:40]))
+            out.append(f"  = {name}: linhas lidas {json.dumps(total, ensure_ascii=False)}")
+
     def test_ca_083_03_message_names_operation_target_and_measured(self):
         budget = {"operations": {"x": {"label": "Faturar pedido", "program": "sales.invoice_order", "max_ms": 800,
                                        "max_rows_read": 8000}}}
