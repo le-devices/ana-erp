@@ -12512,6 +12512,45 @@ class TestUsageSimulation(Base):
         self.assertEqual(self.count("supplier.requirement", f"scope_value = 'SIM{tag}G' AND active"), 0)
         self.assertEqual(self.count("supplier.list_source", f"code = 'sim{tag}' AND active"), 0)
 
+    def test_t_067_17_the_sale_purchasing_stock_and_shop_floor_beyond_the_happy_path_run_every_night(self):
+        with open(os.path.join(REPO, "priv", "programs", "simulation.scenario.py"), encoding="utf-8") as f:
+            src = f.read()
+        names = ("atendimento", "suprimento", "fabrica")
+        routines = {n: set(re.findall(r'run\(\s*[^,]+,\s*"([a-z_]+\.[a-z_]+)"', builder_body(src, n))) for n in names}
+        invoice_policy = psql("SELECT supplier_invoice FROM supply.policy WHERE id = 1")
+        rep = self.simulate(seed=67017, per_day=2)
+        self.assertEqual(rep["status"], "done", rep.get("reason"))
+        tag = str(rep["id"] % 100000)
+        for n in names:
+            ran = {s["program"] for s in rep["steps"] if s["scenario"] == n}
+            self.assertEqual(sorted(routines[n] - ran), [], f"passo de {n} que não rodou")
+        self.assertEqual([(f["scenario"], f["title"], f.get("detail")) for f in rep["findings"] if f["scenario"] in names], [])
+        self.assertEqual([f["title"] for f in rep["findings"] if f["category"] == "accounts"], [])
+        # The sale: the run's exceptions of the policy are gone; the price below the seller's limit was approved by
+        # someone else; the short order ended cancelled.
+        self.assertEqual(self.count("sales.fulfillment_rule r JOIN base.party c ON c.id = r.customer_id",
+                                    f"c.name = 'Cliente Simulado {tag}'"), 0)
+        self.assertEqual(psql(f"SELECT string_agg(o.price_approval || ':' || o.created_by, ',') FROM sales.sales_order o "
+                              f"JOIN sales.sales_order_item i ON i.order_id = o.id JOIN base.product p ON p.id = i.product_id "
+                              f"WHERE p.code = 'SIM{tag}A' AND o.price_approval <> 'none'"), "approved:sim_vendedor")
+        self.assertEqual(psql(f"SELECT string_agg(DISTINCT o.status, ',') FROM sales.sales_order o JOIN sales.sales_order_item i "
+                              f"ON i.order_id = o.id JOIN base.product p ON p.id = i.product_id WHERE p.code = 'SIM{tag}F'"), "CANCELLED")
+        # Purchasing: the invoice above the tolerance was accepted by another person; the company's setting is as it was;
+        # the run's replenishment rule is gone and its warehouse holds what was counted.
+        self.assertEqual(psql(f"SELECT string_agg(status || ':' || (decided_by <> created_by), ',') FROM supply.supplier_invoice "
+                              f"WHERE number = 'NF{tag}'"), "accepted:true")
+        self.assertEqual(psql("SELECT supplier_invoice FROM supply.policy WHERE id = 1"), invoice_policy)
+        self.assertEqual(self.count("supply.replenishment_rule r JOIN inventory.warehouse w ON w.id = r.warehouse_id",
+                                    f"w.code = 'SIM{tag}W'"), 0)
+        self.assertEqual(psql(f"SELECT sum(m.quantity)::int FROM inventory.stock_movement m JOIN inventory.warehouse w "
+                              f"ON w.id = m.warehouse_id WHERE w.code = 'SIM{tag}W'"), "2")
+        # The shop floor: the planned order reported, delivered and closed; nothing planned is left; the forecast cleared.
+        self.assertEqual(self.count("production.work_order o JOIN base.product p ON p.id = o.product_id",
+                                    f"p.code = 'SIM{tag}M' AND o.status = 'closed' AND o.suggestion_id IS NOT NULL"), 1)
+        self.assertEqual(self.count("production.work_order o JOIN base.product p ON p.id = o.product_id",
+                                    f"p.code = 'SIM{tag}M' AND o.status = 'planned'"), 0)
+        self.assertEqual(self.count("production.forecast f JOIN base.product p ON p.id = f.product_id", f"p.code = 'SIM{tag}M'"), 0)
+
     def test_t_067_16_the_visit_opens_every_query_of_the_menu_with_the_runs_data(self):
         with open(os.path.join(REPO, "priv", "programs", "simulation.scenario.py"), encoding="utf-8") as f:
             src = f.read()

@@ -650,6 +650,192 @@ def ficha(state, s, r):
     ]
 
 
+def monday(offset=0):
+    d = datetime.date.today() + datetime.timedelta(days=offset)
+    return (d - datetime.timedelta(days=d.weekday())).isoformat()
+
+
+def atendimento(state, s, r):
+    """T-067-17 (D9, D14): the sale beyond the happy path, once a night, on items of the run. The administrator keeps
+    two exceptions of the fulfillment policy for the run's customer (an item held until it arrives, another accepted
+    short) and asks which rule applies; the held order is released when the stock comes in; the short one is supplied by
+    a purchase, cancelled, reopened and cancelled again. A price below the seller's limit waits for the price keeper;
+    the order is invoiced, the invoice cancelled and issued again. A service order answers its checklist, is invoiced,
+    the invoice cancelled and issued again, and the manager sees the technician's route. The exceptions go at the end."""
+    u = state["setup"]
+    tag, cust = u["tag"], u["customer"]
+    auto = state.get("flows_on")
+    held, short = f"SIM{tag}H", f"SIM{tag}F"
+    num = lambda key: s[key]["number"]                                           # noqa: E731
+    os_ = lambda: s["service_order"].get("number") or s["service_order"].get("order")   # noqa: E731
+
+    def rules():
+        return [x["id"] for x in ana.sql("SELECT r.id FROM sales.fulfillment_rule r JOIN base.product p ON p.id = r.product_id "
+                                         "WHERE r.customer_id = $1 AND p.code = ANY($2) ORDER BY r.id", cust, [held, short])]
+
+    steps = [
+        run("admin", "base.save_product", {"code": held, "description": f"Item sob encomenda simulado {tag}", "price": "40"}),
+        run("admin", "base.save_product", {"code": short, "description": f"Item em falta simulado {tag}", "price": "40"}),
+        run("admin", "sales.fulfillment_policy", {"action": "rule", "customer": cust, "product": held, "mode": "hold",
+                                                  "note": f"simulação {tag}: reter até chegar"}),
+        run("admin", "sales.fulfillment_policy", {"action": "rule", "customer": cust, "product": short, "mode": "accept",
+                                                  "note": f"simulação {tag}: aceitar com falta"}),
+        run("admin", "sales.fulfillment_policy", {"action": "test", "customer": cust, "product": held}),
+        # held until the stock arrives, then released
+        run("vendedor", "sales.create_order", {"customer": cust, "items": [{"product": held, "quantity": 2}]}, "held"),
+        run("almoxarife", "inventory.stock_in", {"product": held, "quantity": 2, "warehouse": "CENTRAL", "unit_cost": "15"}),
+        lambda: run("admin", "sales.release_held", {"orders": [num("held")]}),
+        # accepted short, supplied by a purchase, cancelled, reopened and cancelled for good
+        run("vendedor", "sales.create_order", {"customer": cust, "items": [{"product": short, "quantity": 3}]}, "short"),
+        lambda: run("vendedor", "sales.supply_order", {"number": num("short"), "kind": "purchase"}),
+        lambda: run("vendedor", "sales.cancel_order", {"number": num("short")}),
+        lambda: run("vendedor", "sales.reopen_order", {"number": num("short")}),
+        lambda: run("vendedor", "sales.cancel_order", {"number": num("short")}),
+        # a price below the seller's limit (10 %, migration 113): the price keeper approves it
+        run("vendedor", "sales.create_order", {"customer": cust, "items": [{"product": u["goods"][0], "quantity": r.randint(1, 3),
+                                                                             "price": "30"}]}, "priced"),
+        lambda: run("precos", "sales.approve_price", {"number": num("priced"), "approve": True}),
+        lambda: run("financeiro", "sales.invoice_order", {"number": num("priced")}),
+        lambda: run("financeiro", "sales.cancel_invoice", {"number": num("priced"), "reason": "simulação: nota com erro"}),
+        lambda: run("financeiro", "sales.invoice_order", {"number": num("priced")}),
+        lambda: pay_doc(f"ORD-{num('priced')}"),
+        # a service order: checklist, invoice cancelled and issued again, the technician's route
+        run("vendedor", "field.open_order", {"customer": cust, "description": "Revisão simulada", "service": u["service"]},
+            "service_order"),
+        lambda: run("gestor", "field.schedule", {"order": os_(), "technician": u["employee"]["id"],
+                                                 "start": free_start(u["employee"]["id"])}),
+        lambda: run("tecnico", "field.start_trip", {"order": os_()}),
+        lambda: run("tecnico", "field.checklist", {"order": os_()}),
+        lambda: run("tecnico", "field.log_work", {"order": os_(), "hours": 1, "km": r.randint(5, 40)}),
+        lambda: run("tecnico", "field.sign_off", {"order": os_(), "signed_by": "Cliente"}),
+        (lambda: probe("OS assinada é faturada sozinha", flow="field", key=str(os_()), code="receipt", statuses=["waiting", "done"]))
+        if auto else (lambda: run("financeiro", "field.invoice_orders", {"orders": [os_()]})),
+        lambda: run("financeiro", "field.cancel_invoice", {"order": os_(), "reason": "simulação: valor errado"}),
+        lambda: run("financeiro", "field.invoice_orders", {"orders": [os_()]}),
+        lambda: pay_doc(f"OS-{os_()}"),
+        run("gestor", "field.route", {"technician": u["employee"]["id"]}),
+    ]
+    remove = lambda: run("admin", "sales.fulfillment_policy", {"action": "remove", "rule": rules()[0]}) if rules() else None  # noqa: E731
+    return steps + [remove, remove]
+
+
+def suprimento(state, s, r):
+    """T-067-17 (D9, D14): purchasing and stock beyond the happy path, once a night, in a warehouse of the run. The
+    stock keeper opens the warehouse; the buyer keeps a replenishment rule there, lets the suggestion create the request
+    and cancels it, and removes the rule. With the supplier's invoice matched against what was received (the company's
+    setting saved first and restored at the end, L-053), a purchase gets its date confirmed, is received, and the
+    invoice above the tolerance waits until the finance persona accepts the difference; another purchase order is
+    cancelled. A return goes to quarantine and is released; the run's warehouse is counted."""
+    u = state["setup"]
+    tag, cust, item = u["tag"], u["customer"], u["goods"][0]
+    wh = f"SIM{tag}W"
+    auto = state.get("flows_on")
+    req = lambda key: s[key]["number"]                                           # noqa: E731
+
+    def po(key):
+        return ana.sql_value("SELECT max(o.number) FROM supply.purchase_order o JOIN supply.purchase_order_line l ON l.order_id = o.id "
+                             "JOIN supply.purchase_request q ON q.id = l.request_id WHERE q.number = $1", req(key))
+
+    def order_of(key):
+        steps = [run("comprador", "supply.request_purchase", {"reason": f"simulação {tag}", "product": item, "quantity": r.randint(5, 10)},
+                     key),
+                 lambda: run("aprovador", "supply.approve_request", {"request": req(key)})]
+        if auto:
+            return steps + [lambda: probe("compra aprovada vira ordem de compra sozinha", flow="purchase", key=str(req(key)),
+                                          code="order", statuses=["done"])]
+        return steps + [lambda: run("comprador", "supply.create_orders", {"requests": [req(key)]})]
+
+    def received():
+        return ana.sql_value("SELECT sum(r.total) FROM supply.receipt r JOIN supply.purchase_order o ON o.id = r.order_id "
+                             "WHERE o.number = $1 AND r.invoice_id IS NULL AND r.bill_id IS NULL", po("bought"))
+
+    def pending():
+        return ana.sql_value("SELECT i.id FROM supply.supplier_invoice i JOIN supply.purchase_order o ON o.id = i.order_id "
+                             "WHERE o.number = $1 AND i.status = 'pending' ORDER BY i.id DESC LIMIT 1", po("bought"))
+
+    return [
+        run("almoxarife", "inventory.save_warehouse", {"code": wh, "description": f"Depósito simulado {tag}"}),
+        run("comprador", "supply.save_replenishment_rule", {"product": item, "warehouse": wh, "min_qty": 10, "max_qty": 50}),
+        run("comprador", "supply.suggest_replenishment", {"warehouse": wh, "create": True}, "replenish"),
+        lambda: run("comprador", "supply.cancel", {"kind": "request", "number": s["replenish"]["requests"][0],
+                                                   "reason": "simulação: reposição já combinada"}) if s["replenish"].get("requests") else None,
+        run("comprador", "supply.save_replenishment_rule", {"product": item, "warehouse": wh, "min_qty": 10, "max_qty": 50,
+                                                            "remove": True}),
+        # the supplier's invoice matched against what was received
+        run("admin", "supply.settings", {}, "purchasing"),
+        run("admin", "supply.settings", {"supplier_invoice": "match"}),
+        *order_of("bought"),
+        lambda: run("comprador", "supply.confirm_delivery_date", {"order": po("bought"), "promised_date": today(5)}),
+        lambda: run("almoxarife", "supply.receive", {"order": po("bought")}),
+        lambda: run("comprador", "supply.register_invoice", {"order": po("bought"), "number": f"NF{tag}",
+                                                             "amount": str(round(float(received()) * 1.2 + 50, 2))}) if received() else None,
+        lambda: run("financeiro", "supply.invoices", {"id": pending(), "decision": "accept"}) if pending() else None,
+        lambda: run("admin", "supply.settings", {"supplier_invoice": s["purchasing"]["policy"]["supplier_invoice"]}),
+        # a purchase order nobody needs any more
+        *order_of("dropped"),
+        lambda: run("admin" if auto else "comprador", "supply.cancel", {"kind": "order", "number": po("dropped"),
+                                                                        "reason": "simulação: cliente desistiu"}) if po("dropped") else None,
+        # a return inspected in quarantine, then the run's warehouse counted
+        run("almoxarife", "logistics.register_return", {"customer": cust, "items": [{"product": item, "quantity": 1}],
+                                                        "reason": "simulação: embalagem avariada", "quarantine": True}),
+        run("almoxarife", "inventory.release_quarantine", {"product": item, "quantity": 1, "decision": "release",
+                                                           "to_warehouse": "CENTRAL", "note": "laudo: sem defeito"}),
+        run("almoxarife", "inventory.count", {"warehouse": wh, "lines": [{"product": item, "counted": 2}]}),
+        run("almoxarife", "inventory.count", {"warehouse": wh, "lines": [{"product": item, "counted": 2}], "note": f"simulação {tag}",
+                                              "confirm": True}),
+    ]
+
+
+def fabrica(state, s, r):
+    """T-067-17 (D9, D14): planning and the shop floor, once a night, on the run's made item. The production persona
+    keeps a resource and the item's routing, a forecast (one week by the item, another on the grid), plans in the run's
+    own scenario and approves only the run's suggestions; the order reports its operation, is delivered and closed; an
+    order nobody needs is cancelled; the forecast is cleared at the end, so no other plan sees it."""
+    u = state["setup"]
+    tag, made = u["tag"], u["made"]
+    res, scenario = f"SIM{tag}R", f"sim{tag}"
+    week1, week2 = monday(7), monday(14)
+
+    def suggestions():
+        return [x["id"] for x in ana.sql("SELECT s.id FROM production.suggestion s JOIN base.product p ON p.id = s.product_id "
+                                         "WHERE s.scenario = $1 AND s.status = 'open' AND p.code = $2 ORDER BY s.id", scenario, made)]
+
+    def status(order):
+        return ana.sql_value("SELECT status FROM production.work_order WHERE number = $1", order)
+
+    wo = lambda: (s.get("approved") or {}).get("orders", [None])[0]              # noqa: E731
+    return [
+        run("producao", "production.save_resource", {"code": res, "name": f"Bancada simulada {tag}", "kind": "bench",
+                                                      "cost_per_hour": "30"}),
+        run("producao", "production.save_routing", {"product": made, "operations": [
+            {"resource": res, "description": "Montagem", "setup_min": 10, "run_min": 5}]}),
+        run("producao", "production.save_forecast", {"product": made, "weeks": [{"week": week1, "quantity": 400}]}),
+        run("producao", "production.save_forecast_plan", {"start": monday(), "weeks": 4, "product": made,
+                                                          "changes": [{"key": {"product": made}, "values": {week2: "300"}}]}),
+        run("producao", "production.plan", {"scenario": scenario, "horizon_weeks": 4}),
+        lambda: run("producao", "production.approve_suggestions", {"scenario": scenario, "ids": suggestions()}, "approved")
+        if suggestions() else None,
+        lambda: expecting(run("producao", "production.release_order", {"order": wo()}), "INVALID_STATE")
+        if wo() and status(wo()) == "planned" else None,
+        lambda: run("producao", "production.report_operation", {"order": wo(), "seq": 1, "hours": 1, "good_qty": 1})
+        if wo() and status(wo()) in ("released", "in_progress") else None,
+        lambda: expecting(run("almoxarife", "production.issue_components", {"order": wo()}), "NOTHING_TO_ISSUE")
+        if wo() and status(wo()) in ("released", "in_progress") else None,
+        lambda: run("producao", "production.deliver", {"order": wo(), "good_qty": 1, "complete": True})
+        if wo() and status(wo()) in ("released", "in_progress") else None,
+        lambda: run("producao", "production.close_order", {"order": wo()}) if wo() and status(wo()) == "completed" else None,
+        # the plan's other weeks are not needed any more, and neither is an order made by hand
+        *[lambda i=i: run("producao", "production.cancel_order", {"order": s["approved"]["orders"][i], "reason": "simulação: previsão revista"})
+          if len((s.get("approved") or {}).get("orders", [])) > i and status(s["approved"]["orders"][i]) == "planned" else None
+          for i in (1, 2)],
+        run("producao", "production.create_order", {"product": made, "quantity": 2, "warehouse": "CENTRAL", "due_date": today(10)},
+            "dropped"),
+        lambda: run("producao", "production.cancel_order", {"order": s["dropped"]["order"], "reason": "simulação: pedido desistiu"})
+        if status(s["dropped"]["order"]) in ("planned", "released") else None,
+        run("producao", "production.save_forecast_plan", {"start": monday(), "weeks": 4, "product": made,
+                                                          "changes": [{"key": {"product": made}, "values": {week1: "", week2: ""}}]}),
+    ]
+
 def visit(step, expect=()):
     """A read of the visit (T-067-16): a refusal does not stop the visit — it is a finding, unless it is one of the
     business answers the data of the run allows (`expect`, e.g. a company without coordinates)."""
@@ -770,7 +956,7 @@ def consultas(state, s, r):
 
 BUILDERS = {"setup": setup, "venda": venda, "compra": compra, "campo": campo, "producao": producao, "projeto": projeto,
             "estoque": estoque, "cadastro": cadastro, "mes": mes, "fiscal": fiscal, "processo": processo, "ficha": ficha,
-            "consultas": consultas}
+            "atendimento": atendimento, "suprimento": suprimento, "fabrica": fabrica, "consultas": consultas}
 
 
 # ------------------------------------------------------------------ human mistakes (D1)
