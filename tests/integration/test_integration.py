@@ -8864,19 +8864,25 @@ class TestDiskEndurance(Base):
 
     def measure(self, setup, op, n, settle=2.0, trials=2):
         """WAL bytes of one operation: (window − idle × duration) / n, the lowest of the trials. Asynchronous
-        writers (access log 1 s, API usage 10 s, SQL statistics flushed on demand) land inside the window."""
+        writers (access log 1 s, API usage 10 s, SQL statistics flushed on demand) land inside the window.
+        Returns the bytes and the WAL positions of the lowest trial, so a budget that goes over can say what it wrote."""
         best = None
         for _ in range(trials):
             ctx = setup() if setup else None
             self.quiet()
-            a, t0 = wal_bytes(), time.time()
+            a, t0, start = wal_bytes(), time.time(), wal_lsn()
             for i in range(n):
                 op(ctx, i)
             http("POST", "/api/admin/observability/sql/flush", {}, self.token)
             time.sleep(settle)
             got = (wal_bytes() - a - self.idle * (time.time() - t0)) / n
-            best = got if best is None else min(best, got)
-        return max(0, round(best))
+            if best is None or got < best[0]:
+                best = (got, (start, wal_lsn()))
+        return max(0, round(best[0])), best[1]
+
+    @staticmethod
+    def over_budget(spec, value, budget):
+        return value > max(spec["wal_bytes"] * (1 + budget["tolerance"]), spec["wal_bytes"] + budget["floor_bytes"])
 
     # -- operations (D1)
     def run_ok(self, program, params):
@@ -9007,8 +9013,21 @@ class TestDiskEndurance(Base):
             "change_party_watched_other": (self.party_watched_setup, self.party_change, 10, 2.0),
             "receipt_identified": (self.receipt_setup, self.receipt_in, 10, 2.0),
         }
+        windows = {}
         for name, (setup, op, n, settle) in ops.items():
-            got[name] = self.measure(setup, op, n, settle=settle, trials=1 if name == "import_1000_parties" else 2)
+            trials = 1 if name == "import_1000_parties" else 2
+            got[name], windows[name] = self.measure(setup, op, n, settle=settle, trials=trials)
+            spec = self.budget["operations"].get(name)
+            if spec and self.over_budget(spec, got[name], self.budget) and os.environ.get("ANA_DISK_BUDGET") != "write":
+                # L-054: a checkpoint or a background writer inside both windows is not the operation — measure again
+                # (the lowest still wins) and, when it stays over, say what the database wrote before failing.
+                first = got[name]
+                again, window = self.measure(setup, op, n, settle=settle, trials=trials)
+                if again < got[name]:
+                    got[name], windows[name] = again, window
+                print(f"\n  {name} acima do orçamento ({first} B), medido de novo: {again} B", file=sys.stderr, flush=True)
+                if self.over_budget(spec, got[name], self.budget):
+                    print("\n  " + wal_report(*windows[name], f"{name}, {n} operações"), file=sys.stderr, flush=True)
         print("\n  escrita medida (bytes de WAL):", json.dumps(got), file=sys.stderr)
         if os.environ.get("ANA_DISK_BUDGET") == "write":
             b = dict(self.budget)
@@ -9028,7 +9047,7 @@ class TestDiskEndurance(Base):
             over.append(f"sistema ocioso: {got['idle_wal_bytes_per_hour']} B/h, orçamento {self.budget['idle_wal_bytes_per_hour']} B/h "
                         f"(+{round(100 * (got['idle_wal_bytes_per_hour'] / self.budget['idle_wal_bytes_per_hour'] - 1))}%)")
         for k, spec in self.budget["operations"].items():
-            if got[k] > max(spec["wal_bytes"] * (1 + tol), spec["wal_bytes"] + self.budget["floor_bytes"]):
+            if self.over_budget(spec, got[k], self.budget):
                 over.append(f"{spec['label']}: {got[k]} B, orçamento {spec['wal_bytes']} B "
                             f"(+{round(100 * (got[k] / spec['wal_bytes'] - 1))}%)")
         self.assertEqual(over, [], f"escrita acima do orçamento (tolerância {round(tol * 100)}%): " + "; ".join(over))
