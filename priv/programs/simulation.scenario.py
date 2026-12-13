@@ -227,24 +227,25 @@ def projeto(state, s, r):
              run("gestor", "projects.allocate", {"project": code, "activity": "1", "employee": u["employee"]["id"], "hours": hours,
                                                  "week": today()}),
              run("gestor", "projects.approve_plan", {"project": code, "low_margin_justification": "projeto do uso simulado"}),
-             lambda: log_hours(s, code, u["employee"]["id"], hours),
+             lambda: log_hours(code, u["employee"]["id"], hours),
              lambda: run("gestor", "projects.approve_time", {"project": code}) if s.get("logged") else None,
              lambda: run("financeiro", "projects.invoice_project", {"project": code}, "invoice") if s.get("logged") else None,
              lambda: pay_bill(s["invoice"].get("bill")) if s.get("logged") else None]
     return steps
 
 
-def log_hours(s, code, employee, hours):
+def log_hours(code, employee, hours, task="1", save="logged"):
     """The manager logs only what still fits in the employee's day (24 h, the product's rule): several simulated projects
-    share the same employee. A day already full logs nothing — and nothing is approved or invoiced for it (issue #41)."""
+    share the same employee. A day already full logs nothing — and nothing is approved or invoiced for it (issue #41).
+    What was logged is saved by the step (`save`): the plan is built again at every step, so a mark set here would be
+    gone by the next one (L-057)."""
     used = ana.sql_value("SELECT COALESCE(sum(hours), 0) FROM projects.time_entry WHERE employee_id = $1 AND entry_date = $2 "
                          "AND status <> 'rejected'", employee, datetime.date.today())
     fits = min(hours, int(24 - used))
-    s["logged"] = fits > 0
-    if not s["logged"]:
+    if fits <= 0:
         return None
-    return run("gestor", "projects.log_time", {"project": code, "task": "1", "hours": fits, "description": "trabalho simulado",
-                                               "employee": employee})
+    return run("gestor", "projects.log_time", {"project": code, "task": task, "hours": fits, "description": "trabalho simulado",
+                                               "employee": employee}, save)
 
 
 def pay_bill(bill):
@@ -842,6 +843,84 @@ def fabrica(state, s, r):
                                                           "changes": [{"key": {"product": made}, "values": {week1: "", week2: ""}}]}),
     ]
 
+def projetos(state, s, r):
+    """T-067-17 (D9, D14): a project from start to end, once a night, on records of the run. The administrator keeps a
+    rate profile and a project template, and saves the company's project policy as it is (read first, L-053); the
+    manager applies the template, marks the deliverable, plans the allocation week by week, the planned expense, a risk
+    (opened and closed), a what-if scenario (saved and removed) and two milestones, and approves the plan; hours are
+    logged (one entry deleted), the deliverable is done and accepted for the customer (its milestone completes), the
+    other milestone is completed by hand, a scope change goes from the request to the customer's approval, an expense is
+    posted; the finance persona invoices, cancels the invoice and issues it again; the manager writes the status report;
+    an absence is registered and removed; the month's labor appropriation is only previewed — run for real, and invoicing
+    every project at once, act on the whole company."""
+    u = state["setup"]
+    tag, cust, emp = u["tag"], u["customer"], u["employee"]["id"]
+    code, prof, tpl = f"N{tag}{state.get('instance', 0)}"[:20], f"SIM{tag}", f"SIM{tag}"
+    absence = lambda: ana.sql_value("SELECT id FROM projects.absence WHERE employee_id = $1 AND from_date = $2 "   # noqa: E731
+                                    "ORDER BY id DESC LIMIT 1", emp, datetime.date.fromisoformat(today(30)))
+    return [
+        run("admin", "projects.save_profile", {"code": prof, "description": f"Engenharia simulada {tag}", "hourly_rate": "150"}),
+        run("admin", "projects.save_template", {"code": tpl, "name": f"Placa simulada {tag}", "items": [
+            {"code": "1", "kind": "phase", "name": "Projeto da placa"},
+            {"code": "1.1", "parent": "1", "name": "Esquema elétrico", "profile": prof, "planned_hours": 8,
+             "deliverable": "Esquema elétrico"},
+            {"code": "1.2", "parent": "1", "name": "Leiaute da placa", "profile": prof, "planned_hours": 8, "predecessors": ["1.1"]}]}),
+        run("admin", "projects.save_policy", {}, "project_policy"),
+        lambda: run("admin", "projects.save_policy", dict(s["project_policy"])),                  # as it is
+        run("admin", "projects.save_project", {"code": code, "name": f"Projeto completo simulado {code}", "customer": cust,
+                                                "billing": "mixed", "manager": state["personas"]["gestor"]["username"]}),
+        run("gestor", "projects.apply_template", {"project": code, "template": tpl}),
+        run("gestor", "projects.save_activity", {"project": code, "code": "1.1", "deliverable": "Esquema elétrico",
+                                                 "acceptance_criteria": "revisado pelo cliente", "client_visible": True}),
+        run("gestor", "projects.allocate", {"project": code, "activity": "1.1", "employee": emp, "hours": 6, "week": today()}),
+        run("gestor", "projects.save_allocation_plan", {"project": code, "start": monday(), "weeks": 3, "changes": [
+            {"key": {"who": f"e:{emp}", "activity": "1.2"}, "values": {monday(7): "4"}}]}),
+        run("gestor", "projects.save_planned_expense", {"project": code, "description": "Placas do protótipo", "kind": "pcb",
+                                                        "amount": "300", "expected_date": today(10)}),
+        run("gestor", "projects.save_risk", {"project": code, "kind": "risk", "title": "Atraso do fornecedor de placas",
+                                             "probability": 3, "impact": 4, "action_plan": "segundo fornecedor cotado",
+                                             "due_date": today(14)}, "risk"),
+        lambda: run("gestor", "projects.save_risk", {"project": code, "id": s["risk"]["id"], "status": "closed"}),
+        run("gestor", "projects.save_scenario", {"project": code, "name": f"Atraso {tag}", "hours_pct": 10, "delay_weeks": 2}),
+        run("gestor", "projects.save_scenario", {"project": code, "name": f"Atraso {tag}", "remove": True}),
+        run("gestor", "projects.save_milestone", {"project": code, "description": "Entrega do esquema", "amount": "1000",
+                                                  "due_date": today(7), "activity": "1.1"}),
+        run("gestor", "projects.save_milestone", {"project": code, "description": "Sinal", "amount": "500"}, "signal"),
+        run("gestor", "projects.approve_plan", {"project": code, "low_margin_justification": "projeto do uso simulado"}),
+        # the work: hours (one entry logged by mistake and deleted), the deliverable done and accepted for the customer
+        lambda: log_hours(code, emp, 2, task="1.1"),
+        lambda: log_hours(code, emp, 1, task="1.1", save="wrong"),
+        lambda: run("gestor", "projects.delete_time_entry", {"id": s["wrong"]["id"]}) if s.get("wrong") else None,
+        run("gestor", "projects.update_progress", {"project": code, "activity": "1.1", "status": "done", "percent": 100,
+                                                   "note": "esquema revisado"}),
+        run("gestor", "projects.client_approvals", {"action": "accept_deliverable", "project": code, "activity": "1.1",
+                                                    "customer": cust, "comment": "aprovado na reunião"}),
+        lambda: run("gestor", "projects.complete_milestone", {"id": s["signal"]["id"]}),
+        # a scope change, from the request to the customer's approval
+        run("gestor", "projects.scope_change", {"project": code, "action": "request", "title": "Segunda revisão da placa",
+                                                "description": "o cliente pediu um conector a mais"}, "change"),
+        lambda: run("gestor", "projects.scope_change", {"project": code, "action": "estimate", "number": s["change"]["number"],
+                                                        "est_hours": 10, "est_amount": "1500", "est_days": 5}),
+        lambda: run("gestor", "projects.scope_change", {"project": code, "action": "approve_internal", "number": s["change"]["number"]}),
+        lambda: run("gestor", "projects.client_approvals", {"action": "approve_change", "project": code,
+                                                            "number": s["change"]["number"], "customer": cust}),
+        run("gestor", "projects.post_expense", {"project": code, "kind": "supplies", "description": "Solda e fluxo",
+                                                "unit_cost": "50", "rebillable": True, "markup_pct": 10}),
+        lambda: run("gestor", "projects.approve_time", {"project": code}) if s.get("logged") else None,
+        # the invoice: issued, cancelled, issued again and paid
+        run("financeiro", "projects.invoice_project", {"project": code}, "invoice"),
+        lambda: run("financeiro", "projects.cancel_invoice", {"number": s["invoice"]["number"], "reason": "simulação: valor errado"}),
+        run("financeiro", "projects.invoice_project", {"project": code}, "invoice_again"),
+        lambda: pay_bill(s["invoice_again"].get("bill")),
+        run("gestor", "projects.status_report", {"project": code, "days": 7}),
+        # people: an absence registered and removed; the month's labor appropriation previewed
+        run("admin", "projects.save_availability", {"employee": emp, "absence_from": today(30), "absence_to": today(32),
+                                                    "kind": "training"}),
+        lambda: run("admin", "projects.save_availability", {"employee": emp, "remove_absence": absence()}) if absence() else None,
+        run("admin", "projects.appropriate_labor", {"month": today()}),
+    ]
+
+
 def visit(step, expect=()):
     """A read of the visit (T-067-16): a refusal does not stop the visit — it is a finding, unless it is one of the
     business answers the data of the run allows (`expect`, e.g. a company without coordinates)."""
@@ -962,7 +1041,8 @@ def consultas(state, s, r):
 
 BUILDERS = {"setup": setup, "venda": venda, "compra": compra, "campo": campo, "producao": producao, "projeto": projeto,
             "estoque": estoque, "cadastro": cadastro, "mes": mes, "fiscal": fiscal, "processo": processo, "ficha": ficha,
-            "atendimento": atendimento, "suprimento": suprimento, "fabrica": fabrica, "consultas": consultas}
+            "atendimento": atendimento, "suprimento": suprimento, "fabrica": fabrica, "projetos": projetos,
+            "consultas": consultas}
 
 
 # ------------------------------------------------------------------ human mistakes (D1)

@@ -12561,6 +12561,36 @@ class TestUsageSimulation(Base):
                                     f"p.code = 'SIM{tag}M' AND o.status = 'planned'"), 0)
         self.assertEqual(self.count("production.forecast f JOIN base.product p ON p.id = f.product_id", f"p.code = 'SIM{tag}M'"), 0)
 
+    def test_t_067_17_a_project_from_start_to_end_runs_every_night(self):
+        with open(os.path.join(REPO, "priv", "programs", "simulation.scenario.py"), encoding="utf-8") as f:
+            routines = set(re.findall(r'run\(\s*[^,]+,\s*"([a-z_]+\.[a-z_]+)"', builder_body(f.read(), "projetos")))
+        policy = psql("SELECT row(target_margin_pct, min_margin_pct, overhead_pct)::text FROM projects.policy WHERE id = 1")
+        rep = self.simulate(seed=67117, per_day=2)
+        self.assertEqual(rep["status"], "done", rep.get("reason"))
+        tag = str(rep["id"] % 100000)
+        code = f"N{tag}0"
+        # L-055: the findings first — a step that failed stops the scenario, and the finding says why.
+        self.assertEqual([(f["title"], f.get("detail")) for f in rep["findings"] if f["scenario"] == "projetos"], [])
+        steps = [s for s in rep["steps"] if s["scenario"] == "projetos"]
+        self.assertEqual(sorted(routines - {s["program"] for s in steps}), [], "passo do projeto que não rodou")
+        self.assertEqual([f["title"] for f in rep["findings"] if f["category"] == "accounts"], [])
+        project = f"(SELECT id FROM projects.project WHERE code = '{code}')"
+        # The invoice was cancelled and issued again, with both milestones (one accepted by the customer, one by hand).
+        self.assertEqual(psql(f"SELECT string_agg(status, ',' ORDER BY id) FROM projects.invoice WHERE project_id = {project}"),
+                         "cancelled,issued")
+        self.assertEqual(self.count("projects.milestone", f"project_id = {project} AND status = 'invoiced'"), 2)
+        self.assertEqual(self.count("projects.deliverable_acceptance a JOIN projects.task t ON t.id = a.task_id",
+                                    f"t.project_id = {project} AND a.decision = 'accepted'"), 1)
+        # The scope change went all the way; the risk is closed, the what-if gone, the absence removed.
+        self.assertEqual(psql(f"SELECT string_agg(status, ',') FROM projects.scope_change WHERE project_id = {project}"), "approved")
+        self.assertEqual(psql(f"SELECT string_agg(status, ',') FROM projects.risk WHERE project_id = {project}"), "closed")
+        self.assertEqual(self.count("projects.scenario", f"project_id = {project}"), 0)
+        self.assertEqual(self.count("projects.absence a JOIN projects.employee e ON e.id = a.employee_id",
+                                    f"e.name = 'Técnico Simulado {tag}'"), 0)
+        # The company's project policy is as it was (saved as it is).
+        self.assertEqual(psql("SELECT row(target_margin_pct, min_margin_pct, overhead_pct)::text FROM projects.policy WHERE id = 1"),
+                         policy)
+
     def test_t_067_16_the_visit_opens_every_query_of_the_menu_with_the_runs_data(self):
         with open(os.path.join(REPO, "priv", "programs", "simulation.scenario.py"), encoding="utf-8") as f:
             src = f.read()
