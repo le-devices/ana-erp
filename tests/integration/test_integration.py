@@ -12591,6 +12591,29 @@ class TestUsageSimulation(Base):
         self.assertEqual(psql("SELECT row(target_margin_pct, min_margin_pct, overhead_pct)::text FROM projects.policy WHERE id = 1"),
                          policy)
 
+    def test_t_067_17_the_features_across_the_pipelines_run_every_night(self):
+        with open(os.path.join(REPO, "priv", "programs", "simulation.scenario.py"), encoding="utf-8") as f:
+            routines = set(re.findall(r'run\(\s*[^,]+,\s*"([a-z_]+\.[a-z_]+)"', builder_body(f.read(), "transversal")))
+        geo = psql("SELECT row(road_factor, avg_speed_kmh, geocoder_connector)::text FROM base.geo_policy WHERE id = 1")
+        rep = self.simulate(seed=67217, per_day=2)
+        self.assertEqual(rep["status"], "done", rep.get("reason"))
+        tag = str(rep["id"] % 100000)
+        # L-055: the findings first — a step that failed stops the scenario, and the finding says why.
+        self.assertEqual([(f["title"], f.get("detail")) for f in rep["findings"] if f["scenario"] == "transversal"], [])
+        steps = [s for s in rep["steps"] if s["scenario"] == "transversal"]
+        self.assertEqual(sorted(routines - {s["program"] for s in steps}), [], "passo dos recursos transversais que não rodou")
+        # Nothing of the run stays in force: the company's field off, the what-if scenarios gone, the distances as they were.
+        self.assertEqual(self.count("master.custom_field", "name = 'sim_doc' AND active"), 0)
+        self.assertEqual(self.count("scenario.scenario", f"name LIKE '%simulados {tag}' OR name LIKE '%item SIM{tag}A%'"), 0)
+        self.assertEqual(psql("SELECT row(road_factor, avg_speed_kmh, geocoder_connector)::text FROM base.geo_policy WHERE id = 1"), geo)
+        # What the run kept is its own: the factors of its items and the bank of its supplier.
+        self.assertEqual(self.count("carbon.factor", f"source = 'simulação {tag}'"), 2)
+        self.assertEqual(self.count("base.party_bank b JOIN base.party p ON p.id = b.party_id",
+                                    f"p.name = 'Fornecedor Simulado {tag}'"), 1)
+        # Every routine of the menu or that writes is in a scenario or in an exception with its reason (D14): none planned.
+        with open(os.path.join(REPO, "tests", "fixtures", "simulation_exceptions.json"), encoding="utf-8") as f:
+            self.assertEqual([k for k, v in json.load(f).items() if "planejado" in v], [])
+
     def test_t_067_16_the_visit_opens_every_query_of_the_menu_with_the_runs_data(self):
         with open(os.path.join(REPO, "priv", "programs", "simulation.scenario.py"), encoding="utf-8") as f:
             src = f.read()
