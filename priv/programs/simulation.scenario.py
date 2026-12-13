@@ -926,9 +926,10 @@ def transversal(state, s, r):
     company's own on sales orders is switched on, filled on the run's order and switched off; the order's PDF is made
     and a download link created (not sent). The administrator keeps an emission factor for the run's item, imports
     another, refreshes the totals and previews a recalculation; saves the distance settings as they are (read first,
-    L-053); reads the sales pipeline and simulates the condition of one of its steps. The buyer keeps the bank details
-    of the run's supplier. The finance persona builds a what-if scenario (shocks added and one dropped), watches it,
-    recalculates it and stops watching, asks a question the assistant would turn into shocks, and removes both.
+    L-053); reads the sales pipeline and simulates the condition of one of its steps; and keeps the bank details of the
+    run's supplier (confidential: only the administrator changes them, L-059). The finance persona builds a what-if
+    scenario (shocks added and one dropped), watches it, recalculates it and stops watching, asks a question the
+    assistant would turn into shocks, and removes both.
     Geocoding, the connectors' templates and the automation's action call outside systems or are called by the core:
     the battery covers them."""
     u = state["setup"]
@@ -956,7 +957,7 @@ def transversal(state, s, r):
         # the distance settings as they are, the supplier's bank, the sales pipeline read and simulated
         run("admin", "base.geo_settings", {}, "geo"),
         lambda: run("admin", "base.geo_settings", {"road_factor": s["geo"]["road_factor"], "avg_speed_kmh": s["geo"]["avg_speed_kmh"]}),
-        run("comprador", "base.save_party_bank", {"party": sup, "bank": "001", "branch": "1234", "account": f"{tag}-0",
+        run("admin", "base.save_party_bank", {"party": sup, "bank": "001", "branch": "1234", "account": f"{tag}-0",
                                                   "kind": "checking", "main": True}),
         run("admin", "flows.configure", {"flow": "sales"}),
         lambda: run("admin", "flows.step_condition", {"flow": "sales", "step": step(), "simulate": True}) if step() else None,
