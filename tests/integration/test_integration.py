@@ -4624,6 +4624,21 @@ class TestCustomerDocuments(Base):
         except urllib.error.HTTPError as e:
             self.assertEqual(e.code, 410)
 
+    def test_h_037_02_the_seller_sends_the_link_and_revokes_it(self):
+        """Spec 037 (H2), found by the usage simulation (T-067-17): the seller — staff, not who manages the folder —
+        creates the download link of a customer's order and revokes it; another staff member does not revoke it."""
+        o = self.ok("sales.create_order", customer=self.b, items=[{"product": self.item, "quantity": 1}])
+        _, seller = new_user("user")
+        s, c, _ = self.run_program("docs.share_link", {"kind": "order", "key": str(o["number"]), "max_downloads": 1}, token=seller)
+        self.assertEqual(s, 200, c)
+        r = c.get("result") or self.fail(c)
+        path = r["url"][r["url"].index("/share/"):]
+        with urllib.request.urlopen(URL + path, timeout=30) as resp:
+            self.assertTrue(resp.read().startswith(b"%PDF"))
+        _, other = new_user("user")
+        self.assertEqual(http("DELETE", f"/api/files/links/{r['link']}", token=other)[0], 403)
+        self.assertEqual(http("DELETE", f"/api/files/links/{r['link']}", token=seller)[0], 200)
+
     def test_rf_037_05_public_address_set_by_admin(self):
         s, company, _ = http("GET", "/api/admin/company", token=self.token)
         self.assertEqual(s, 200, company)
