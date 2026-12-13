@@ -12428,8 +12428,8 @@ class TestUsageSimulation(Base):
         rep = self.simulate(seed=67010, per_day=2)
         self.assertEqual(rep["status"], "done", rep.get("reason"))
         month = [s for s in rep["steps"] if s["scenario"] == "mes"]
-        self.assertEqual(sorted(routines - {s["program"] for s in month}), [], "passo do mês que não rodou")
         self.assertEqual([(f["title"], f.get("detail")) for f in rep["findings"] if f["scenario"] == "mes"], [])
+        self.assertEqual(sorted(routines - {s["program"] for s in month}), [], "passo do mês que não rodou")
         self.assertEqual([f["title"] for f in rep["findings"] if f["category"] == "accounts"], [])      # the books still close
         self.assertIn("contador", {s["persona"] for s in month})
         tag = str(rep["id"] % 100000)
@@ -12459,8 +12459,8 @@ class TestUsageSimulation(Base):
             body = builder_body(src, name)
             routines = set(re.findall(r'run\(\s*[^,]+,\s*"([a-z_]+\.[a-z_]+)"', body))
             steps = [s for s in rep["steps"] if s["scenario"] == name]
-            self.assertEqual(sorted(routines - {s["program"] for s in steps}), [], f"passo de {name} que não rodou")
             self.assertEqual([(f["title"], f.get("detail")) for f in rep["findings"] if f["scenario"] == name], [])
+            self.assertEqual(sorted(routines - {s["program"] for s in steps}), [], f"passo de {name} que não rodou")
         self.assertEqual([f["title"] for f in rep["findings"] if f["category"] == "accounts"], [])
         self.assertIn("fiscal", {s["persona"] for s in rep["steps"] if s["scenario"] == "fiscal"})
         # Four eyes: the tax officer filled and sent the norm, another person approved it.
@@ -12488,8 +12488,8 @@ class TestUsageSimulation(Base):
         self.assertEqual(rep["status"], "done", rep.get("reason"))
         tag = str(rep["id"] % 100000)
         steps = [s for s in rep["steps"] if s["scenario"] == "ficha"]
-        self.assertEqual(sorted(routines - {s["program"] for s in steps}), [], "passo da ficha que não rodou")
         self.assertEqual([(f["title"], f.get("detail")) for f in rep["findings"] if f["scenario"] == "ficha"], [])
+        self.assertEqual(sorted(routines - {s["program"] for s in steps}), [], "passo da ficha que não rodou")
         self.assertEqual([f["title"] for f in rep["findings"] if f["category"] == "accounts"], [])
         # Four eyes on the sheet: the price keeper asked, another person approved; the company's setting is as it was.
         self.assertEqual(psql(f"SELECT string_agg(r.status || ':' || r.requested_by || ':' || (r.decided_by <> r.requested_by), ',') "
@@ -12521,10 +12521,11 @@ class TestUsageSimulation(Base):
         rep = self.simulate(seed=67017, per_day=2)
         self.assertEqual(rep["status"], "done", rep.get("reason"))
         tag = str(rep["id"] % 100000)
+        # L-055: the findings first — a step that failed stops its scenario, and the finding says why the rest did not run.
+        self.assertEqual([(f["scenario"], f["title"], f.get("detail")) for f in rep["findings"] if f["scenario"] in names], [])
         for n in names:
             ran = {s["program"] for s in rep["steps"] if s["scenario"] == n}
             self.assertEqual(sorted(routines[n] - ran), [], f"passo de {n} que não rodou")
-        self.assertEqual([(f["scenario"], f["title"], f.get("detail")) for f in rep["findings"] if f["scenario"] in names], [])
         self.assertEqual([f["title"] for f in rep["findings"] if f["category"] == "accounts"], [])
         # The sale: the run's exceptions of the policy are gone; the price below the seller's limit was approved by
         # someone else; the short order ended cancelled.
@@ -12592,8 +12593,10 @@ class TestUsageSimulation(Base):
         booking starts after the first one ends instead of clashing with it (SCHEDULE_CONFLICT)."""
         rep = self.simulate(seed=57165)
         self.assertEqual(rep["status"], "done", rep.get("reason"))
-        booked = [s for s in rep["steps"] if s["program"] == "field.schedule"]
-        self.assertEqual(len(booked), 2, [s["program"] for s in rep["steps"]])
+        # L-055: the field scenario's bookings — the night's scenarios book the same technician too (all without clash).
+        self.assertTrue(all(s["ok"] for s in rep["steps"] if s["program"] == "field.schedule"))
+        booked = [s for s in rep["steps"] if s["program"] == "field.schedule" and s["scenario"] == "campo"]
+        self.assertEqual(len(booked), 2, [(s["scenario"], s["program"]) for s in rep["steps"]])
         self.assertTrue(all(s["ok"] for s in booked), booked)
         self.assertLess(booked[0]["params"]["start"], booked[1]["params"]["start"])
         self.assertEqual([f["title"] for f in rep["findings"] if "SCHEDULE_CONFLICT" in f["title"]], [])

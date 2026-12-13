@@ -800,6 +800,11 @@ def fabrica(state, s, r):
         return [x["id"] for x in ana.sql("SELECT s.id FROM production.suggestion s JOIN base.product p ON p.id = s.product_id "
                                          "WHERE s.scenario = $1 AND s.status = 'open' AND p.code = $2 ORDER BY s.id", scenario, made)]
 
+    def first_operation(order):
+        """The order's own numbering of its operations (the routing numbers them 10, 20, …): read, never guessed (L-055)."""
+        return ana.sql_value("SELECT min(x.seq) FROM production.order_operation x JOIN production.work_order o ON o.id = x.order_id "
+                             "WHERE o.number = $1", order)
+
     def status(order):
         return ana.sql_value("SELECT status FROM production.work_order WHERE number = $1", order)
 
@@ -817,7 +822,8 @@ def fabrica(state, s, r):
         if suggestions() else None,
         lambda: expecting(run("producao", "production.release_order", {"order": wo()}), "INVALID_STATE")
         if wo() and status(wo()) == "planned" else None,
-        lambda: run("producao", "production.report_operation", {"order": wo(), "seq": 1, "hours": 1, "good_qty": 1})
+        lambda: run("producao", "production.report_operation", {"order": wo(), "seq": first_operation(wo()), "hours": 1,
+                                                                "good_qty": 1})
         if wo() and status(wo()) in ("released", "in_progress") else None,
         lambda: expecting(run("almoxarife", "production.issue_components", {"order": wo()}), "NOTHING_TO_ISSUE")
         if wo() and status(wo()) in ("released", "in_progress") else None,
