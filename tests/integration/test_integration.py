@@ -12428,8 +12428,8 @@ class TestUsageSimulation(Base):
         rep = self.simulate(seed=67010, per_day=2)
         self.assertEqual(rep["status"], "done", rep.get("reason"))
         month = [s for s in rep["steps"] if s["scenario"] == "mes"]
-        self.assertEqual(sorted(routines - {s["program"] for s in month}), [], "passo do mês que não rodou")
         self.assertEqual([(f["title"], f.get("detail")) for f in rep["findings"] if f["scenario"] == "mes"], [])
+        self.assertEqual(sorted(routines - {s["program"] for s in month}), [], "passo do mês que não rodou")
         self.assertEqual([f["title"] for f in rep["findings"] if f["category"] == "accounts"], [])      # the books still close
         self.assertIn("contador", {s["persona"] for s in month})
         tag = str(rep["id"] % 100000)
@@ -12459,8 +12459,8 @@ class TestUsageSimulation(Base):
             body = builder_body(src, name)
             routines = set(re.findall(r'run\(\s*[^,]+,\s*"([a-z_]+\.[a-z_]+)"', body))
             steps = [s for s in rep["steps"] if s["scenario"] == name]
-            self.assertEqual(sorted(routines - {s["program"] for s in steps}), [], f"passo de {name} que não rodou")
             self.assertEqual([(f["title"], f.get("detail")) for f in rep["findings"] if f["scenario"] == name], [])
+            self.assertEqual(sorted(routines - {s["program"] for s in steps}), [], f"passo de {name} que não rodou")
         self.assertEqual([f["title"] for f in rep["findings"] if f["category"] == "accounts"], [])
         self.assertIn("fiscal", {s["persona"] for s in rep["steps"] if s["scenario"] == "fiscal"})
         # Four eyes: the tax officer filled and sent the norm, another person approved it.
@@ -12488,8 +12488,8 @@ class TestUsageSimulation(Base):
         self.assertEqual(rep["status"], "done", rep.get("reason"))
         tag = str(rep["id"] % 100000)
         steps = [s for s in rep["steps"] if s["scenario"] == "ficha"]
-        self.assertEqual(sorted(routines - {s["program"] for s in steps}), [], "passo da ficha que não rodou")
         self.assertEqual([(f["title"], f.get("detail")) for f in rep["findings"] if f["scenario"] == "ficha"], [])
+        self.assertEqual(sorted(routines - {s["program"] for s in steps}), [], "passo da ficha que não rodou")
         self.assertEqual([f["title"] for f in rep["findings"] if f["category"] == "accounts"], [])
         # Four eyes on the sheet: the price keeper asked, another person approved; the company's setting is as it was.
         self.assertEqual(psql(f"SELECT string_agg(r.status || ':' || r.requested_by || ':' || (r.decided_by <> r.requested_by), ',') "
@@ -12511,6 +12511,46 @@ class TestUsageSimulation(Base):
                               f"JOIN base.party p ON p.id = e.party_id WHERE p.name = 'Fornecedor simulado {tag}'"), "approved:true")
         self.assertEqual(self.count("supplier.requirement", f"scope_value = 'SIM{tag}G' AND active"), 0)
         self.assertEqual(self.count("supplier.list_source", f"code = 'sim{tag}' AND active"), 0)
+
+    def test_t_067_17_the_sale_purchasing_stock_and_shop_floor_beyond_the_happy_path_run_every_night(self):
+        with open(os.path.join(REPO, "priv", "programs", "simulation.scenario.py"), encoding="utf-8") as f:
+            src = f.read()
+        names = ("atendimento", "suprimento", "fabrica")
+        routines = {n: set(re.findall(r'run\(\s*[^,]+,\s*"([a-z_]+\.[a-z_]+)"', builder_body(src, n))) for n in names}
+        invoice_policy = psql("SELECT supplier_invoice FROM supply.policy WHERE id = 1")
+        rep = self.simulate(seed=67017, per_day=2)
+        self.assertEqual(rep["status"], "done", rep.get("reason"))
+        tag = str(rep["id"] % 100000)
+        # L-055: the findings first — a step that failed stops its scenario, and the finding says why the rest did not run.
+        self.assertEqual([(f["scenario"], f["title"], f.get("detail")) for f in rep["findings"] if f["scenario"] in names], [])
+        for n in names:
+            ran = {s["program"] for s in rep["steps"] if s["scenario"] == n}
+            self.assertEqual(sorted(routines[n] - ran), [], f"passo de {n} que não rodou")
+        self.assertEqual([f["title"] for f in rep["findings"] if f["category"] == "accounts"], [])
+        # The sale: the run's exceptions of the policy are gone; the price below the seller's limit was approved by
+        # someone else; the short order ended cancelled.
+        self.assertEqual(self.count("sales.fulfillment_rule r JOIN base.party c ON c.id = r.customer_id",
+                                    f"c.name = 'Cliente Simulado {tag}'"), 0)
+        self.assertEqual(psql(f"SELECT string_agg(o.price_approval || ':' || o.created_by, ',') FROM sales.sales_order o "
+                              f"JOIN sales.sales_order_item i ON i.order_id = o.id JOIN base.product p ON p.id = i.product_id "
+                              f"WHERE p.code = 'SIM{tag}A' AND o.price_approval <> 'none'"), "approved:sim_vendedor")
+        self.assertEqual(psql(f"SELECT string_agg(DISTINCT o.status, ',') FROM sales.sales_order o JOIN sales.sales_order_item i "
+                              f"ON i.order_id = o.id JOIN base.product p ON p.id = i.product_id WHERE p.code = 'SIM{tag}F'"), "CANCELLED")
+        # Purchasing: the invoice above the tolerance was accepted by another person; the company's setting is as it was;
+        # the run's replenishment rule is gone and its warehouse holds what was counted.
+        self.assertEqual(psql(f"SELECT string_agg(status || ':' || (decided_by <> created_by), ',') FROM supply.supplier_invoice "
+                              f"WHERE number = 'NF{tag}'"), "accepted:true")
+        self.assertEqual(psql("SELECT supplier_invoice FROM supply.policy WHERE id = 1"), invoice_policy)
+        self.assertEqual(self.count("supply.replenishment_rule r JOIN inventory.warehouse w ON w.id = r.warehouse_id",
+                                    f"w.code = 'SIM{tag}W'"), 0)
+        self.assertEqual(psql(f"SELECT sum(m.quantity)::int FROM inventory.stock_movement m JOIN inventory.warehouse w "
+                              f"ON w.id = m.warehouse_id WHERE w.code = 'SIM{tag}W'"), "2")
+        # The shop floor: the planned order reported, delivered and closed; nothing planned is left; the forecast cleared.
+        self.assertEqual(self.count("production.work_order o JOIN base.product p ON p.id = o.product_id",
+                                    f"p.code = 'SIM{tag}M' AND o.status = 'closed' AND o.suggestion_id IS NOT NULL"), 1)
+        self.assertEqual(self.count("production.work_order o JOIN base.product p ON p.id = o.product_id",
+                                    f"p.code = 'SIM{tag}M' AND o.status = 'planned'"), 0)
+        self.assertEqual(self.count("production.forecast f JOIN base.product p ON p.id = f.product_id", f"p.code = 'SIM{tag}M'"), 0)
 
     def test_t_067_16_the_visit_opens_every_query_of_the_menu_with_the_runs_data(self):
         with open(os.path.join(REPO, "priv", "programs", "simulation.scenario.py"), encoding="utf-8") as f:
@@ -12553,8 +12593,10 @@ class TestUsageSimulation(Base):
         booking starts after the first one ends instead of clashing with it (SCHEDULE_CONFLICT)."""
         rep = self.simulate(seed=57165)
         self.assertEqual(rep["status"], "done", rep.get("reason"))
-        booked = [s for s in rep["steps"] if s["program"] == "field.schedule"]
-        self.assertEqual(len(booked), 2, [s["program"] for s in rep["steps"]])
+        # L-055: the field scenario's bookings — the night's scenarios book the same technician too (all without clash).
+        self.assertTrue(all(s["ok"] for s in rep["steps"] if s["program"] == "field.schedule"))
+        booked = [s for s in rep["steps"] if s["program"] == "field.schedule" and s["scenario"] == "campo"]
+        self.assertEqual(len(booked), 2, [(s["scenario"], s["program"]) for s in rep["steps"]])
         self.assertTrue(all(s["ok"] for s in booked), booked)
         self.assertLess(booked[0]["params"]["start"], booked[1]["params"]["start"])
         self.assertEqual([f["title"] for f in rep["findings"] if "SCHEDULE_CONFLICT" in f["title"]], [])
