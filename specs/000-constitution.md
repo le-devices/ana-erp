@@ -264,3 +264,14 @@ núcleo, no padrão, no verificador), não só o caso. Cada item da fila começa
 lendo o registro e termina com o relatório das lições do item (inclusive
 "nenhuma"). Lições que mudam o jeito de trabalhar viram regra nesta
 constituição ou em `scripts/pending-work.prompt.md`.
+
+## P23. Compatibilidade para trás
+A partir da primeira versão estável, o ANA não quebra quem já depende dele: a API HTTP, as rotinas do catálogo
+(nome, parâmetros, resultado, códigos de erro), a API de programação dos programas (`ana`, `PARAMS`, cabeçalhos,
+bibliotecas), webhooks e eventos, os dados que o usuário guardou (regras, condições, cenários, filtros, favoritos,
+comandos, links), as colunas que os programas leem e a operação (configuração, atualização, cópia de segurança). Toda
+mudança só **acrescenta**; a forma antiga continua funcionando, no máximo marcada obsoleta, com aviso e uso medido.
+Quebrar só quando não houver outra alternativa — segurança, lei, integridade dos dados ou dependência externa
+retirada —, com registro das alternativas descartadas, aprovação do dono do produto, migração automática do que for
+migrável e só numa versão maior. A guarda é automática: um retrato do contrato no repositório, comparado pela bateria
+(spec 085).
