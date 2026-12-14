@@ -12626,12 +12626,14 @@ class TestUsageSimulation(Base):
         steps = [s for s in rep["steps"] if s["scenario"] == "transversal"]
         self.assertEqual(sorted(routines - {s["program"] for s in steps}), [], "passo dos recursos transversais que não rodou")
         # Nothing of the run stays in force: the company's field off, the what-if scenarios gone, the distances as they were.
-        self.assertEqual(self.count("master.custom_field", "name = 'sim_doc' AND active"), 0)
-        self.assertEqual(self.count("scenario.scenario", f"name LIKE '%simulados {tag}' OR name LIKE '%item SIM{tag}A%'"), 0)
+        # Read straight from the database (the scenarios are their owners' and the bank details are confidential: the
+        # SQL of the API does not read them).
+        self.assertEqual(pcount("master.custom_field", "name = 'sim_doc' AND active"), 0)
+        self.assertEqual(pcount("scenario.scenario", f"name LIKE '%simulados {tag}' OR name LIKE '%item SIM{tag}A%'"), 0)
         self.assertEqual(psql("SELECT row(road_factor, avg_speed_kmh, geocoder_connector)::text FROM base.geo_policy WHERE id = 1"), geo)
         # What the run kept is its own: the factors of its items and the bank of its supplier.
-        self.assertEqual(self.count("carbon.factor", f"source = 'simulação {tag}'"), 2)
-        self.assertEqual(self.count("base.party_bank b JOIN base.party p ON p.id = b.party_id",
+        self.assertEqual(pcount("carbon.factor", f"source = 'simulação {tag}'"), 2)
+        self.assertEqual(pcount("base.party_bank b JOIN base.party p ON p.id = b.party_id",
                                     f"p.name = 'Fornecedor Simulado {tag}'"), 1)
         # Every routine of the menu or that writes is in a scenario or in an exception with its reason (D14): none planned.
         with open(os.path.join(REPO, "tests", "fixtures", "simulation_exceptions.json"), encoding="utf-8") as f:
