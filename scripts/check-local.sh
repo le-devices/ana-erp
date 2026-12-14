@@ -14,6 +14,17 @@ CHANGED=$( (git diff --name-only "$BASE"...HEAD; git diff --name-only; git diff 
 fail=0
 step() { printf '\n== %s\n' "$1"; }
 
+# L-062: the machine also runs the NVR and reached 99 °C; no check starts above 75 °C (ANA_CHECK_MAX_C), it waits for
+# the CPU to cool down. Without `sensors` (CI, other machines) it does not wait.
+MAX_C=${ANA_CHECK_MAX_C:-75}
+cpu_c() { sensors 2>/dev/null | awk '/^Package id 0:/ {gsub(/[^0-9.]/, "", $4); print int($4); exit}'; }
+if command -v sensors >/dev/null 2>&1 && [ -n "$(cpu_c)" ]; then
+  while [ "$(cpu_c)" -ge "$MAX_C" ]; do
+    echo "CPU a $(cpu_c) °C (limite $MAX_C °C): esperando esfriar…"
+    sleep 30
+  done
+fi
+
 step "Erlang: compilação, EUnit e dialyzer"
 docker run --rm --cpus 1 -v "$PWD":/app -v "$HOME/.cache/rebar3":/root/.cache/rebar3 -w /app erlang:27 \
   sh -c 'rebar3 compile && rebar3 eunit && rebar3 dialyzer' >/tmp/ana-check-erlang.log 2>&1 \

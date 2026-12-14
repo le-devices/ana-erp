@@ -13,6 +13,7 @@ This module runs last on purpose: it executes programs with hostile text (the st
 
 import concurrent.futures
 import os
+import re
 import sys
 import time
 import unittest
@@ -22,7 +23,10 @@ from common import ROUND, http, snippet  # noqa: E402
 from stack import ACC, ATTACK_NS, bait_name, count_new, ready, run, summary_of  # noqa: E402
 
 PAYLOAD = "ana-sec'\""
-SIGNS = ("42601", "unterminated quoted", "syntax error at or near", "syntax error at end of input")
+# L-063: the SQLSTATE of a syntax error counts only as a whole code — inside an execution id
+# ("…-3d7c42601a39") it is chance, and it made a business refusal (422) look like an injection.
+SIGNS = ("unterminated quoted", "syntax error at or near", "syntax error at end of input")
+SQLSTATE = re.compile(r"(?<![0-9A-Za-z])42601(?![0-9A-Za-z])")
 TEXT_TYPES = {"str", "text", "string", "url", None}
 DEFAULTS = {"int": 1, "decimal": "1", "money": "1", "percent": "1", "bool": False, "date": "2026-01-02",
             "datetime": "2026-01-02T10:00:00", "list": [], "array": [], "dict": {}, "object": {}}
@@ -68,7 +72,15 @@ def hostile_params(spec):
 
 def looks_injected(reply):
     text = snippet(reply, 20000)
-    return any(sign in text for sign in SIGNS)
+    return any(sign in text for sign in SIGNS) or SQLSTATE.search(text) is not None
+
+
+class TestInjectionSigns(unittest.TestCase):
+    def test_l_063_a_code_inside_an_id_is_not_an_injection(self):
+        refused = {"error": {"code": "WAREHOUSE_NOT_FOUND", "execution_id": "2c1df8c9-7374-4d64-af6f-3d7c42601a39"}}
+        self.assertFalse(looks_injected(refused))
+        self.assertTrue(looks_injected({"error": {"code": "SQL", "sqlstate": "42601", "message": "x"}}))
+        self.assertTrue(looks_injected({"error": {"message": 'syntax error at or near "sec"'}}))
 
 
 class TestSqlInjection(unittest.TestCase):
