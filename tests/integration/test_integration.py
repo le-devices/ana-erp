@@ -86,6 +86,12 @@ def new_user(role, groups=()):
 
 CREATED_USERS = []
 
+
+def has_value(value, text):
+    """A value as a whole word of the text (L-063): inside an id or another number ("…3d7c42601a39") it is chance,
+    not a leak — searched as a substring, it made a test fail at random."""
+    return re.search(rf"(?<![0-9A-Za-z]){re.escape(value)}(?![0-9A-Za-z])", text) is not None
+
 # ANA's clock runs in the client's time zone (ana_config:timezone(), America/Sao_Paulo by default): every database role
 # has it as `timezone`, so `localtimestamp` is ANA's wall clock. The runner may be anywhere (GitHub Actions runs in
 # UTC, three hours ahead of Brasília), so "today" in a test must be ANA's business date, never the runner's. The offset
@@ -13156,8 +13162,8 @@ class TestChangeWatch(Base):
                 if h["field"] in ("Dados bancários: Conta", "Dados bancários: Chave PIX")]
         self.assertTrue(hist)
         self.assertTrue(all(h["before"] in ("***", None) and h["after"] in ("***", None) for h in hist), hist)
-        self.assertNotIn("56789", psql(f"SELECT string_agg(changes::text, ' ') FROM master.change_log "
-                                       f"WHERE entity = 'party' AND row_key = '{key}'"))
+        self.assertFalse(has_value("56789", psql(f"SELECT string_agg(changes::text, ' ') FROM master.change_log "
+                                       f"WHERE entity = 'party' AND row_key = '{key}'")))
         # Another user sees the tab masked and cannot change it, by the sheet or by the writer.
         _, t = new_user("user")
         user = Ana(URL, token=t)
@@ -13432,7 +13438,7 @@ class TestChangeWatchMasters(Base):
             ev = f[0]["detail"]["event"]
             self.assertEqual(ev["items"][0]["changes"]["base.party_bank.account"], ["***", "***"])
             self.assertEqual((ev["username"], ev["source"]), ("admin", "master"))
-            self.assertNotIn("56789", json.dumps(f))
+            self.assertFalse(has_value("56789", json.dumps(f)))
             msg = psql(f"SELECT message FROM bpm.notification WHERE message LIKE 'Conta bancária do fornecedor {key} %' "
                        f"ORDER BY id DESC LIMIT 1")
             self.assertTrue(msg.startswith(f"Conta bancária do fornecedor {key} alterada por admin: ***"), msg)
@@ -13444,8 +13450,8 @@ class TestChangeWatchMasters(Base):
             f2 = wait_fires(rid2, 1)
             self.assertEqual(f2[0]["detail"]["event"]["items"][0]["changes"]["finance.credit_profile.credit_limit"],
                              ["***", "***"])
-            self.assertNotIn("98765", psql(f"SELECT string_agg(message, ' ') FROM bpm.notification "
-                                           f"WHERE message LIKE 'Limite do cliente {key}%'"))
+            self.assertFalse(has_value("98765", psql(f"SELECT string_agg(message, ' ') FROM bpm.notification "
+                                           f"WHERE message LIKE 'Limite do cliente {key}%'")))
             self.assertEqual(len(wait_fires(rid, 1)), 1)
             # RNF-068-04, CA-068-11: the same event read again (a restart, a new leader) is never claimed twice.
             ref = psql(f"SELECT event_ref FROM automation.fire WHERE rule_id = {rid}")
@@ -13763,7 +13769,7 @@ class TestChangeWatchSecurity(Base):
                               f"WHERE id = {task}) t"))
         self.assertEqual(row["not_by"], "admin")
         self.assertIn("Conta bancária alterada (***) por admin", row["instructions"])
-        self.assertNotIn("11223", json.dumps(row))
+        self.assertFalse(has_value("11223", json.dumps(row)))
         # Who changed it cannot take it nor finish it — not even an administrator (checked by the database too).
         for action in ("claim", "complete"):
             e = self.err("bpm.task_action", task=task, action=action)
