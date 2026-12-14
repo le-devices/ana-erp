@@ -177,7 +177,7 @@ def resolve(refs):
     if refs["item"]:
         codes = sorted(refs["item"])
         names["item"] = {r["code"]: r for r in ana.sql(
-            "SELECT id, code, name FROM base.product WHERE code = ANY($1) OR id::text = ANY($1)", codes)}
+            "SELECT id, code, description AS name FROM base.product WHERE code = ANY($1) OR id::text = ANY($1)", codes)}
         names["item"].update({str(r["id"]): r for r in list(names["item"].values())})
     if refs["group"]:
         names["group"] = {r["g"] for r in ana.sql("SELECT DISTINCT item_group AS g FROM base.product WHERE item_group = ANY($1)",

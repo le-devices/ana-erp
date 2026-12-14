@@ -4624,6 +4624,21 @@ class TestCustomerDocuments(Base):
         except urllib.error.HTTPError as e:
             self.assertEqual(e.code, 410)
 
+    def test_h_037_02_the_seller_sends_the_link_and_revokes_it(self):
+        """Spec 037 (H2), found by the usage simulation (T-067-17): the seller — staff, not who manages the folder —
+        creates the download link of a customer's order and revokes it; another staff member does not revoke it."""
+        o = self.ok("sales.create_order", customer=self.b, items=[{"product": self.item, "quantity": 1}])
+        _, seller = new_user("user")
+        s, c, _ = self.run_program("docs.share_link", {"kind": "order", "key": str(o["number"]), "max_downloads": 1}, token=seller)
+        self.assertEqual(s, 200, c)
+        r = c.get("result") or self.fail(c)
+        path = r["url"][r["url"].index("/share/"):]
+        with urllib.request.urlopen(URL + path, timeout=30) as resp:
+            self.assertTrue(resp.read().startswith(b"%PDF"))
+        _, other = new_user("user")
+        self.assertEqual(http("DELETE", f"/api/files/links/{r['link']}", token=other)[0], 403)
+        self.assertEqual(http("DELETE", f"/api/files/links/{r['link']}", token=seller)[0], 200)
+
     def test_rf_037_05_public_address_set_by_admin(self):
         s, company, _ = http("GET", "/api/admin/company", token=self.token)
         self.assertEqual(s, 200, company)
@@ -12107,6 +12122,14 @@ class TestProjection(Base):
         self.assertEqual(late["shocks"][0]["label"], f"Fornecedor Cenário {SUFFIX} entrega 10 dias depois")
         self.assertEqual(dollar["shocks"][0]["params"]["currency"], "USD")
         self.assertEqual(self.scenario_err("scenario.save", name=f"Atraso {SUFFIX}")["code"], "SCENARIO_NAME")
+        # A shock on one item, by its code (L-060: the item's lookup read a column the product does not have, and no test
+        # had an item shock — the usage simulation found it).
+        by_item = c.call("scenario.save", name=f"Item {SUFFIX}", shocks=[
+            {"kind": "sales_volume", "params": {"item": item, "pct": "-20"}},
+            {"kind": "purchase_price", "params": {"item": item, "pct": "5"}}])
+        self.assertEqual([x["label"] for x in by_item["shocks"]],
+                         [f"vendas do item {item} -20%", f"preço de compra do item {item} +5%"])
+        c.call("scenario.remove", id=by_item["id"])
 
         before = {t: pcount(t) for t in ("production.suggestion", "finance.bill", "sales.sales_order", "supply.purchase_order",
                                          "scenario.scenario")}
@@ -12590,6 +12613,31 @@ class TestUsageSimulation(Base):
         # The company's project policy is as it was (saved as it is).
         self.assertEqual(psql("SELECT row(target_margin_pct, min_margin_pct, overhead_pct)::text FROM projects.policy WHERE id = 1"),
                          policy)
+
+    def test_t_067_17_the_features_across_the_pipelines_run_every_night(self):
+        with open(os.path.join(REPO, "priv", "programs", "simulation.scenario.py"), encoding="utf-8") as f:
+            routines = set(re.findall(r'run\(\s*[^,]+,\s*"([a-z_]+\.[a-z_]+)"', builder_body(f.read(), "transversal")))
+        geo = psql("SELECT row(road_factor, avg_speed_kmh, geocoder_connector)::text FROM base.geo_policy WHERE id = 1")
+        rep = self.simulate(seed=67217, per_day=2)
+        self.assertEqual(rep["status"], "done", rep.get("reason"))
+        tag = str(rep["id"] % 100000)
+        # L-055: the findings first — a step that failed stops the scenario, and the finding says why.
+        self.assertEqual([(f["title"], f.get("detail")) for f in rep["findings"] if f["scenario"] == "transversal"], [])
+        steps = [s for s in rep["steps"] if s["scenario"] == "transversal"]
+        self.assertEqual(sorted(routines - {s["program"] for s in steps}), [], "passo dos recursos transversais que não rodou")
+        # Nothing of the run stays in force: the company's field off, the what-if scenarios gone, the distances as they were.
+        # Read straight from the database (the scenarios are their owners' and the bank details are confidential: the
+        # SQL of the API does not read them).
+        self.assertEqual(pcount("master.custom_field", "name = 'sim_doc' AND active"), 0)
+        self.assertEqual(pcount("scenario.scenario", f"name LIKE '%simulados {tag}' OR name LIKE '%item SIM{tag}A%'"), 0)
+        self.assertEqual(psql("SELECT row(road_factor, avg_speed_kmh, geocoder_connector)::text FROM base.geo_policy WHERE id = 1"), geo)
+        # What the run kept is its own: the factors of its items and the bank of its supplier.
+        self.assertEqual(pcount("carbon.factor", f"source = 'simulação {tag}'"), 2)
+        self.assertEqual(pcount("base.party_bank b JOIN base.party p ON p.id = b.party_id",
+                                    f"p.name = 'Fornecedor Simulado {tag}'"), 1)
+        # Every routine of the menu or that writes is in a scenario or in an exception with its reason (D14): none planned.
+        with open(os.path.join(REPO, "tests", "fixtures", "simulation_exceptions.json"), encoding="utf-8") as f:
+            self.assertEqual([k for k, v in json.load(f).items() if "planejado" in v], [])
 
     def test_t_067_16_the_visit_opens_every_query_of_the_menu_with_the_runs_data(self):
         with open(os.path.join(REPO, "priv", "programs", "simulation.scenario.py"), encoding="utf-8") as f:

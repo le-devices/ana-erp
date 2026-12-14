@@ -921,6 +921,63 @@ def projetos(state, s, r):
     ]
 
 
+def transversal(state, s, r):
+    """T-067-17 (D9, D14): the features that cross the pipelines, once a night, on records of the run. A field of the
+    company's own on sales orders is switched on, filled on the run's order and switched off; the order's PDF is made
+    and a download link created (not sent). The administrator keeps an emission factor for the run's item, imports
+    another, refreshes the totals and previews a recalculation; saves the distance settings as they are (read first,
+    L-053); reads the sales pipeline and simulates the condition of one of its steps; and keeps the bank details of the
+    run's supplier (confidential: only the administrator changes them, L-059). The finance persona builds a what-if
+    scenario (shocks added and one dropped), watches it, recalculates it and stops watching, asks a question the
+    assistant would turn into shocks, and removes both.
+    Geocoding, the connectors' templates and the automation's action call outside systems or are called by the core:
+    the battery covers them."""
+    u = state["setup"]
+    tag, cust, sup = u["tag"], u["customer"], u["supplier"]
+    field = {"name": "sim_doc", "label": "Referência do documento simulado", "type": "text"}
+    number = lambda: str(s["order"]["number"])                                     # noqa: E731
+    step = lambda: ana.sql_value("SELECT min(seq) FROM flow.step WHERE flow_code = 'sales' AND mode <> 'wait'")   # noqa: E731
+    return [
+        # the company's field on the run's order, its PDF and a download link
+        run("admin", "master.settings", {"entity": "sales_order", "field": field}),
+        run("vendedor", "sales.create_order", {"customer": cust, "items": [{"product": u["goods"][1], "quantity": r.randint(1, 4)}]},
+            "order"),
+        lambda: run("vendedor", "docs.company_fields", {"kind": "order", "key": number(), "values": {"sim_doc": f"rodada {tag}"}}),
+        run("admin", "master.settings", {"entity": "sales_order", "field": {**field, "active": False}}),
+        lambda: run("vendedor", "docs.pdf", {"kind": "order", "key": number()}),
+        lambda: run("vendedor", "docs.share_link", {"kind": "order", "key": number(), "hours": 24, "max_downloads": 1}),
+        # emissions of the run's items
+        run("admin", "carbon.save_factor", {"basis": "product", "key": u["goods"][1], "kg_co2e": "1.5", "per": "unit",
+                                            "valid_from": today(), "source": f"simulação {tag}", "reason": "fator do fornecedor"}),
+        run("admin", "carbon.import_factors", {"rows": [{"basis": "product", "key": u["component"], "kg_co2e": "0.2", "per": "unit",
+                                                         "valid_from": today(), "source": f"simulação {tag}"}],
+                                               "reason": "fatores da rodada simulada"}),
+        run("admin", "carbon.refresh", {}),
+        run("admin", "carbon.recalculate", {"date_from": today(-1)}),
+        # the distance settings as they are, the supplier's bank, the sales pipeline read and simulated
+        run("admin", "base.geo_settings", {}, "geo"),
+        lambda: run("admin", "base.geo_settings", {"road_factor": s["geo"]["road_factor"], "avg_speed_kmh": s["geo"]["avg_speed_kmh"]}),
+        run("admin", "base.save_party_bank", {"party": sup, "bank": "001", "branch": "1234", "account": f"{tag}-0",
+                                                  "kind": "checking", "main": True}),
+        run("admin", "flows.configure", {"flow": "sales"}),
+        lambda: run("admin", "flows.step_condition", {"flow": "sales", "step": step(), "simulate": True}) if step() else None,
+        # a what-if scenario: built, watched, recalculated, no longer watched; a question turned into shocks; both removed
+        run("financeiro", "scenario.save", {"name": f"Câmbio e atraso simulados {tag}", "shocks": []}, "what_if"),
+        lambda: run("financeiro", "scenario.add_shock", {"id": s["what_if"]["id"], "kind": "currency", "currency": "USD", "pct": 10}),
+        lambda: run("financeiro", "scenario.add_shock", {"id": s["what_if"]["id"], "kind": "customer_delay", "customer": cust,
+                                                         "days": 15}),
+        lambda: run("financeiro", "scenario.drop_shock", {"id": s["what_if"]["id"], "index": 1}),
+        lambda: run("financeiro", "scenario.watch_set", {"id": s["what_if"]["id"], "cron": "0 7 * * 1", "limit": 0}),
+        lambda: run("financeiro", "scenario.watch", {"id": s["what_if"]["id"]}),
+        lambda: run("financeiro", "scenario.watch_set", {"id": s["what_if"]["id"], "cron": ""}),
+        run("financeiro", "scenario.ask", {"question": f"E se as vendas do item {u['goods'][0]} caírem 20%?",
+                                           "shocks": [{"kind": "sales_volume", "params": {"item": u["goods"][0], "pct": -20}}]},
+            "asked"),
+        lambda: run("financeiro", "scenario.remove", {"id": s["asked"]["id"]}),
+        lambda: run("financeiro", "scenario.remove", {"id": s["what_if"]["id"]}),
+    ]
+
+
 def visit(step, expect=()):
     """A read of the visit (T-067-16): a refusal does not stop the visit — it is a finding, unless it is one of the
     business answers the data of the run allows (`expect`, e.g. a company without coordinates)."""
@@ -1042,7 +1099,7 @@ def consultas(state, s, r):
 BUILDERS = {"setup": setup, "venda": venda, "compra": compra, "campo": campo, "producao": producao, "projeto": projeto,
             "estoque": estoque, "cadastro": cadastro, "mes": mes, "fiscal": fiscal, "processo": processo, "ficha": ficha,
             "atendimento": atendimento, "suprimento": suprimento, "fabrica": fabrica, "projetos": projetos,
-            "consultas": consultas}
+            "transversal": transversal, "consultas": consultas}
 
 
 # ------------------------------------------------------------------ human mistakes (D1)

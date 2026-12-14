@@ -401,8 +401,11 @@ revoke(User, Id) ->
 
 %% ---------------------------------------------------------------- share links (RF-016-05)
 
+%% Spec 037 (H2): whoever works with a partner's documents (upload on its folder: the staff, by default) sends it a
+%% download link — the seller or the finance person, not only who manages the folder. Only documents of a folder for
+%% partners: an internal one never gets a link.
 link_create(User = #{username := U}, FileId, B) ->
-    case {need(User, {file, FileId}, ?MANAGE), external_target({file, FileId})} of
+    case {need(User, {file, FileId}, ?UPLOAD), external_target({file, FileId})} of
         {{ok, _}, false} ->
             {error, #{code => <<"INTERNAL_DOCUMENT">>,
                       message => <<"link de download só para documentos de pastas para clientes/fornecedores"/utf8>>}};
@@ -425,10 +428,11 @@ link_create(User = #{username := U}, FileId, B) ->
         {E, _} -> E
     end.
 
-link_revoke(User, Id) ->
-    case ana_db:one("SELECT file_id FROM files.share_link WHERE id = $1", [Id]) of
-        {ok, #{<<"file_id">> := F}} ->
-            case need(User, {file, F}, ?MANAGE) of
+%% Who manages the folder revokes any link; who created one, its own (spec 037, H2).
+link_revoke(User = #{username := U}, Id) ->
+    case ana_db:one("SELECT file_id, created_by FROM files.share_link WHERE id = $1", [Id]) of
+        {ok, #{<<"file_id">> := F, <<"created_by">> := By}} ->
+            case need(User, {file, F}, case By of U -> ?UPLOAD; _ -> ?MANAGE end) of
                 {ok, _} ->
                     {ok, _} = ana_db:exec("UPDATE files.share_link SET revoked = true WHERE id = $1", [Id]),
                     event(<<"link.revoke">>, null, F, null, User, null, #{link => Id}),
