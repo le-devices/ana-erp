@@ -12122,6 +12122,14 @@ class TestProjection(Base):
         self.assertEqual(late["shocks"][0]["label"], f"Fornecedor Cenário {SUFFIX} entrega 10 dias depois")
         self.assertEqual(dollar["shocks"][0]["params"]["currency"], "USD")
         self.assertEqual(self.scenario_err("scenario.save", name=f"Atraso {SUFFIX}")["code"], "SCENARIO_NAME")
+        # A shock on one item, by its code (L-060: the item's lookup read a column the product does not have, and no test
+        # had an item shock — the usage simulation found it).
+        by_item = c.call("scenario.save", name=f"Item {SUFFIX}", shocks=[
+            {"kind": "sales_volume", "params": {"item": item, "pct": "-20"}},
+            {"kind": "purchase_price", "params": {"item": item, "pct": "5"}}])
+        self.assertEqual([x["label"] for x in by_item["shocks"]],
+                         [f"vendas do item {item} -20%", f"preço de compra do item {item} +5%"])
+        c.call("scenario.remove", id=by_item["id"])
 
         before = {t: pcount(t) for t in ("production.suggestion", "finance.bill", "sales.sales_order", "supply.purchase_order",
                                          "scenario.scenario")}
