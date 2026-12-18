@@ -75,9 +75,9 @@ jobs:
           mkdir -p .sim-clock
           docker run --rm -v "$PWD/.sim-clock:/out" debian:bookworm-slim sh -c \
             'apt-get update -qq && apt-get install -y -qq --no-install-recommends libfaketime >/dev/null \
-             && cp /usr/lib/x86_64-linux-gnu/faketime/libfaketime.so.1 /out/'
+             && install -m 0644 /usr/lib/x86_64-linux-gnu/faketime/libfaketime.so.1 /out/'
           echo "+0d" > .sim-clock/clock
-          chmod 0777 .sim-clock && chmod 0644 .sim-clock/libfaketime.so.1 && chmod 0666 .sim-clock/clock
+          chmod 0777 .sim-clock && chmod 0666 .sim-clock/clock      # the core (user ana) replaces the clock file
           ls -l .sim-clock
 
       - name: Start ANA (demonstration data only, simulated clock)

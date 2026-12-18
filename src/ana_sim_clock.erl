@@ -12,7 +12,7 @@
 
 -define(WAIT_MS, 90000).
 -define(VARS, ["LD_PRELOAD", "FAKETIME_TIMESTAMP_FILE", "FAKETIME_DONT_FAKE_MONOTONIC", "FAKETIME_CACHE_DURATION",
-               "FAKETIME_DONT_RESET"]).
+               "FAKETIME_DISABLE_SHM"]).
 
 -spec available() -> boolean().
 available() ->
