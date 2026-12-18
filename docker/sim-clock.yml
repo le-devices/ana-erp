@@ -14,7 +14,9 @@ x-sim-clock: &sim-clock
   FAKETIME_TIMESTAMP_FILE: /var/lib/ana-clock/clock
   FAKETIME_DONT_FAKE_MONOTONIC: "1"
   FAKETIME_CACHE_DURATION: "1"
-  FAKETIME_DONT_RESET: "1"
+  # No shared memory between processes (L-064): the database starts as root and drops to postgres, which cannot open
+  # root's semaphore; a relative offset ("+Nd") read from the file needs nothing shared.
+  FAKETIME_DISABLE_SHM: "1"
 
 services:
   db:

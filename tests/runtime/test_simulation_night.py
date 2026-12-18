@@ -188,6 +188,9 @@ class TestWeek(unittest.TestCase):
         text = open(os.path.join(ROOT, "docker", "sim-clock.yml"), encoding="utf-8").read()
         self.assertIn('FAKETIME_DONT_FAKE_MONOTONIC: "1"', text)          # timers and timeouts stay true
         self.assertIn('ERL_FLAGS: "+C multi_time_warp"', text)            # the runtime follows the system clock
+        # L-064: nothing shared between processes — the database drops from root to postgres and cannot open root's semaphore.
+        self.assertIn('FAKETIME_DISABLE_SHM: "1"', text)
+        self.assertNotIn("FAKETIME_DONT_RESET", text)
         self.assertEqual(text.count("ANA_SIM_CLOCK_FILE"), 1)              # only the core moves the clock
         compose = open(os.path.join(ROOT, "docker-compose.yml"), encoding="utf-8").read()
         self.assertNotIn("faketime", compose.lower())
