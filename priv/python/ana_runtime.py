@@ -2502,7 +2502,8 @@ CATEGORY = {"dynamic_sql": "security", "hardcoded_secret": "security", "eval_exe
             "no_where": "robustness", "swallowed_exception": "robustness", "generic_error": "robustness",
             "endless_loop": "robustness",
             "error_code": "standards", "param_label": "standards", "foreign_terms": "standards",
-            "write_in_loop": "disk", "param_rule": "robustness", "check_writes": "robustness"}
+            "write_in_loop": "disk", "param_rule": "robustness", "check_writes": "robustness",
+            "check_signature": "robustness"}
 SEVERITY_ORDER = {"info": 0, "warning": 1, "serious": 2, "critical": 3}
 SECRET_NAME_RE = re.compile(r"(passw|passwd|senha|secret|segredo|token|api_?key|private_?key|credential)", re.I)
 FORBIDDEN_MODULES = {"os", "subprocess", "socket", "shutil", "urllib", "http", "requests", "ctypes", "multiprocessing",
@@ -2714,6 +2715,19 @@ def lint_program(tree, source=""):
             if "check" in writing:
                 add(node, "check_writes", "critical", "A conferência da rotina (check) grava: ela roda a cada pausa na digitação e antes de main.",
                     "check só lê e devolve {errors, warnings}; grave em main.")
+            # L-066: a top-level check is the routine's own check, called with the routine's parameters before main —
+            # a helper of the program with that name breaks every run.
+            declared = next(({k.value for k in n.value.keys if isinstance(k, ast.Constant)} for n in tree.body
+                             if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "PARAMS" for t in n.targets)
+                             and isinstance(n.value, ast.Dict)), None)
+            a = node.args
+            needed = [x.arg for x in (a.posonlyargs + a.args)[:len(a.posonlyargs + a.args) - len(a.defaults)]]
+            needed += [x.arg for x, d in zip(a.kwonlyargs, a.kw_defaults) if d is None]
+            if declared is not None and [x for x in needed if x not in declared]:
+                add(node, "check_signature", "critical",
+                    "check no nível do programa é a conferência da rotina: roda com os parâmetros antes de main, e "
+                    f"{', '.join(x for x in needed if x not in declared)} não é parâmetro — toda execução falha.",
+                    "Dê outro nome à função auxiliar, ou receba só parâmetros declarados em PARAMS.")
     for n, text in enumerate(lines, start=1):
         if FOREIGN_TERMS_RE.search(text) and "foreign_terms" not in accepted.get(n, ()) and "foreign_terms" not in accepted.get(n - 1, ()):
             extra.append({"line": n, "rule": "foreign_terms", "severity": "warning",

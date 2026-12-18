@@ -146,7 +146,7 @@ def settled_one_way(number):
     o = ana.sql_one("SELECT status, (SELECT count(*) FROM finance.bill WHERE document = 'ORD-' || $1 OR document LIKE 'ORD-' || $1 || '/%') "
                     "AS bills FROM sales.sales_order WHERE number = $1", number)
     ok = bool(o) and ((o["status"] == "INVOICED" and o["bills"] > 0) or (o["status"] == "CANCELLED" and o["bills"] == 0))
-    return check("pedido faturado e cancelado ao mesmo tempo ficou num estado só", ok, {"order": number, "seen": o})
+    return verified("pedido faturado e cancelado ao mesmo tempo ficou num estado só", ok, {"order": number, "seen": o})
 
 
 def received_once(doc):
@@ -156,7 +156,7 @@ def received_once(doc):
                       "WHERE document = $1 OR document LIKE $1 || '/%')", doc)
     left = ana.sql_value("SELECT count(*) FROM finance.bill WHERE status = 'open' AND (document = $1 OR document LIKE $1 || '/%')", doc)
     ok = bool(row) and row["lines"] == row["bills"] and not left
-    return check("extrato importado duas vezes ao mesmo tempo recebeu uma vez só", ok, {"document": doc, "lines": row, "open_bills": left})
+    return verified("extrato importado duas vezes ao mesmo tempo recebeu uma vez só", ok, {"document": doc, "lines": row, "open_bills": left})
 
 
 def compra(state, s, r):
@@ -1258,7 +1258,8 @@ def race(title, a, b, mode="one"):
     return {"action": "race", "title": title, "mode": mode, "steps": [a, b]}
 
 
-def check(title, ok, detail):
+def verified(title, ok, detail):
+    """What the scenario read after a race (action "check"). Never named `check`: that is the routine's own check (L-066)."""
     return {"action": "check", "title": title, "ok": bool(ok), "detail": detail}
 
 
