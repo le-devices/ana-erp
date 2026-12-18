@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: 2026 André Luis Pereira dos Santos
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Spec 067 (D11, T-067-13): the simulated clock of the weekly run — only in that job, over the disposable stack of
+# demonstration data: docker compose -f docker-compose.yml -f docker/sim-clock.yml up -d --build
+# (paths are relative to the project directory, where docker-compose.yml is).
+#
+# libfaketime (the Debian package; both images are Debian bookworm) is preloaded in the database and in the core; the
+# clock file sits in a directory shared by both and is moved by the core one calendar day per simulated day
+# (ana_sim_clock). The monotonic clock stays true (timers, timeouts), and the Erlang runtime follows the system clock
+# (multi_time_warp). The programs get the same variables from the core (ana_py). Never used anywhere else.
+x-sim-clock: &sim-clock
+  LD_PRELOAD: /var/lib/ana-clock/libfaketime.so.1
+  FAKETIME_TIMESTAMP_FILE: /var/lib/ana-clock/clock
+  FAKETIME_DONT_FAKE_MONOTONIC: "1"
+  FAKETIME_CACHE_DURATION: "1"
+  FAKETIME_DONT_RESET: "1"
+
+services:
+  db:
+    environment:
+      <<: *sim-clock
+    volumes:
+      - ./.sim-clock:/var/lib/ana-clock
+
+  ana:
+    environment:
+      <<: *sim-clock
+      ANA_SIM_CLOCK_FILE: /var/lib/ana-clock/clock
+      ERL_FLAGS: "+C multi_time_warp"
+    volumes:
+      - ./.sim-clock:/var/lib/ana-clock

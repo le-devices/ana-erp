@@ -69,8 +69,22 @@
   arquivo quando a tarefa entra.
 - Cenários novos em `simulation.scenario` (`BUILDERS`), na ordem de D10. Cada um tem o seu oráculo em
   `simulation.oracles`.
-- Rodada de 35 dias: `simulation.yml` ganha um agendamento semanal com `DAYS=35` e o mesmo relatório. O tempo
-  máximo (RNF-067-04) é medido na primeira rodada, e `PER_DAY` é ajustado para caber.
+- Rodada de 35 dias (D11, relógio simulado decidido em 18/12/2026): workflow próprio `simulation-week.yml`, no
+  domingo fora da hora cheia, com disparo de reserva e a mesma porta (uma rodada por semana em Brasília), `DAYS=35`.
+  - Relógio: `docker/sim-clock.yml` sobrepõe o compose só nesse job: libfaketime (pacote do Debian, a mesma base das
+    duas imagens) por `LD_PRELOAD` no banco e no núcleo, arquivo de relógio num diretório compartilhado, relógio
+    monotônico verdadeiro (`FAKETIME_DONT_FAKE_MONOTONIC`) e o Erlang em `+C multi_time_warp` para seguir o relógio
+    do sistema. `ANA_SIM_CLOCK_FILE` diz ao núcleo onde fica o arquivo.
+  - Núcleo: `ana_sim_clock` escreve o deslocamento (`+Nd`, troca atômica do arquivo) no começo de cada dia simulado e
+    espera o banco, o Erlang e os programas verem a data nova. A opção `clock` da rodada é recusada
+    (`CLOCK_UNAVAILABLE`) sem o arquivo ou na produção. `ana_py` repassa as variáveis do relógio aos programas só
+    quando o relógio está disponível (o ambiente dos programas continua limpo no resto).
+  - Fim da rodada com relógio: cenário `fechamento` — conciliações, fechamento do mês anterior à data simulada, um
+    lançamento no período fechado como erro humano (deve ser recusado com `PERIOD_CLOSED`) e a data fechada conferida;
+    o oráculo de conciliações confere que terminam como começaram (CA-067-09).
+  - Relatório: issues com o rótulo `uso-simulado-semana` (a noite não fecha os achados da semana, nem o contrário);
+    a semana não entra no histórico de desempenho da noite; o resumo mostra a duração contra a meta de 3 h. `PER_DAY`
+    começa em 30 e é ajustado pela primeira rodada medida.
 - Erros humanos: `mistake(step)` passa a escolher do catálogo da persona. Cada erro declara a recusa esperada
   (código).
 - Concorrência: um passo `{"action": "race", "steps": [...]}` roda dois passos ao mesmo tempo com personas

@@ -16,11 +16,15 @@
                                                spec 067 (D14): prints the night's coverage — routines in the menu and routines
                                                that write, run by a persona — and what changed since the last night measured
     simulation.py gate                         spec 067 (D14): prints run=false when a scheduled night already ran (or is
-                                               running) on this date in Brasília — the backup trigger never runs a second night
+                                               running) on this date in Brasília — the backup trigger never runs a second night;
+                                               with PERIOD=week and WORKFLOW=simulation-week.yml, one weekly run per week
+Spec 067 (T-067-13): CLOCK=1 asks the run with the simulated clock (the weekly job prepares it); SIM_LABEL and
+SIM_PREFIX keep the week's issues apart from the night's (one never closes the other's findings).
 Issues carry the label "uso-simulado" (or "desempenho") and the finding's fingerprint in the title:
 "[uso simulado] … (abcdef0123456789)".
 """
 import calendar
+import datetime
 import glob
 import hashlib
 import json
@@ -50,10 +54,16 @@ def http(method, path, body=None, token=None):
         return e.code, json.loads(e.read().decode() or "{}")
 
 
+def login():
+    s, answer = http("POST", "/api/session", {"username": "admin", "password": os.environ.get("ANA_ADMIN_PASSWORD", "admin")})
+    return answer["token"]
+
+
 def run(out):
-    s, login = http("POST", "/api/session", {"username": "admin", "password": os.environ.get("ANA_ADMIN_PASSWORD", "admin")})
-    token = login["token"]
+    token = login()
     body = {"days": int(os.environ.get("DAYS") or 3), "per_day": int(os.environ.get("PER_DAY") or 12), "flows": True}
+    if os.environ.get("CLOCK") == "1":
+        body["clock"] = True
     if os.environ.get("SEED"):
         body["seed"] = int(os.environ["SEED"])
     s, started = http("POST", "/api/admin/simulation/run", body, token)
@@ -63,6 +73,9 @@ def run(out):
     deadline = time.time() + 4.5 * 3600
     while True:
         s, rep = http("GET", f"/api/admin/simulation/runs/{started['id']}", token=token)
+        if s == 401:                            # T-067-13: the simulated clock moved past the session's expiry
+            token = login()
+            continue
         if rep.get("status") != "running" or time.time() > deadline:
             break
         time.sleep(15)
@@ -121,11 +134,17 @@ def issues(report):
                 + (f"Passos:\n{steps}\n\n" if steps else "") + f"Execução: {run_url}\n\n_Dados só de demonstração (repositório público)._")
         items.append({"fingerprint": f["fingerprint"], "title": f["title"], "body": body,
                       "again": f"Visto de novo em {run_url} (semente {f['seed']})."})
-    created = sync_issues(LABEL, "Achado do uso simulado (spec 067)", "uso simulado", items, rep.get("status") == "done", run_url)
+    created = sync_issues(os.environ.get("SIM_LABEL") or LABEL, "Achado do uso simulado (spec 067)",
+                          os.environ.get("SIM_PREFIX") or "uso simulado", items, rep.get("status") == "done", run_url)
     print(f"## Uso simulado — rodada {rep.get('id')} (semente {rep.get('seed')})\n")
     st = rep.get("stats") or {}
     print(f"Situação: **{rep.get('status')}** · {st.get('steps', 0)} passos em {st.get('scenarios', 0)} cenários · "
           f"{st.get('mistakes', 0)} erros humanos simulados · {len(findings)} achado(s), {created} issue(s) nova(s)\n")
+    goal = os.environ.get("SIM_GOAL_MIN")
+    secs = seconds_between(rep.get("started_at"), rep.get("finished_at"))
+    if goal and secs is not None:
+        # D14: the week runs in up to 3 h (the night's 45 min are in its coverage summary).
+        print(f"Duração: {round(secs / 60, 1)} min (meta: até {goal} min){' — **acima da meta**' if secs > int(goal) * 60 else ''}\n")
     for f in findings:
         print(f"- **{CATEGORY.get(f['category'], f['category'])}**: {f['title']} (`{f['fingerprint']}`)")
 
@@ -268,19 +287,26 @@ def brasilia_date(epoch):
     return time.strftime("%Y-%m-%d", time.gmtime(epoch - 3 * 3600))
 
 
+def brasilia_week(epoch):
+    """The ISO week (year and number) of the date in Brasília: the weekly run's period (T-067-13)."""
+    y, w, _ = datetime.date.fromisoformat(brasilia_date(epoch)).isocalendar()
+    return f"{y}-W{w:02d}"
+
+
 def gate():
-    """One scheduled night per date in Brasília (D14). Both the main and the backup trigger start; the earlier of the
-    day runs (a later one stands down while it is queued, running or finished with a result); a cancelled earlier one
-    does not count, so the backup then runs the night."""
+    """One scheduled night per date in Brasília (D14) — or, with PERIOD=week, one weekly run per week (T-067-13).
+    Both the main and the backup trigger start; the earlier of the period runs (a later one stands down while it is
+    queued, running or finished with a result); a cancelled earlier one does not count, so the backup then runs."""
     if os.environ.get("EVENT") != "schedule":
         print("run=true")
         return
     me = int(os.environ["GITHUB_RUN_ID"])
-    today = brasilia_date(time.time())
-    out = gh("run", "list", "-R", os.environ["REPO"], "--workflow", "simulation.yml", "--event", "schedule", "--limit", "10",
-             "--json", "databaseId,createdAt,status,conclusion")
+    period = brasilia_week if os.environ.get("PERIOD") == "week" else brasilia_date
+    today = period(time.time())
+    out = gh("run", "list", "-R", os.environ["REPO"], "--workflow", os.environ.get("WORKFLOW") or "simulation.yml",
+             "--event", "schedule", "--limit", "10", "--json", "databaseId,createdAt,status,conclusion")
     for r in json.loads(out or "[]"):
-        created = brasilia_date(calendar.timegm(time.strptime(r["createdAt"][:19], "%Y-%m-%dT%H:%M:%S")))
+        created = period(calendar.timegm(time.strptime(r["createdAt"][:19], "%Y-%m-%dT%H:%M:%S")))
         if r["databaseId"] < me and created == today and \
                 (r["status"] != "completed" or r["conclusion"] in ("success", "failure")):
             print(f"run=false")

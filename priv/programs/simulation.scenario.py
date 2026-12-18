@@ -978,6 +978,35 @@ def transversal(state, s, r):
     ]
 
 
+def fechamento(state, s, r):
+    """T-067-13 (D11, CA-067-09): the end of the weekly run, only with the simulated clock — the month that ended
+    during the run is closed for real. The administrator reconciles everything, reads the reconciliations and closes
+    the previous month; the accountant then posts into the closed month by mistake and must be refused
+    (PERIOD_CLOSED); the closed date is read back. The oracle of the run checks that the control reconciliations end
+    as they began."""
+    if not state.get("clock"):
+        return []
+    tag = state["setup"]["tag"]
+    last = datetime.date.today().replace(day=1) - datetime.timedelta(days=1)
+
+    def closed():
+        return ana.sql_value("SELECT finance.closed_until()") or datetime.date.min
+
+    plan = [
+        run("admin", "finance.reconcile_all", {}),
+        visit(run("admin", "finance.reconciliations", {})),
+        lambda: run("admin", "finance.close_period", {"action": "close"}) if closed() < last else None,
+    ]
+    late = len(plan)
+    # A person's mistake on purpose: refused with a business message, the run goes on; accepted, it is a finding.
+    plan.append(lambda: None if late in (state.get("mistakes") or []) else {
+        **run("contador", "finance.post_entry", {"memo": f"Lançamento atrasado simulado {tag}", "entry_date": last.isoformat(),
+                                                 "lines": [{"account": "5.5.1", "debit": "10"}, {"account": "1.1.1", "credit": "10"}]}),
+        "may_fail": True, "mistake": True})
+    plan.append(visit(run("admin", "finance.close_period", {})))
+    return plan
+
+
 def visit(step, expect=()):
     """A read of the visit (T-067-16): a refusal does not stop the visit — it is a finding, unless it is one of the
     business answers the data of the run allows (`expect`, e.g. a company without coordinates)."""
@@ -1099,7 +1128,7 @@ def consultas(state, s, r):
 BUILDERS = {"setup": setup, "venda": venda, "compra": compra, "campo": campo, "producao": producao, "projeto": projeto,
             "estoque": estoque, "cadastro": cadastro, "mes": mes, "fiscal": fiscal, "processo": processo, "ficha": ficha,
             "atendimento": atendimento, "suprimento": suprimento, "fabrica": fabrica, "projetos": projetos,
-            "transversal": transversal, "consultas": consultas}
+            "transversal": transversal, "consultas": consultas, "fechamento": fechamento}
 
 
 # ------------------------------------------------------------------ human mistakes (D1)

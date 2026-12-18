@@ -12427,6 +12427,14 @@ class TestUsageSimulation(Base):
         self.assertNotIn("error", c, c.get("error"))
         return c["result"]
 
+    def test_t_067_13_the_simulated_clock_exists_only_in_the_weekly_stack(self):
+        # D11: the clock is prepared only by the weekly job (ANA_SIM_CLOCK_FILE); here it is refused, and no run starts.
+        newest = lambda: max([x["id"] for x in http("GET", "/api/admin/simulation", token=self.token)[1]["runs"]] or [0])  # noqa: E731
+        before = newest()
+        s, r, _ = http("POST", "/api/admin/simulation/run", {"seed": 67013, "days": 2, "per_day": 1, "clock": True}, self.token)
+        self.assertEqual((s, r["error"]["code"]), (409, "CLOCK_UNAVAILABLE"), r)
+        self.assertEqual(newest(), before)
+
     def test_ca_067_01_personas_run_the_pipelines_and_the_run_reports(self):
         rep = self.simulate(seed=67001)
         self.assertEqual(rep["status"], "done", rep.get("reason"))

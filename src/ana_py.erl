@@ -100,8 +100,10 @@ directory() ->
 
 %% Clean environment: removes everything inherited and sets only what is needed.
 environment() ->
-    Inherited = [K || KV <- os:getenv(), [K | _] <- [string:split(KV, "=")], K =/= ""],
-    [{K, false} || K <- Inherited] ++
+    %% Spec 067 (T-067-13): the simulated clock of the weekly run reaches the programs too (nothing elsewhere).
+    Clock = ana_sim_clock:env(),
+    Inherited = [K || KV <- os:getenv(), [K | _] <- [string:split(KV, "=")], K =/= "", not lists:keymember(K, 1, Clock)],
+    [{K, false} || K <- Inherited] ++ Clock ++
         [{"PATH", "/usr/local/bin:/usr/bin:/bin"},
          {"LANG", "C.UTF-8"},
          {"PYTHONDONTWRITEBYTECODE", "1"},

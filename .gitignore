@@ -9,3 +9,4 @@ node_modules/
 tests/estudio/package*.json
 .env
 tests/estudio/
+.sim-clock/
