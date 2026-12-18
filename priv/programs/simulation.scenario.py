@@ -143,8 +143,9 @@ def pay_doc(doc, twice=False):
 def settled_one_way(number):
     """CA-067-10: after invoicing and cancelling at once, the order is either invoiced with its bill or cancelled
     without one — never both, never half."""
-    o = ana.sql_one("SELECT status, (SELECT count(*) FROM finance.bill WHERE document = 'ORD-' || $1 OR document LIKE 'ORD-' || $1 || '/%') "
-                    "AS bills FROM sales.sales_order WHERE number = $1", number)
+    # the number as a number and the document as text: one parameter never has two types (L-067)
+    o = ana.sql_one("SELECT status, (SELECT count(*) FROM finance.bill WHERE document = $2 OR document LIKE $2 || '/%') "
+                    "AS bills FROM sales.sales_order WHERE number = $1", number, f"ORD-{number}")
     ok = bool(o) and ((o["status"] == "INVOICED" and o["bills"] > 0) or (o["status"] == "CANCELLED" and o["bills"] == 0))
     return verified("pedido faturado e cancelado ao mesmo tempo ficou num estado só", ok, {"order": number, "seen": o})
 

@@ -12745,7 +12745,8 @@ class TestUsageSimulation(Base):
         watched: no firing) and the e-mail (one firing). The rule is the run's and is gone at the end."""
         rep = self.simulate(seed=68009, per_day=4)
         self.assertEqual(rep["status"], "done", rep.get("reason"))
-        edits = [s for s in rep["steps"] if s["scenario"] == "cadastro" and s["program"] == "base.save_party"]
+        # T-067-14: a required field left empty by mistake is refused and changes nothing — not an edit
+        edits = [s for s in rep["steps"] if s["scenario"] == "cadastro" and s["program"] == "base.save_party" and not s["mistake"]]
         self.assertEqual([s["persona"] for s in edits], ["vendedor", "vendedor"], edits)
         self.assertTrue(all(s["ok"] for s in edits), edits)
         check = [s for s in rep["steps"] if s["program"] == "automation.change_watch"]
