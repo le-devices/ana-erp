@@ -12558,6 +12558,43 @@ class TestUsageSimulation(Base):
         self.assertEqual(self.count("supplier.requirement", f"scope_value = 'SIM{tag}G' AND active"), 0)
         self.assertEqual(self.count("supplier.list_source", f"code = 'sim{tag}' AND active"), 0)
 
+    def test_t_067_14_each_mistake_of_the_catalog_is_refused_and_the_races_end_in_one_state(self):
+        # D12, RF-067-13, CA-067-10, CA-067-11: once a night, each mistake at its moment by its persona, refused with the
+        # refusal the catalog expects and a message; invoice × cancel of the same order and the same statement twice.
+        rep = self.simulate(seed=67014, per_day=1)
+        self.assertEqual(rep["status"], "done", rep.get("reason"))
+        self.assertEqual([(f["title"], f.get("detail")) for f in rep["findings"] if f["scenario"] == "erros"], [])
+        made = {k for k, times in rep["stats"]["mistake_kinds"].items() if times >= 1}
+        night = {"valor_fora_do_limite", "campo_vazio", "data_invertida", "cliente_bloqueado", "documento_em_duplicidade",
+                 "documento_ja_faturado", "permissao_que_falta"}           # the closed period is the weekly run's
+        self.assertEqual(sorted(night - made), [])
+        self.assertGreaterEqual(rep["stats"]["races"], 2)
+        steps = [s for s in rep["steps"] if s["scenario"] == "erros"]
+        refused = {s["mistake_kind"]: s["code"] for s in steps if s["mistake"]}
+        self.assertEqual({k: refused[k] for k in ("cliente_bloqueado", "campo_vazio", "data_invertida", "permissao_que_falta",
+                                                 "documento_em_duplicidade", "documento_ja_faturado")},
+                         {"cliente_bloqueado": "CUSTOMER_BLOCKED", "campo_vazio": "INVALID_PARAMETER", "data_invertida": "INVALID_DATE",
+                          "permissao_que_falta": "FORBIDDEN", "documento_em_duplicidade": "ALREADY_EXISTS",
+                          "documento_ja_faturado": "ORDER_NOT_OPEN"})
+        self.assertTrue(all(s["message"] for s in steps if s["mistake"]))     # each refusal says what to do
+        # invoice × cancel: one passed, the other was refused with a business message; the order is in one state only
+        race = [s for s in steps if s["race"] == "faturar e cancelar o mesmo pedido"]
+        self.assertEqual(sorted(s["ok"] for s in race), [False, True], race)
+        self.assertEqual(next(s["code"] for s in race if not s["ok"]), "ORDER_NOT_OPEN")
+        number = race[0]["params"]["number"]
+        state = psql(f"SELECT status || ':' || (SELECT count(*) FROM finance.bill WHERE document = 'ORD-{number}' "
+                     f"OR document LIKE 'ORD-{number}/%') FROM sales.sales_order WHERE number = {number}")
+        self.assertIn(state.split(":")[0], ("INVOICED", "CANCELLED"))
+        self.assertEqual(state.split(":")[1] == "0", state.startswith("CANCELLED"), state)
+        # the same statement twice at once: each line once, the bill received once
+        twice = [s for s in steps if s["race"] == "receber duas vezes o mesmo extrato"]
+        self.assertEqual([s["ok"] for s in twice], [True, True], twice)
+        self.assertEqual(sorted(s["persona"] for s in twice), ["contador", "financeiro"])
+        self.assertEqual([s["ok"] for s in steps if s["program"] == "simulation.check"], [True, True])
+        # the requirement of the scenario does not stay in force; the blocked customer stays blocked (it was the admin's)
+        tag = str(rep["id"] % 100000)
+        self.assertEqual(self.count("supplier.requirement", f"scope_value = 'SIM{tag}E' AND active"), 0)
+
     def test_t_067_17_the_sale_purchasing_stock_and_shop_floor_beyond_the_happy_path_run_every_night(self):
         with open(os.path.join(REPO, "priv", "programs", "simulation.scenario.py"), encoding="utf-8") as f:
             src = f.read()

@@ -9,7 +9,11 @@ asks again with the result. Same seed, same data, same version: the same steps (
 The answer is one of:
   {"action": "run", "persona", "program", "params", "save"?, "may_fail"?, "advance"?, "mistake"?}
   {"action": "probe", "probe": {...}, "timeout_s", "title"}   — wait until the pipeline reaches a state (simulation.probe)
+  {"action": "race", "title", "mode", "steps": [run, run]}   — two personas act on the same document at once (D12)
+  {"action": "check", "title", "ok", "detail"}               — what the scenario reads after a race: no state in between
   {"action": "done"}
+A mistake (D12) carries "kind" (the catalog's) and "expect" (the business refusal it must get); "blank" asks the core
+to empty a required parameter of the routine, read from the routine's own declaration.
 This program only reads (it runs read-only): it decides, it does not act.
 
 The plan is built again at every step (the same choices from the seed). A value the plan reads from the database is
@@ -82,6 +86,10 @@ def setup(state, s, r):
         lambda: run("admin", "supply.save_supplier_item", {"product": goods[0], "supplier": s["supplier"]["id"], "price": "20",
                                                             "lead_time_days": 3, "preferred": True}),
         run("admin", "supply.settings", {"limit_kind": "group", "limit_target": "sim_aprovadores"}),
+        # D12: a customer blocked for credit, for the seller's mistake of selling to it
+        run("admin", "base.save_party", {"name": f"Cliente Bloqueado Simulado {tag}", "state": "SP"}, "blocked"),
+        lambda: run("admin", "finance.credit_block", {"customer": s["blocked"]["id"], "action": "block",
+                                                      "reason": f"simulação {tag}: atraso recorrente"}),
     ]
 
 
@@ -119,12 +127,36 @@ def venda(state, s, r):
     return steps
 
 
-def pay_doc(doc):
+def pay_doc(doc, twice=False):
     bills = ana.sql("SELECT document, amount FROM finance.bill WHERE status = 'open' AND (document = $1 OR document LIKE $1 || '/%') "
                     "ORDER BY id", doc)
     if not bills:
         return None
-    return run("financeiro", "finance.import_statement", statement([(f"PIX {b['document']} CLIENTE", b["amount"]) for b in bills]))
+    step = run("financeiro", "finance.import_statement", statement([(f"PIX {b['document']} CLIENTE", b["amount"]) for b in bills]))
+    if twice:
+        # D12: the same statement imported twice at the same time (two people, or a person and the bank's robot) — the
+        # second import finds the lines already there; the money is received once.
+        return race("receber duas vezes o mesmo extrato", step, {**step, "persona": "contador"}, mode="once")
+    return step
+
+
+def settled_one_way(number):
+    """CA-067-10: after invoicing and cancelling at once, the order is either invoiced with its bill or cancelled
+    without one — never both, never half."""
+    o = ana.sql_one("SELECT status, (SELECT count(*) FROM finance.bill WHERE document = 'ORD-' || $1 OR document LIKE 'ORD-' || $1 || '/%') "
+                    "AS bills FROM sales.sales_order WHERE number = $1", number)
+    ok = bool(o) and ((o["status"] == "INVOICED" and o["bills"] > 0) or (o["status"] == "CANCELLED" and o["bills"] == 0))
+    return check("pedido faturado e cancelado ao mesmo tempo ficou num estado só", ok, {"order": number, "seen": o})
+
+
+def received_once(doc):
+    """D12: the statement imported twice holds each line once, and the bill of the document was settled once."""
+    row = ana.sql_one("SELECT count(*) AS lines, count(DISTINCT description) AS bills FROM finance.bank_statement_line "
+                      "WHERE description IN (SELECT 'PIX ' || document || ' CLIENTE' FROM finance.bill "
+                      "WHERE document = $1 OR document LIKE $1 || '/%')", doc)
+    left = ana.sql_value("SELECT count(*) FROM finance.bill WHERE status = 'open' AND (document = $1 OR document LIKE $1 || '/%')", doc)
+    ok = bool(row) and row["lines"] == row["bills"] and not left
+    return check("extrato importado duas vezes ao mesmo tempo recebeu uma vez só", ok, {"document": doc, "lines": row, "open_bills": left})
 
 
 def compra(state, s, r):
@@ -651,6 +683,52 @@ def ficha(state, s, r):
     ]
 
 
+def erros(state, s, r):
+    """T-067-14 (D12, RF-067-13, CA-067-10, CA-067-11), once a night: each mistake of the catalog at its moment, made by
+    the persona who would make it, and the two races on the same document. Each mistake must be refused with the
+    refusal the catalog expects and a message that says what to do; each race must end with one action passed and the
+    other refused (invoice × cancel), or with the money received once (the same statement imported twice at once).
+    The closed period is the weekly run's (it needs the simulated clock: scenario "fechamento"); the everyday
+    mistakes — a value out of range, a required field left empty — also happen at any step, by each persona's rate."""
+    u = state["setup"]
+    tag, item = u["tag"], u["goods"][0]
+    group = f"SIM{tag}E"
+    lines = [{"product": item, "quantity": 1}]
+    n = lambda: s["order"]["number"]                                            # noqa: E731
+    m = lambda: s["paid"]["number"]                                             # noqa: E731
+    plan = []
+    oops(plan, state, "cliente_bloqueado", run("vendedor", "sales.create_order", {"customer": u["blocked"], "items": lines}))
+    oops(plan, state, "campo_vazio", run("vendedor", "sales.create_order", {"customer": u["customer"], "items": lines}))
+    oops(plan, state, "valor_fora_do_limite", run("comprador", "supply.request_purchase", {
+        "reason": "simulação: quantidade trocada", "product": item, "quantity": -r.randint(1, 9)}))
+    oops(plan, state, "data_invertida", run("producao", "production.create_order", {
+        "product": u["made"], "quantity": 1, "warehouse": "CENTRAL", "due_date": today(3), "start_date": today(5)}))
+    # finance tries to block a customer itself — the routine is a manager's (the customer is already blocked: harmless)
+    oops(plan, state, "permissao_que_falta", run("financeiro", "finance.credit_block", {
+        "customer": u["blocked"], "action": "block", "reason": "simulação: cliente em atraso"}))
+    plan += [run("comprador", "supplier.save_requirement", {"cert_type": "LICENCA_AMBIENTAL", "scope": "item_group", "scope_value": group,
+                                                           "reason": f"simulação {tag}: erros"}, "requirement")]
+    oops(plan, state, "documento_em_duplicidade", run("comprador", "supplier.save_requirement", {
+        "cert_type": "LICENCA_AMBIENTAL", "scope": "item_group", "scope_value": group, "reason": f"simulação {tag}: erros"}))
+    plan += [lambda: run("comprador", "supplier.save_requirement", {"id": s["requirement"]["requirement"], "cert_type": "LICENCA_AMBIENTAL",
+                                                                   "scope": "item_group", "scope_value": group,
+                                                                   "reason": f"simulação {tag}: erros", "active": False}),
+             # CA-067-10: the seller cancels while finance invoices the same order — one passes, the other is refused
+             run("vendedor", "sales.create_order", {"customer": u["customer"], "items": lines}, "order"),
+             lambda: race("faturar e cancelar o mesmo pedido", run("financeiro", "sales.invoice_order", {"number": n()}),
+                          run("vendedor", "sales.cancel_order", {"number": n()})),
+             lambda: settled_one_way(n())]
+    # invoiced or cancelled, the order is no longer open: invoicing it again is refused either way
+    oops(plan, state, "documento_ja_faturado", lambda: run("financeiro", "sales.invoice_order", {"number": n()}))
+    plan += [lambda: pay_doc(f"ORD-{n()}"),
+             # the same statement imported twice at the same time: received once
+             run("vendedor", "sales.create_order", {"customer": u["customer"], "items": lines}, "paid"),
+             lambda: run("financeiro", "sales.invoice_order", {"number": m()}),
+             lambda: pay_doc(f"ORD-{m()}", twice=True),
+             lambda: received_once(f"ORD-{m()}")]
+    return plan
+
+
 def monday(offset=0):
     d = datetime.date.today() + datetime.timedelta(days=offset)
     return (d - datetime.timedelta(days=d.weekday())).isoformat()
@@ -997,12 +1075,10 @@ def fechamento(state, s, r):
         visit(run("admin", "finance.reconciliations", {})),
         lambda: run("admin", "finance.close_period", {"action": "close"}) if closed() < last else None,
     ]
-    late = len(plan)
     # A person's mistake on purpose: refused with a business message, the run goes on; accepted, it is a finding.
-    plan.append(lambda: None if late in (state.get("mistakes") or []) else {
-        **run("contador", "finance.post_entry", {"memo": f"Lançamento atrasado simulado {tag}", "entry_date": last.isoformat(),
-                                                 "lines": [{"account": "5.5.1", "debit": "10"}, {"account": "1.1.1", "credit": "10"}]}),
-        "may_fail": True, "mistake": True})
+    oops(plan, state, "periodo_fechado", run("contador", "finance.post_entry", {
+        "memo": f"Lançamento atrasado simulado {tag}", "entry_date": last.isoformat(),
+        "lines": [{"account": "5.5.1", "debit": "10"}, {"account": "1.1.1", "credit": "10"}]}))
     plan.append(visit(run("admin", "finance.close_period", {})))
     return plan
 
@@ -1128,21 +1204,62 @@ def consultas(state, s, r):
 BUILDERS = {"setup": setup, "venda": venda, "compra": compra, "campo": campo, "producao": producao, "projeto": projeto,
             "estoque": estoque, "cadastro": cadastro, "mes": mes, "fiscal": fiscal, "processo": processo, "ficha": ficha,
             "atendimento": atendimento, "suprimento": suprimento, "fabrica": fabrica, "projetos": projetos,
-            "transversal": transversal, "consultas": consultas, "fechamento": fechamento}
+            "transversal": transversal, "consultas": consultas, "fechamento": fechamento, "erros": erros}
 
 
-# ------------------------------------------------------------------ human mistakes (D1)
-def mistake(step):
-    """What a person gets wrong now and then: a negative quantity, an order without items. The routine must refuse it
-    with a message that says what to do — accepting it, or failing with a technical error, is a finding."""
+# ------------------------------------------------------------------ human mistakes (D12, RF-067-13)
+# The catalog: each mistake, the business refusal it must get ([] = any business refusal) and how the report names it.
+KINDS = {
+    "valor_fora_do_limite": ([], "valor fora do limite"),
+    "campo_vazio": (["INVALID_PARAMETER"], "campo obrigatório vazio"),
+    "data_invertida": (["INVALID_DATE"], "data invertida"),
+    "cliente_bloqueado": (["CUSTOMER_BLOCKED"], "cliente bloqueado"),
+    "documento_em_duplicidade": (["ALREADY_EXISTS"], "documento em duplicidade"),
+    "documento_ja_faturado": (["ORDER_NOT_OPEN"], "documento já faturado"),
+    "permissao_que_falta": (["FORBIDDEN"], "permissão que falta"),
+    "periodo_fechado": (["PERIOD_CLOSED"], "lançamento em período fechado"),
+}
+# What each persona gets wrong at any step, now and then (error_rate); the mistakes tied to a moment of a pipeline —
+# the blocked customer, the order invoiced again — are placed in the pipeline itself (oops).
+EVERYDAY = {"vendedor": ["valor_fora_do_limite", "campo_vazio"], "comprador": ["valor_fora_do_limite", "campo_vazio"],
+            "almoxarife": ["valor_fora_do_limite", "campo_vazio"], "producao": ["valor_fora_do_limite", "campo_vazio"],
+            "tecnico": ["valor_fora_do_limite", "campo_vazio"]}
+DEFAULT_EVERYDAY = ["campo_vazio"]
+
+
+def mistaken(step, kind):
+    wrong = {**step, "may_fail": True, "advance": False, "mistake": True, "kind": kind, "expect": KINDS[kind][0]}
+    return {**wrong, "blank": True} if kind == "campo_vazio" else wrong      # the core knows which parameter is required
+
+
+def mistake(step, kind):
+    """What a person gets wrong now and then. The routine must refuse it with a message that says what to do —
+    accepting it, or failing with a technical error, is a finding (CA-067-11)."""
     p = dict(step["params"])
-    if "quantity" in p and isinstance(p["quantity"], (int, float)):
+    if kind == "valor_fora_do_limite":
+        if not ("quantity" in p and isinstance(p["quantity"], (int, float))):
+            return None
         p["quantity"] = -abs(p["quantity"]) or -1
-    elif isinstance(p.get("items"), list) and p["items"]:
-        p["items"] = []
-    else:
-        return None
-    return {**step, "params": p, "may_fail": True, "advance": False, "mistake": True}
+        return mistaken({**step, "params": p}, kind)
+    if kind == "campo_vazio":
+        return mistaken(step, kind)
+    return None
+
+
+def oops(plan, state, kind, step):
+    """A mistake at its moment of the pipeline (D12): refused once, the scenario goes on — its index is in `mistakes`."""
+    at = len(plan)
+    plan.append(lambda: None if at in (state.get("mistakes") or []) else mistaken(step() if callable(step) else step, kind))
+
+
+def race(title, a, b, mode="one"):
+    """D12: two personas act on the same document at the same time. mode "one": one passes and the other is refused with
+    a business message; mode "once": both may pass, and the scenario then checks the effect happened once."""
+    return {"action": "race", "title": title, "mode": mode, "steps": [a, b]}
+
+
+def check(title, ok, detail):
+    return {"action": "check", "title": title, "ok": bool(ok), "detail": detail}
 
 
 def resolve(value):
@@ -1177,10 +1294,13 @@ def main(state):
         if step["action"] == "run":
             step = {**step, "params": resolve(step["params"])}
             persona = state.get("personas", {}).get(step["persona"], {})
-            if (step["persona"] != "admin" and not step.get("visit") and i not in (state.get("mistakes") or [])
-                    and rng(state, i, "mistake").random() < float(persona.get("error_rate", 0))):
-                wrong = mistake(step)
+            m = rng(state, i, "mistake")
+            if (step["persona"] != "admin" and not step.get("visit") and not step.get("mistake")
+                    and i not in (state.get("mistakes") or []) and m.random() < float(persona.get("error_rate", 0))):
+                wrong = mistake(step, m.choice(EVERYDAY.get(step["persona"], DEFAULT_EVERYDAY)))
                 if wrong:
                     return {**wrong, "step": i}
+        elif step["action"] == "race":
+            step = {**step, "steps": [{**x, "params": resolve(x["params"])} for x in step["steps"]]}
         return {**step, "step": i}
     return {"action": "done", "step": i}

@@ -12,6 +12,9 @@
 %% - Spec 068 (T-068-12): the run watches its own customer's city and e-mail with a "changed" rule, people edit that
 %%   customer (scenario "cadastro"), and at the end the firings must match the watched changes in the history — one per
 %%   change, none for the rest. The rule is the run's: removed at the end, whatever happens.
+%% - Spec 067 (D12, RF-067-13): each mistake has its kind (the catalog of simulation.scenario) and the business refusal it
+%%   must get; a "race" runs two personas on the same document at the same time — one passes and the other is refused
+%%   (or, for an idempotent action, both pass and a "check" of the scenario confirms the effect happened once).
 -module(ana_simulation).
 
 -export([start/2, runs/0, report/1, stop/1]).
@@ -19,6 +22,7 @@
 -define(MAX_STEPS, 120).                % per scenario (the visit of queries has ~80)
 -define(MAX_LOG, 3000).                 % steps kept in the run's record
 -define(PROBE_EVERY_MS, 2000).
+-define(RACE_TIMEOUT_MS, 300000).        % both actions of a race answer within this (each has its own limits)
 -define(TECHNICAL, [<<"EXCEPTION">>, <<"INTERNAL">>, <<"SQL">>, <<"SQL_PARAMETER">>, <<"PROCESS_EXITED">>, <<"PROTOCOL">>,
                     <<"TIMEOUT">>, <<"CPU_LIMIT">>, <<"MEMORY">>, <<"INVALID_RESULT">>, <<"SYNTAX">>, <<"NO_MAIN">>]).
 -define(MIX, [{<<"venda">>, 4}, {<<"compra">>, 2}, {<<"campo">>, 1}, {<<"producao">>, 1}, {<<"projeto">>, 1}, {<<"estoque">>, 1},
@@ -146,7 +150,8 @@ tag(Id) -> integer_to_binary(Id rem 100000).
 %% (T-067-11), the master sheet, the price and the certified supplier (T-067-12), the sale, purchasing, stock and the
 %% shop floor beyond the happy path, a project from start to end and the features across them (T-067-17), and then
 %% the visit, where each area's persona opens the read-only routines of the menu with the run's data (T-067-16) — so
-%% all of them are in every night's coverage.
+%% all of them are in every night's coverage. Each mistake of the catalog and the races on the same document come once
+%% a night too (T-067-14).
 %% With the simulated clock (T-067-13), the weekly run ends with the month that ended during it really closed.
 visit(Setup, St0) ->
     Closing = case maps:get(clock, St0, false) of true -> [<<"fechamento">>]; false -> [] end,
@@ -156,7 +161,7 @@ visit(Setup, St0) ->
                             false -> St
                         end
                 end, St0, [<<"mes">>, <<"fiscal">>, <<"processo">>, <<"ficha">>, <<"atendimento">>,
-                                 <<"suprimento">>, <<"fabrica">>, <<"projetos">>, <<"transversal">>,
+                                 <<"suprimento">>, <<"fabrica">>, <<"projetos">>, <<"transversal">>, <<"erros">>,
                                  <<"consultas">>] ++ Closing).
 
 days(D, Days, _, _, St, _) when D > Days -> St;
@@ -212,6 +217,8 @@ steps(N, State = #{<<"ctx">> := Ctx, <<"scenario">> := Name}, St = #{user := Coo
         {ok, #{<<"action">> := <<"done">>}} -> {Ctx, St};
         {ok, #{<<"action">> := <<"run">>} = A} -> act(A, N, State, St);
         {ok, #{<<"action">> := <<"probe">>} = A} -> wait(A, N, State, St);
+        {ok, #{<<"action">> := <<"race">>, <<"steps">> := [_, _]} = A} -> race(A, N, State, St);
+        {ok, #{<<"action">> := <<"check">>} = A} -> check(A, N, State, St);
         {ok, Other} -> {Ctx, add(robustness, <<"warning">>, <<"scenario:", Name/binary>>, <<"Cenário respondeu algo inesperado"/utf8>>,
                                  #{answer => Other}, Name, null, St)};
         {error, E} -> {Ctx, add(robustness, <<"serious">>, <<"scenario:", Name/binary, ":", (code(E))/binary>>,
@@ -219,18 +226,22 @@ steps(N, State = #{<<"ctx">> := Ctx, <<"scenario">> := Name}, St = #{user := Coo
                                 #{error => E}, Name, null, St)}
     end.
 
+act(A = #{<<"program">> := Prog, <<"step">> := I}, N, State, St) when is_map_key(<<"blank">>, A) ->
+    %% D12: "campo obrigatório vazio" — a required parameter of the routine (its own declaration) left empty. A routine
+    %% with no required parameter in the step has nothing to forget: the mistake is passed over.
+    Params = case maps:get(<<"params">>, A, #{}) of M when is_map(M) -> M; _ -> #{} end,
+    case blank_required(Prog, Params) of
+        {ok, Blanked} -> act(maps:remove(<<"blank">>, A#{<<"params">> => Blanked}), N, State, St);
+        none -> steps(N + 1, State#{<<"mistakes">> => [I | maps:get(<<"mistakes">>, State)]}, St)
+    end;
 act(A = #{<<"persona">> := P, <<"program">> := Prog, <<"step">> := I}, N, State = #{<<"ctx">> := Ctx, <<"scenario">> := Name}, St0) ->
     Params = case maps:get(<<"params">>, A, #{}) of M when is_map(M) -> M; _ -> #{} end,
     Mistake = maps:get(<<"mistake">>, A, false) =:= true,
     MayFail = maps:get(<<"may_fail">>, A, false) =:= true,
-    User = persona_user(P, St0),
-    Res = ana_execution:run(Prog, Params, User, #{origin => <<"internal">>}),
-    {Ok, Code, Msg, Exec, Result} = case Res of
-        {ok, #{id := X} = R} -> {true, null, null, X, maps:get(result, R, null)};
-        {error, E} -> {false, code(E), message(E), maps:get(<<"execution_id">>, E, null), null}
-    end,
+    Kind = case maps:get(<<"kind">>, A, null) of KindName when is_binary(KindName) -> KindName; _ -> null end,
+    {Ok, Code, Msg, Exec, Result} = execute(Prog, Params, persona_user(P, St0)),
     Entry = #{scenario => Name, instance => maps:get(<<"instance">>, State), step => I, persona => P, program => Prog, params => cut(Params), ok => Ok, code => Code,
-              message => Msg, execution => Exec, mistake => Mistake},
+              message => Msg, execution => Exec, mistake => Mistake, mistake_kind => Kind},
     St = log(Entry, St0),
     Next = State#{<<"step">> => case Mistake of true -> I; false -> I + 1 end,
                   <<"mistakes">> => case Mistake of true -> [I | maps:get(<<"mistakes">>, State)]; false -> maps:get(<<"mistakes">>, State) end,
@@ -251,17 +262,33 @@ act(A = #{<<"persona">> := P, <<"program">> := Prog, <<"step">> := I}, N, State 
             end,
             steps(N + 1, Next, add(Category, Severity, <<"visit:", Prog/binary, ":", Code/binary>>, Title,
                                    #{params => cut(Params), message => Msg, execution => Exec}, Name, P, St, Steps));
-        {false, _, _, false} when Expected -> steps(N + 1, Next, St);   % the business answer the run's data allows
+        {false, false, _, false} when Expected -> steps(N + 1, Next, St);   % the business answer the run's data allows
         {true, true, _, _} ->
             %% A person's mistake (negative quantity, an order without items) was accepted: validation is missing.
             steps(N + 1, Next, add(robustness, <<"serious">>, <<"accepted:", Prog/binary>>,
-                                   <<Prog/binary, " aceitou um erro humano: "/utf8, (mistake_text(Params))/binary>>,
-                                   #{params => cut(Params), execution => Exec}, Name, P, St, Steps));
+                                   <<Prog/binary, " aceitou um erro humano: "/utf8, (mistake_text(Kind, Params))/binary>>,
+                                   #{params => cut(Params), execution => Exec, kind => Kind}, Name, P, St, Steps));
         {false, true, _, true} ->
             steps(N + 1, Next, add(robustness, <<"serious">>, <<"technical_on_mistake:", Prog/binary, ":", Code/binary>>,
                                    <<Prog/binary, " respondeu a um erro humano com erro técnico ("/utf8, Code/binary, "), sem dizer o que fazer"/utf8>>,
-                                   #{params => cut(Params), message => Msg, execution => Exec}, Name, P, St, Steps));
-        {false, true, _, false} -> steps(N + 1, Next, St);       % refused with a business message: as it should
+                                   #{params => cut(Params), message => Msg, execution => Exec, kind => Kind}, Name, P, St, Steps));
+        {false, true, _, false} ->
+            %% CA-067-11: refused with a business message, as it should — the refusal the catalog expects, and a message.
+            Want = [C || C <- maps:get(<<"expect">>, A, []), is_binary(C)],
+            St1 = case Want =/= [] andalso not lists:member(Code, Want) of
+                true -> add(robustness, <<"warning">>, <<"other_refusal:", Prog/binary, ":", Code/binary>>,
+                            iolist_to_binary([Prog, <<" recusou o erro humano \""/utf8>>, mistake_text(Kind, Params),
+                                              <<"\" por outro motivo ("/utf8>>, Code, <<"; esperado "/utf8>>, lists:join(<<" ou ">>, Want), <<")">>]),
+                            #{params => cut(Params), message => Msg, execution => Exec, kind => Kind}, Name, P, St, Steps);
+                false -> St
+            end,
+            St2 = case told(Msg) of
+                true -> St1;
+                false -> add(usability, <<"warning">>, <<"silent_refusal:", Prog/binary, ":", Code/binary>>,
+                             <<Prog/binary, " recusou um erro humano sem mensagem que diga o que fazer ("/utf8, Code/binary, ")">>,
+                             #{params => cut(Params), execution => Exec, kind => Kind}, Name, P, St1, Steps)
+            end,
+            steps(N + 1, Next, St2);
         {true, false, _, _} -> steps(N + 1, Next, St);
         {false, false, true, _} -> steps(N + 1, Next, St);
         {false, false, false, Technical} ->
@@ -274,6 +301,115 @@ act(A = #{<<"persona">> := P, <<"program">> := Prog, <<"step">> := I}, N, State 
             {Ctx, add(Category, Severity, <<"step:", Name/binary, ":", Prog/binary, ":", Code/binary>>, Title,
                       #{params => cut(Params), message => Msg, execution => Exec}, Name, P, St, Steps)}
     end.
+
+%% D12, CA-067-10: two personas act on the same document at the same time, each in its own execution and COMMIT.
+%% "one": one passes and the other is refused with a business message. "once": both may pass (an idempotent action);
+%% the scenario's next step checks that the effect happened once. Either way, a technical error is a finding.
+race(A = #{<<"steps">> := [S1, S2], <<"step">> := I}, N, State = #{<<"ctx">> := Ctx, <<"scenario">> := Name}, St0) ->
+    Title = case maps:get(<<"title">>, A, <<>>) of T when is_binary(T) -> T; _ -> <<"corrida"/utf8>> end,
+    Mode = maps:get(<<"mode">>, A, <<"one">>),
+    Runs = [{S, maps:get(<<"persona">>, S), maps:get(<<"program">>, S),
+             case maps:get(<<"params">>, S, #{}) of M when is_map(M) -> M; _ -> #{} end} || S <- [S1, S2]],
+    Parent = self(),
+    Started = [begin
+                   Ref = make_ref(),
+                   User = persona_user(P, St0),            % only the user goes to the process, not the run's state
+                   {Pid, Mon} = spawn_monitor(fun() -> Parent ! {Ref, execute(Prog, Params, User)} end),
+                   {Ref, Pid, Mon}
+               end || {_, P, Prog, Params} <- Runs],
+    Results = [race_result(Ref, Pid, Mon) || {Ref, Pid, Mon} <- Started],
+    Both = lists:zip(Runs, Results),
+    St1 = lists:foldl(fun({{_, P, Prog, Params}, {Ok, Code, Msg, Exec, _}}, Acc) ->
+                          log(#{scenario => Name, instance => maps:get(<<"instance">>, State), step => I, persona => P, program => Prog,
+                                params => cut(Params), ok => Ok, code => Code, message => Msg, execution => Exec, race => Title}, Acc)
+                      end, St0, Both),
+    Ctx2 = lists:foldl(fun({{S, _, _, _}, {true, _, _, _, Result}}, C) ->
+                               case maps:get(<<"save">>, S, null) of K when is_binary(K) -> C#{K => Result}; _ -> C end;
+                          (_, C) -> C
+                       end, Ctx, Both),
+    Next = State#{<<"step">> => I + 1, <<"ctx">> => Ctx2},
+    Oks = length([x || {_, {true, _, _, _, _}} <- Both]),
+    Technical = [{Prog, Code} || {{_, _, Prog, _}, {false, Code, _, _, _}} <- Both, lists:member(Code, ?TECHNICAL)],
+    Silent = [{Prog, Code} || {{_, _, Prog, _}, {false, Code, Msg, _, _}} <- Both, not told(Msg)],
+    Detail = #{race => Title, mode => Mode,
+               actions => [#{persona => P, program => Prog, params => cut(Params), ok => Ok, code => Code, message => Msg, execution => Exec}
+                           || {{_, P, Prog, Params}, {Ok, Code, Msg, Exec, _}} <- Both]},
+    Steps = scenario_log(Name, St1),
+    St2 = case {Technical, Mode, Oks} of
+        {[{Prog, Code} | _], _, _} ->
+            add(robustness, <<"critical">>, <<"race_technical:", Title/binary, ":", Prog/binary, ":", Code/binary>>,
+                iolist_to_binary([<<"Erro técnico na corrida \""/utf8>>, Title, <<"\": "/utf8>>, Prog, <<" ("/utf8>>, Code, <<")">>]),
+                Detail, Name, null, St1, Steps);
+        {[], <<"one">>, 2} ->
+            add(accounts, <<"serious">>, <<"race_both:", Title/binary>>,
+                iolist_to_binary([<<"Duas ações aceitas ao mesmo tempo no mesmo documento: "/utf8>>, Title]), Detail, Name, null, St1, Steps);
+        {[], _, 0} ->
+            add(robustness, <<"warning">>, <<"race_none:", Title/binary>>,
+                iolist_to_binary([<<"Nenhuma das duas ações passou na corrida \""/utf8>>, Title, <<"\""/utf8>>]), Detail, Name, null, St1, Steps);
+        _ -> St1
+    end,
+    St3 = case Silent of
+        [{SProg, SCode} | _] ->
+            add(usability, <<"warning">>, <<"silent_refusal:", SProg/binary, ":", SCode/binary>>,
+                <<SProg/binary, " recusou a ação da corrida sem mensagem que diga o que fazer ("/utf8, SCode/binary, ")">>,
+                Detail, Name, null, St2, Steps);
+        [] -> St2
+    end,
+    steps(N + 1, Next, St3).
+
+race_result(Ref, Pid, Mon) ->
+    receive
+        {Ref, R} -> erlang:demonitor(Mon, [flush]), R;
+        {'DOWN', Mon, process, Pid, Why} ->
+            {false, <<"EXCEPTION">>, iolist_to_binary(io_lib:format("~0p", [Why], [{chars_limit, 300}])), null, null}
+    after ?RACE_TIMEOUT_MS ->
+        exit(Pid, kill),
+        erlang:demonitor(Mon, [flush]),
+        {false, <<"TIMEOUT">>, <<"a ação da corrida não respondeu"/utf8>>, null, null}
+    end.
+
+%% What the scenario read after a race: the document in one state only (CA-067-10). Not so: the accounts do not close.
+check(A = #{<<"step">> := I}, N, State = #{<<"scenario">> := Name}, St0) ->
+    Title = case maps:get(<<"title">>, A, <<>>) of T when is_binary(T) -> T; _ -> <<"conferência"/utf8>> end,
+    Ok = maps:get(<<"ok">>, A, false) =:= true,
+    Detail = maps:get(<<"detail">>, A, null),
+    St = log(#{scenario => Name, instance => maps:get(<<"instance">>, State), step => I, persona => <<"oráculo"/utf8>>,
+               program => <<"simulation.check">>, params => #{title => Title}, ok => Ok}, St0),
+    Next = State#{<<"step">> => I + 1},
+    case Ok of
+        true -> steps(N + 1, Next, St);
+        false -> steps(N + 1, Next, add(accounts, <<"serious">>, <<"check:", Name/binary, ":", Title/binary>>,
+                                        <<"Estado intermediário depois da corrida: "/utf8, Title/binary>>,
+                                        #{seen => Detail}, Name, null, St, scenario_log(Name, St)))
+    end.
+
+execute(Prog, Params, User) ->
+    case ana_execution:run(Prog, Params, User, #{origin => <<"internal">>}) of
+        {ok, #{id := X} = R} -> {true, null, null, X, maps:get(result, R, null)};
+        {error, E} -> {false, code(E), message(E), maps:get(<<"execution_id">>, E, null), null}
+    end.
+
+%% D12: the first required parameter of the routine present in the step (by name), emptied as a person leaves it: a list
+%% with no item, a text left blank, anything else not filled in.
+blank_required(Prog, Params) ->
+    Decl = case ana_program:for_execution(Prog) of
+        {ok, #{<<"params">> := D}} when is_map(D) -> D;
+        _ -> #{}
+    end,
+    Required = lists:sort([K || {K, #{<<"required">> := true}} <- maps:to_list(Decl), maps:is_key(K, Params)]),
+    case Required of
+        [] -> none;
+        [K | _] ->
+            case maps:get(K, Params) of
+                L when is_list(L) -> {ok, Params#{K => []}};
+                B when is_binary(B) -> {ok, Params#{K => <<>>}};
+                _ -> {ok, maps:remove(K, Params)}
+            end
+    end.
+
+%% The refusal says something a person can act on (not empty, not the bare code).
+told(Msg) when is_binary(Msg) -> string:trim(Msg) =/= <<>> andalso Msg =/= <<"falhou"/utf8>>;
+told(_) -> false.
 
 wait(A = #{<<"probe">> := Probe, <<"step">> := I}, N, State = #{<<"scenario">> := Name}, St0 = #{user := Coord}) ->
     Timeout = bounded(maps:get(<<"timeout_s">>, A, 90), 5, 900) * 1000,
@@ -447,6 +583,11 @@ finish(Id, St = #{findings := Fs, log := Log}) ->
     Entries = lists:reverse(Log),
     Stats = #{steps => length(Entries), failed => length([x || #{ok := false} <- Entries]),
               mistakes => length([x || #{mistake := true} <- Entries]),
+              %% D12 (RF-067-13): the kinds of the catalog the run made, and the races it ran (each one two actions).
+              mistake_kinds => lists:foldl(fun(#{mistake := true, mistake_kind := K}, M) when is_binary(K) -> M#{K => maps:get(K, M, 0) + 1};
+                                              (_, M) -> M
+                                           end, #{}, Entries),
+              races => length(lists:usort([{S, I, R} || #{race := R, scenario := S, instance := I} <- Entries, R =/= null])),
               scenarios => length(lists:usort([{S, I} || #{scenario := S, instance := I} = E <- Entries,
                                                          maps:get(persona, E, null) =/= <<"oráculo"/utf8>>])) - 1,   % minus the setup
               findings => maps:size(Fs), new => length(New), resolved => length(Known -- maps:keys(Fs)),
@@ -470,7 +611,8 @@ finish(Id, St = #{findings := Fs, log := Log}) ->
 
 %% Every step of the log has the same shape, whatever wrote it (a run, a probe, an oracle): L-052.
 log(Entry, St = #{log := L}) ->
-    St#{log => [maps:merge(#{mistake => false, execution => null, code => null, message => null}, Entry) | L]}.
+    St#{log => [maps:merge(#{mistake => false, mistake_kind => null, race => null, execution => null, code => null, message => null},
+                           Entry) | L]}.
 
 category(<<"automation">>) -> automation;
 category(<<"accounts">>) -> accounts;
@@ -545,6 +687,16 @@ code(_) -> <<"FAILED">>.
 
 message(#{<<"message">> := M}) when is_binary(M) -> M;
 message(_) -> <<"falhou"/utf8>>.
+
+mistake_text(null, Params) -> mistake_text(Params);
+mistake_text(<<"valor_fora_do_limite">>, Params) -> mistake_text(Params);
+mistake_text(<<"campo_vazio">>, _) -> <<"campo obrigatório vazio"/utf8>>;
+mistake_text(<<"data_invertida">>, _) -> <<"data invertida"/utf8>>;
+mistake_text(<<"cliente_bloqueado">>, _) -> <<"cliente bloqueado"/utf8>>;
+mistake_text(<<"documento_em_duplicidade">>, _) -> <<"documento em duplicidade"/utf8>>;
+mistake_text(<<"documento_ja_faturado">>, _) -> <<"documento já faturado"/utf8>>;
+mistake_text(<<"permissao_que_falta">>, _) -> <<"permissão que falta"/utf8>>;
+mistake_text(_, Params) -> mistake_text(Params).
 
 mistake_text(#{<<"quantity">> := Q}) -> <<"quantidade "/utf8, (iolist_to_binary(json:encode(Q)))/binary>>;
 mistake_text(#{<<"items">> := []}) -> <<"pedido sem itens"/utf8>>;

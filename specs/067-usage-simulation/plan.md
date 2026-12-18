@@ -85,9 +85,32 @@
   - Relatório: issues com o rótulo `uso-simulado-semana` (a noite não fecha os achados da semana, nem o contrário);
     a semana não entra no histórico de desempenho da noite; o resumo mostra a duração contra a meta de 3 h. `PER_DAY`
     começa em 30 e é ajustado pela primeira rodada medida.
-- Erros humanos: `mistake(step)` passa a escolher do catálogo da persona. Cada erro declara a recusa esperada
-  (código).
-- Concorrência: um passo `{"action": "race", "steps": [...]}` roda dois passos ao mesmo tempo com personas
-  diferentes. O oráculo exige uma ação aceita e a outra recusada com código de negócio.
+- Erros humanos (T-067-14, D12): catálogo `KINDS` em `simulation.scenario` — valor fora do limite, campo obrigatório
+  vazio, data invertida, cliente bloqueado, documento em duplicidade, documento já faturado, permissão que falta e
+  lançamento em período fechado —, cada um com a recusa esperada (código; o valor fora do limite aceita qualquer recusa
+  de negócio, porque cada rotina tem a sua).
+  - Do dia a dia, em qualquer passo, pela taxa de erro da persona (`EVERYDAY`): valor fora do limite e campo
+    obrigatório vazio. O campo vazio é escolhido pelo núcleo na declaração da própria rotina (o primeiro parâmetro
+    obrigatório presente: lista sem item, texto em branco ou ausente — L-045); rotina sem obrigatório no passo não tem
+    o que esquecer.
+  - No seu momento: o cenário `erros` roda toda noite (como `ficha` e `mes`) e faz cada erro uma vez, com a persona que
+    o faria — vendedor vende ao cliente bloqueado (o preparo da rodada bloqueia um cliente seu) e esquece o cliente;
+    comprador pede quantidade negativa e salva a mesma exigência de novo; produção põe o início depois do término;
+    financeiro tenta bloquear um cliente (rotina do gestor) e fatura de novo o pedido já faturado ou cancelado. O
+    período fechado fica na semana (cenário `fechamento`, precisa do relógio).
+  - Oráculo (CA-067-11): aceito ou erro técnico é achado sério; recusado por outro código é achado de atenção
+    ("recusou por outro motivo"); recusa sem mensagem é achado de usabilidade.
+- Concorrência (CA-067-10): passo `{"action": "race", "mode", "steps": [a, b]}`. O núcleo roda os dois ao mesmo
+  tempo, cada um na sua execução e no seu COMMIT, e espera os dois.
+  - `one` (faturar × cancelar o mesmo pedido): um passa e o outro é recusado com mensagem. Os dois aceitos é achado de
+    contas; nenhum, de atenção; erro técnico, crítico.
+  - `once` (o mesmo extrato importado duas vezes ao mesmo tempo): a importação é idempotente (spec 038, linha repetida
+    ignorada), então as duas passam. Quem garante "receber uma vez" é a conferência seguinte.
+  - Depois de cada corrida, um passo `check` do cenário lê o banco. O pedido tem de estar faturado com título ou
+    cancelado sem título. Cada linha do extrato aparece uma vez, e nenhum título do documento fica aberto. Senão é
+    achado de contas: estado intermediário.
+- Relatório: o resumo da noite e da semana e a tela da rodada mostram os erros do catálogo feitos (quantas vezes cada
+  um), os que faltaram e as corridas. Os nomes do catálogo são os mesmos no programa, no núcleo, no resumo e na tela,
+  e um teste confere.
 - Lições aplicadas: L-024 (nada disso roda na máquina local; tudo no CI) e L-026 (guarda com arquivo de
   exceções e motivo).
