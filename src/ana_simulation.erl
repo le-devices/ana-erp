@@ -40,16 +40,26 @@ start(Opts, User = #{username := Who}) ->
             Days = bounded(maps:get(<<"days">>, Opts, 1), 1, 60),
             PerDay = bounded(maps:get(<<"per_day">>, Opts, 6), 1, 200),
             Flows = maps:get(<<"flows">>, Opts, false) =:= true,
-            case ana_db:rows("INSERT INTO ana_system.sim_run (seed, days, per_day, options, started_by) "
-                             "VALUES ($1, $2, $3, $4::text::jsonb, $5) RETURNING id",
-                             [Seed, Days, PerDay, iolist_to_binary(json:encode(#{flows => Flows})), Who]) of
-                {ok, [#{<<"id">> := Id}]} ->
-                    _ = proc_lib:spawn(fun() -> guarded(Id, #{seed => Seed, days => Days, per_day => PerDay, flows => Flows}, User) end),
-                    {ok, #{id => Id, seed => Seed, days => Days, per_day => PerDay, flows => Flows}};
-                {error, #{sqlstate := <<"23505">>}} ->
-                    {error, 409, <<"SIMULATION_RUNNING">>, <<"já há uma simulação em andamento"/utf8>>};
-                _ -> {error, 503, <<"DB_UNAVAILABLE">>, <<"banco de dados indisponível"/utf8>>}
+            Clock = maps:get(<<"clock">>, Opts, false) =:= true,
+            case Clock andalso not ana_sim_clock:available() of
+                true ->
+                    {error, 409, <<"CLOCK_UNAVAILABLE">>,
+                     <<"o relógio simulado só existe na pilha da rodada semanal (ANA_SIM_CLOCK_FILE), nunca na produção"/utf8>>};
+                false -> start(Seed, Days, PerDay, Flows, Clock, Who, User)
             end
+    end.
+
+start(Seed, Days, PerDay, Flows, Clock, Who, User) ->
+    case ana_db:rows("INSERT INTO ana_system.sim_run (seed, days, per_day, options, started_by) "
+                     "VALUES ($1, $2, $3, $4::text::jsonb, $5) RETURNING id",
+                     [Seed, Days, PerDay, iolist_to_binary(json:encode(#{flows => Flows, clock => Clock})), Who]) of
+        {ok, [#{<<"id">> := Id}]} ->
+            _ = proc_lib:spawn(fun() -> guarded(Id, #{seed => Seed, days => Days, per_day => PerDay, flows => Flows,
+                                                      clock => Clock}, User) end),
+            {ok, #{id => Id, seed => Seed, days => Days, per_day => PerDay, flows => Flows, clock => Clock}};
+        {error, #{sqlstate := <<"23505">>}} ->
+            {error, 409, <<"SIMULATION_RUNNING">>, <<"já há uma simulação em andamento"/utf8>>};
+        _ -> {error, 503, <<"DB_UNAVAILABLE">>, <<"banco de dados indisponível"/utf8>>}
     end.
 
 bounded(N, Lo, Hi) when is_integer(N) -> max(Lo, min(Hi, N));
@@ -107,7 +117,7 @@ run(Id, Opts = #{seed := Seed, days := Days, per_day := PerDay, flows := Flows},
     Personas = personas(),
     Started = iso_now(),
     Base = #{run => Id, seed => Seed, tag => tag(Id), user => User, personas => Personas, flows_on => Flows,
-             log => [], findings => #{}},
+             clock => maps:get(clock, Opts, false), log => [], findings => #{}},
     Recon = case call(<<"finance.reconciliations">>, #{}, User, false) of
         {ok, #{<<"items">> := Items}} -> Items;
         _ -> #{}
@@ -137,7 +147,9 @@ tag(Id) -> integer_to_binary(Id rem 100000).
 %% shop floor beyond the happy path, a project from start to end and the features across them (T-067-17), and then
 %% the visit, where each area's persona opens the read-only routines of the menu with the run's data (T-067-16) — so
 %% all of them are in every night's coverage.
+%% With the simulated clock (T-067-13), the weekly run ends with the month that ended during it really closed.
 visit(Setup, St0) ->
+    Closing = case maps:get(clock, St0, false) of true -> [<<"fechamento">>]; false -> [] end,
     lists:foldl(fun(Name, St = #{run := Id}) ->
                         case running(Id) of
                             true -> element(2, scenario(Name, 0, Setup, St));
@@ -145,10 +157,19 @@ visit(Setup, St0) ->
                         end
                 end, St0, [<<"mes">>, <<"fiscal">>, <<"processo">>, <<"ficha">>, <<"atendimento">>,
                                  <<"suprimento">>, <<"fabrica">>, <<"projetos">>, <<"transversal">>,
-                                 <<"consultas">>]).
+                                 <<"consultas">>] ++ Closing).
 
 days(D, Days, _, _, St, _) when D > Days -> St;
 days(D, Days, PerDay, Setup, St, Opts = #{seed := Seed}) ->
+    %% T-067-13 (D11): with the simulated clock, each simulated day is a calendar day — day D is D - 1 days ahead.
+    case {maps:get(clock, St, false), D > 1} of
+        {true, true} ->
+            case ana_sim_clock:advance(D - 2, D - 1) of
+                ok -> ok;
+                {error, Why} -> error({clock, D, Why})
+            end;
+        _ -> ok
+    end,
     St2 = lists:foldl(fun(K, Acc) ->
                           case running(maps:get(run, Acc)) of
                               false -> Acc;
@@ -180,6 +201,7 @@ running(Id) ->
 scenario(Name, Instance, Setup, St = #{seed := Seed, tag := Tag, personas := Personas, flows_on := Flows}) ->
     State = #{<<"scenario">> => Name, <<"seed">> => Seed, <<"instance">> => Instance, <<"tag">> => Tag,
               <<"setup">> => Setup, <<"ctx">> => #{}, <<"step">> => 0, <<"mistakes">> => [], <<"flows_on">> => Flows,
+              <<"clock">> => maps:get(clock, St, false),
               <<"personas">> => maps:map(fun(_, #{username := U, error_rate := E}) -> #{<<"username">> => U, <<"error_rate">> => E} end,
                                          Personas)},
     steps(0, State, St).
@@ -526,6 +548,7 @@ message(_) -> <<"falhou"/utf8>>.
 
 mistake_text(#{<<"quantity">> := Q}) -> <<"quantidade "/utf8, (iolist_to_binary(json:encode(Q)))/binary>>;
 mistake_text(#{<<"items">> := []}) -> <<"pedido sem itens"/utf8>>;
+mistake_text(#{<<"entry_date">> := D}) -> <<"lançamento em período fechado ("/utf8, D/binary, ")">>;
 mistake_text(_) -> <<"dado inválido"/utf8>>.
 
 cut(Params) ->

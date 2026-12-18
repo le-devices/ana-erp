@@ -74,7 +74,10 @@ usabilidade e de automação — todo dia, sem gente.
   novas onde for preciso: contador, cliente do portal, fornecedor do portal.
 - **D11 — Tempo longo.** Além da rodada noturna de 3 dias, uma rodada semanal de 35 dias simulados passa pela
   virada do mês, pelos vencimentos, pela cobrança e pelo fechamento do período. Os oráculos de contas conferem o
-  fechamento.
+  fechamento. Relógio simulado (18/12/2026, dono do produto): só o job semanal roda a pilha descartável com o relógio
+  do sistema adiantado por libfaketime — um dia de calendário por dia simulado, no núcleo, no banco e nos programas —,
+  e no fim fecha de verdade o mês que terminou durante a rodada; nenhuma mudança no produto fora da simulação, e o
+  relógio é recusado na produção e onde a pilha não foi preparada para ele.
 - **D12 — Erros humanos e concorrência.** Um catálogo de erros por persona: data invertida, cliente bloqueado,
   documento em duplicidade, documento já faturado, permissão que falta, campo obrigatório vazio e valor fora do
   limite. Cada erro tem a recusa esperada, com a mensagem dizendo o que fazer. Dois robôs agem no mesmo
@@ -107,8 +110,8 @@ usabilidade e de automação — todo dia, sem gente.
   (rotina → motivo) (D9).
 - **RF-067-11** (fase 2) Cenários novos e personas novas na ordem de D10, cada um com os seus oráculos
   (conciliação, título aberto que deveria fechar, documento fiscal sem retorno, tarefa de processo parada).
-- **RF-067-12** (fase 2) Rodada semanal de 35 dias simulados no GitHub Actions, com o fechamento do período
-  conferido (D11).
+- **RF-067-12** (fase 2) Rodada semanal de 35 dias simulados no GitHub Actions, com o relógio adiantando um dia por
+  dia simulado, o fechamento do mês que terminou na rodada e um lançamento no período fechado recusado (D11).
 - **RF-067-13** (fase 2) Catálogo de erros humanos por persona e concorrência no mesmo documento (D12).
 - **RF-067-14** (fase 2) O relatório mostra a cobertura: rotinas cobertas, rotinas em exceção e a evolução entre
   rodadas.

@@ -1,0 +1,124 @@
+# SPDX-FileCopyrightText: 2026 André Luis Pereira dos Santos
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Spec 067 (D11, RF-067-12, T-067-13): the weekly run — 35 simulated days with the simulated clock, one calendar day
+# per simulated day, so the run goes through the turn of the month, the due dates, the charges and the closing of the
+# period; at the end the month that ended during the run is closed for real and a posting into it must be refused,
+# and the control reconciliations must end as they began (CA-067-09). The stack is disposable, with demonstration data
+# only (the repository is public: logs, artifacts and issues are public). The clock exists only here
+# (docker/sim-clock.yml). Its findings have their own label: the night never closes the week's issues, nor the reverse.
+# Schedule: Sunday, off the hour (GitHub delays and drops runs at the full hour), with a backup trigger; "gate" lets
+# only the first of the week (in Brasília) run. Goal (D14): the week in up to 3 h.
+name: Uso simulado — semana
+
+on:
+  schedule:
+    - cron: "23 7 * * 0"           # Sunday 04:23 in Brasília
+    - cron: "53 10 * * 0"          # Sunday 07:53 in Brasília: backup, stands down when the week already ran
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: "Semente (vazio = nova; a de um achado o reproduz)"
+        required: false
+      days:
+        description: "Dias simulados (um dia de calendário cada)"
+        default: "35"
+      per_day:
+        description: "Cenários por dia"
+        default: "30"
+
+permissions:
+  contents: read
+  issues: write
+  actions: read
+
+concurrency:
+  group: simulation-week
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github
+      - id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          PERIOD: week
+          WORKFLOW: simulation-week.yml
+        run: python3 .github/simulation.py gate >> "$GITHUB_OUTPUT"
+
+  simulate:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          docker image prune -af >/dev/null
+
+      # libfaketime from Debian (the base of both images), into the directory the database and the core share; the
+      # clock starts at the real time ("+0d") and the core moves it.
+      - name: Simulated clock
+        run: |
+          mkdir -p .sim-clock
+          docker run --rm -v "$PWD/.sim-clock:/out" debian:bookworm-slim sh -c \
+            'apt-get update -qq && apt-get install -y -qq --no-install-recommends libfaketime >/dev/null \
+             && cp /usr/lib/x86_64-linux-gnu/faketime/libfaketime.so.1 /out/'
+          echo "+0d" > .sim-clock/clock
+          chmod 0777 .sim-clock && chmod 0644 .sim-clock/libfaketime.so.1 && chmod 0666 .sim-clock/clock
+          ls -l .sim-clock
+
+      - name: Start ANA (demonstration data only, simulated clock)
+        env:
+          ANA_DEMO: "true"
+        run: |
+          scripts/pull-images.sh            # L-047: registry images with a few spaced attempts
+          docker compose -f docker-compose.yml -f docker/sim-clock.yml up -d --build
+          for i in $(seq 1 120); do
+            curl -fs -o /dev/null http://localhost:8080/health/live && exit 0
+            sleep 3
+          done
+          docker compose logs --tail 200
+          exit 1
+
+      - name: Simulate
+        env:
+          SEED: ${{ github.event.inputs.seed }}
+          DAYS: ${{ github.event.inputs.days || '35' }}
+          PER_DAY: ${{ github.event.inputs.per_day || '30' }}
+          CLOCK: "1"
+        run: python3 .github/simulation.py run --out report.json
+
+      - name: Report and issues
+        if: always() && hashFiles('report.json') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SIM_LABEL: uso-simulado-semana
+          SIM_PREFIX: uso simulado — semana
+          SIM_GOAL_MIN: "180"
+        run: python3 .github/simulation.py issues --report report.json >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        if: always() && hashFiles('report.json') != ''
+        with:
+          name: uso-simulado-semana-${{ github.run_id }}
+          path: report.json
+          retention-days: 30
+
+      - name: Logs of the core when something failed
+        if: failure()
+        run: docker compose -f docker-compose.yml -f docker/sim-clock.yml logs --tail 300 ana db
