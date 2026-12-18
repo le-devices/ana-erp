@@ -191,6 +191,7 @@ class TestWeek(unittest.TestCase):
         # L-064: nothing shared between processes — the database drops from root to postgres and cannot open root's semaphore.
         self.assertIn('FAKETIME_DISABLE_SHM: "1"', text)
         self.assertNotIn("FAKETIME_DONT_RESET", text)
+        self.assertIn("user: postgres", text)                              # the database never drops from root
         self.assertEqual(text.count("ANA_SIM_CLOCK_FILE"), 1)              # only the core moves the clock
         compose = open(os.path.join(ROOT, "docker-compose.yml"), encoding="utf-8").read()
         self.assertNotIn("faketime", compose.lower())
