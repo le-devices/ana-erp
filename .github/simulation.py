@@ -140,6 +140,9 @@ def issues(report):
     st = rep.get("stats") or {}
     print(f"Situação: **{rep.get('status')}** · {st.get('steps', 0)} passos em {st.get('scenarios', 0)} cenários · "
           f"{st.get('mistakes', 0)} erros humanos simulados · {len(findings)} achado(s), {created} issue(s) nova(s)\n")
+    opts = rep.get("options") or {}
+    opts = json.loads(opts) if isinstance(opts, str) else opts
+    print(catalog_line(st, opts.get("clock") is True) + "\n")
     goal = os.environ.get("SIM_GOAL_MIN")
     secs = seconds_between(rep.get("started_at"), rep.get("finished_at"))
     if goal and secs is not None:
@@ -147,6 +150,25 @@ def issues(report):
         print(f"Duração: {round(secs / 60, 1)} min (meta: até {goal} min){' — **acima da meta**' if secs > int(goal) * 60 else ''}\n")
     for f in findings:
         print(f"- **{CATEGORY.get(f['category'], f['category'])}**: {f['title']} (`{f['fingerprint']}`)")
+
+
+# Spec 067 (D12, RF-067-13): the catalog of human mistakes of simulation.scenario (KINDS there; a test keeps them equal).
+# The closed period needs the simulated clock: only the weekly run makes it.
+MISTAKE_KINDS = {"valor_fora_do_limite": "valor fora do limite", "campo_vazio": "campo obrigatório vazio",
+                 "data_invertida": "data invertida", "cliente_bloqueado": "cliente bloqueado",
+                 "documento_em_duplicidade": "documento em duplicidade", "documento_ja_faturado": "documento já faturado",
+                 "permissao_que_falta": "permissão que falta", "periodo_fechado": "lançamento em período fechado"}
+WEEK_ONLY = {"periodo_fechado"}
+
+
+def catalog_line(stats, clock=False):
+    """The kinds of the catalog the run made (how many times each), the ones it did not, and the races it ran."""
+    made = stats.get("mistake_kinds") or {}
+    kinds = [k for k in MISTAKE_KINDS if k not in WEEK_ONLY or clock or k in made]
+    done = [f"{MISTAKE_KINDS[k]} {made[k]}" for k in kinds if made.get(k)]
+    missing = [MISTAKE_KINDS[k] for k in kinds if not made.get(k)]
+    return (f"Erros do catálogo: {len(done)} de {len(kinds)} feitos" + (f" ({', '.join(done)})" if done else "")
+            + (f"; faltaram: {', '.join(missing)}" if missing else "") + f" · corridas no mesmo documento: {stats.get('races', 0)}")
 
 
 # ---------------------------------------------------------------- spec 083: the nightly performance watch

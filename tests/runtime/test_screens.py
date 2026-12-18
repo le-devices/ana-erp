@@ -231,6 +231,23 @@ class TestCheckedWhenSaved(unittest.TestCase):
                'def main(a=None):\n    return a\n')
         self.assertEqual([f["rule"] for f in self.lint(src)], ["check_writes"])
 
+    def test_l_066_a_helper_named_check_is_pointed_out(self):
+        src = ('PARAMS = {"state": {"type": "dict", "label": "estado"}}\n'
+               'def check(title, ok, detail):\n    return {"title": title}\n'
+               'def main(state):\n    return check("x", True, None)\n')
+        found = [f for f in rt.lint_program(__import__("ast").parse(src), src) if f["rule"] == "check_signature"]
+        self.assertEqual([(f["severity"], f["line"]) for f in found], [("critical", 2)])
+        self.assertIn("title, ok, detail", found[0]["message"])
+
+    def test_l_066_no_program_of_the_product_has_a_check_that_cannot_run(self):
+        import ast
+        import glob
+        bad = []
+        for path in glob.glob(os.path.join(ROOT, "priv", "programs", "*.py")):
+            src = open(path, encoding="utf-8").read()
+            bad += [os.path.basename(path) for f in rt.lint_program(ast.parse(src), src) if f["rule"] == "check_signature"]
+        self.assertEqual(bad, [])
+
     def test_good_rules_say_nothing(self):
         src = ('PARAMS = {"kind": {"type": "str", "label": "tipo"},\n'
                '          "carrier": {"type": "str", "label": "transportadora", "show_when": [{"field": "kind", "op": "=", "value": "t"}]},\n'

@@ -82,7 +82,8 @@ usabilidade e de automação — todo dia, sem gente.
   documento em duplicidade, documento já faturado, permissão que falta, campo obrigatório vazio e valor fora do
   limite. Cada erro tem a recusa esperada, com a mensagem dizendo o que fazer. Dois robôs agem no mesmo
   documento ao mesmo tempo (faturar e cancelar, receber duas vezes): uma das ações passa e a outra é recusada com
-  mensagem, sem estado intermediário.
+  mensagem, sem estado intermediário. Receber duas vezes o mesmo extrato é idempotente (spec 038): as duas importações
+  passam e o dinheiro entra uma vez só, o que é conferido depois da corrida.
 - **D13 — Desempenho junto.** Os cenários novos alimentam a vigia de desempenho da spec 083: a mesma rodada mede
   e compara.
 - **D14 — Metas de cobertura e de tempo (11/12/2026, dono do produto).** 100 % das rotinas do menu e das que gravam

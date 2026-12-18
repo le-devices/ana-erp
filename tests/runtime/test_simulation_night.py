@@ -282,5 +282,139 @@ class TestClosingScenario(unittest.TestCase):
         steps, _ = self.plan(clock=True, closed=datetime.date(2999, 1, 1))
         self.assertIsNone(steps[2])
 
+
+def scenario_module(sql_one=None, sql_value=None):
+    """simulation.scenario with a fake `ana` (no core): the plan a builder makes, the choices of the seed."""
+    class Ana:
+        class Error(Exception):
+            pass
+
+        def sql_one(self, q, *a):
+            return sql_one(q, *a) if sql_one else None
+
+        def sql_value(self, q, *a):
+            return sql_value(q, *a) if sql_value else None
+
+        def sql(self, q, *a):
+            return [{"document": f"ORD-{a[0].split('-')[1]}", "amount": 10}] if "finance.bill" in q else []
+    src = open(os.path.join(ROOT, "priv", "programs", "simulation.scenario.py"), encoding="utf-8").read()
+    mod = {"ana": Ana(), "__name__": "scenario"}
+    exec(compile(src, "simulation.scenario", "exec"), mod)
+    return mod
+
+
+class TestMistakeCatalog(unittest.TestCase):
+    """T-067-14 (D12, RF-067-13, CA-067-10, CA-067-11): the catalog of human mistakes and the races, built without the
+    core; the catalog is the same in the scenario, in the core's messages and in the run's summary."""
+
+    def plan(self, mistakes=(), **fake):
+        mod = scenario_module(**fake)
+        state = {"seed": 1, "scenario": "erros", "mistakes": list(mistakes),
+                 "setup": {"tag": "9", "goods": ["SIM9A", "SIM9B"], "made": "SIM9M", "customer": 2, "blocked": 3}}
+        ctx = {"order": {"number": 70}, "paid": {"number": 71}, "requirement": {"requirement": 5}}
+        out = []
+        for item in mod["BUILDERS"]["erros"](state, ctx, mod["rng"](state)):
+            step = item() if callable(item) else item
+            out.append(step)
+        return mod, out
+
+    def test_d12_every_kind_has_its_refusal_and_the_same_name_everywhere(self):
+        mod = scenario_module()
+        kinds = {k: label for k, (_, label) in mod["KINDS"].items()}
+        self.assertEqual(kinds, sim.MISTAKE_KINDS)
+        erl = open(os.path.join(ROOT, "src", "ana_simulation.erl"), encoding="utf-8").read()
+        named = dict(re.findall(r'mistake_text\(<<"([a-z_]+)">>, _\) -> <<"([^"]+)"', erl))
+        for kind, label in named.items():
+            self.assertEqual(label, kinds[kind], kind)
+        self.assertEqual(set(kinds) - set(named), {"valor_fora_do_limite", "periodo_fechado"})   # told by the value / the date
+        js = open(os.path.join(ROOT, "priv", "www", "admin.js"), encoding="utf-8").read()
+        screen = js[js.index("const SIM_MISTAKE = {"):]
+        screen = dict(re.findall(r'([a-z_]+): "([^"]+)"', screen[:screen.index("};")]))
+        self.assertEqual(screen, kinds)
+        for kind, (codes, _) in mod["KINDS"].items():
+            self.assertTrue(kind == "valor_fora_do_limite" or codes, kind)        # each one says the refusal it must get
+        for persona, everyday in mod["EVERYDAY"].items():
+            self.assertTrue(set(everyday) <= set(kinds), persona)
+
+    def test_ca_067_11_each_situated_mistake_once_a_night_by_its_persona(self):
+        mod, steps = self.plan()
+        made = {s["kind"]: (s["persona"], s["program"], s["expect"]) for s in steps if s and s.get("mistake")}
+        self.assertEqual(made, {
+            "cliente_bloqueado": ("vendedor", "sales.create_order", ["CUSTOMER_BLOCKED"]),
+            "campo_vazio": ("vendedor", "sales.create_order", ["INVALID_PARAMETER"]),
+            "valor_fora_do_limite": ("comprador", "supply.request_purchase", []),
+            "data_invertida": ("producao", "production.create_order", ["INVALID_DATE"]),
+            "permissao_que_falta": ("financeiro", "finance.credit_block", ["FORBIDDEN"]),
+            "documento_em_duplicidade": ("comprador", "supplier.save_requirement", ["ALREADY_EXISTS"]),
+            "documento_ja_faturado": ("financeiro", "sales.invoice_order", ["ORDER_NOT_OPEN"])})
+        # with the simulated clock, the weekly run adds the closed period (scenario "fechamento")
+        self.assertEqual(set(sim.MISTAKE_KINDS) - set(made), {"periodo_fechado"})
+        for s in steps:
+            if s and s.get("mistake"):
+                self.assertEqual((s["may_fail"], s["advance"]), (True, False))
+        blank = next(s for s in steps if s and s.get("kind") == "campo_vazio")
+        self.assertTrue(blank["blank"])                                      # the core empties a required parameter
+        late = next(s for s in steps if s and s.get("kind") == "data_invertida")["params"]
+        self.assertGreater(late["start_date"], late["due_date"])
+        self.assertLess(next(s for s in steps if s and s.get("kind") == "valor_fora_do_limite")["params"]["quantity"], 0)
+
+    def test_a_mistake_refused_once_is_not_made_again(self):
+        _, steps = self.plan()
+        at = [i for i, s in enumerate(steps) if s and s.get("mistake")]
+        _, again = self.plan(mistakes=at)
+        self.assertEqual([again[i] for i in at], [None] * len(at))
+
+    def test_ca_067_10_two_races_on_the_same_document(self):
+        _, steps = self.plan()
+        races = [s for s in steps if s and s["action"] == "race"]
+        self.assertEqual([(r["title"], r["mode"]) for r in races], [("faturar e cancelar o mesmo pedido", "one"),
+                                                                    ("receber duas vezes o mesmo extrato", "once")])
+        invoice, cancel = races[0]["steps"]
+        self.assertEqual([(invoice["persona"], invoice["program"]), (cancel["persona"], cancel["program"])],
+                         [("financeiro", "sales.invoice_order"), ("vendedor", "sales.cancel_order")])
+        self.assertEqual(invoice["params"], cancel["params"])                 # the same order
+        a, b = races[1]["steps"]
+        self.assertEqual((a["program"], b["program"], a["params"]), ("finance.import_statement", "finance.import_statement", b["params"]))
+        self.assertNotEqual(a["persona"], b["persona"])
+        # each race is followed by the check that nothing was left in between
+        after = [steps[steps.index(r) + 1] for r in races]
+        self.assertEqual([c["action"] for c in after], ["check", "check"])
+
+    def test_the_checks_after_the_races(self):
+        both = scenario_module(sql_one=lambda q, *a: {"status": "CANCELLED", "bills": 1})
+        self.assertFalse(both["settled_one_way"](70)["ok"])                  # cancelled with a bill: half of each
+        for seen in ({"status": "INVOICED", "bills": 1}, {"status": "CANCELLED", "bills": 0}):
+            self.assertTrue(scenario_module(sql_one=lambda q, *a, seen=seen: seen)["settled_one_way"](70)["ok"])
+        self.assertFalse(scenario_module(sql_one=lambda q, *a: None)["settled_one_way"](70)["ok"])
+        twice = scenario_module(sql_one=lambda q, *a: {"lines": 2, "bills": 1}, sql_value=lambda q, *a: 0)
+        self.assertFalse(twice["received_once"]("ORD-71")["ok"])
+        open_bill = scenario_module(sql_one=lambda q, *a: {"lines": 1, "bills": 1}, sql_value=lambda q, *a: 1)
+        self.assertFalse(open_bill["received_once"]("ORD-71")["ok"])
+        once = scenario_module(sql_one=lambda q, *a: {"lines": 1, "bills": 1}, sql_value=lambda q, *a: 0)
+        self.assertTrue(once["received_once"]("ORD-71")["ok"])
+
+    def test_everyday_mistakes(self):
+        mod = scenario_module()
+        step = {"action": "run", "persona": "comprador", "program": "supply.receive", "params": {"order": 1, "quantity": 4}}
+        self.assertEqual(mod["mistake"](step, "valor_fora_do_limite")["params"]["quantity"], -4)
+        self.assertIsNone(mod["mistake"]({**step, "params": {"order": 1}}, "valor_fora_do_limite"))
+        self.assertEqual(mod["mistake"](step, "campo_vazio")["expect"], ["INVALID_PARAMETER"])
+
+    def test_the_summary_shows_the_catalog_and_the_races(self):
+        line = sim.catalog_line({"mistake_kinds": {"campo_vazio": 3, "data_invertida": 1}, "races": 2})
+        self.assertIn("2 de 7 feitos (campo obrigatório vazio 3, data invertida 1)", line)
+        self.assertIn("faltaram: valor fora do limite", line)
+        self.assertNotIn("período fechado", line)                         # the night has no simulated clock
+        self.assertIn("corridas no mesmo documento: 2", line)
+        self.assertIn("de 8 feitos", sim.catalog_line({}, clock=True))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "r.json")
+            json.dump({"status": "done", "options": {"clock": True}, "stats": {"races": 2, "mistake_kinds": {}}, "findings": []},
+                      open(path, "w"))
+            with mock.patch.object(sim, "sync_issues", return_value=0), contextlib.redirect_stdout(io.StringIO()) as out:
+                sim.issues(path)
+        self.assertIn("0 de 8 feitos", out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

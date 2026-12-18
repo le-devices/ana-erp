@@ -2899,6 +2899,11 @@
   const SIM_CATEGORY = { automation: "Automação", accounts: "Contas", usability: "Usabilidade", robustness: "Robustez",
                          performance: "Desempenho", access: "Acesso" };
   const SIM_SEVERITY = { critical: "crítico", serious: "sério", warning: "atenção", info: "informação" };
+  // Spec 067 (D12): the catalog of human mistakes (KINDS of simulation.scenario; a test keeps the names equal).
+  const SIM_MISTAKE = { valor_fora_do_limite: "valor fora do limite", campo_vazio: "campo obrigatório vazio",
+    data_invertida: "data invertida", cliente_bloqueado: "cliente bloqueado", documento_em_duplicidade: "documento em duplicidade",
+    documento_ja_faturado: "documento já faturado", permissao_que_falta: "permissão que falta",
+    periodo_fechado: "lançamento em período fechado" };
   let simSelected = null;
   async function simulation(runId) {
     const r = await API.admin.simulation();
@@ -2946,6 +2951,8 @@
         x.status === "running" ? el("button", { type: "button", class: "quiet small", text: "Parar", onclick: () => guard(async () => {
           await API.admin.simulationStop(x.id); toast("Simulação parada."); simulation(x.id); }) }) : null,
         el("p", { class: "muted", text: x.stats && x.stats.steps ? `${x.stats.steps} passos em ${x.stats.scenarios} cenários; ${x.stats.mistakes} erros humanos simulados; ${x.stats.failed} passos sem sucesso.` : (x.reason || "") }),
+        x.stats && x.stats.mistake_kinds ? el("p", { class: "muted small", text: "Erros do catálogo: " + (Object.entries(x.stats.mistake_kinds)
+          .map(([k, n]) => `${SIM_MISTAKE[k] || k} ${n}`).join(", ") || "nenhum") + `; corridas no mesmo documento: ${x.stats.races || 0}.` }) : null,
         x.findings.length ? null : el("p", { text: x.status === "done" ? "Nenhum furo encontrado nesta rodada." : "" }),
         ...Object.entries(byCat).map(([cat, list]) => el("div", {}, el("h4", { text: `${SIM_CATEGORY[cat] || cat} (${list.length})` }),
           el("ul", { class: "sim-findings" }, ...list.map((f) => el("li", {},
