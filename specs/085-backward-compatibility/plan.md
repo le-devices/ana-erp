@@ -19,6 +19,44 @@
   atualizado reprova (o retrato tem de acompanhar o código, para a `1.0` partir de um retrato fiel).
 - `breaks.md` com o modelo do registro de D4; a guarda confere os dois lados.
 
+### Como ficou (fase 1, 18/12/2026)
+- `scripts/contract.py write` gera do código, sem pilha, quatro arquivos:
+  - `routes.json`: cada rota com quem pode chamar, dos casos da spec 084;
+  - `routines.json`: cada rotina com os cabeçalhos que são contrato, o `PARAMS`, os códigos de erro, o resultado e se
+    grava;
+  - `libraries.json`: as funções públicas de cada biblioteca, com a assinatura e os códigos de erro;
+  - `programming.json`: os membros do `ana` com a assinatura, os campos de `ana.context`, os tipos de parâmetro, os
+    cabeçalhos e as declarações do programa.
+- Cabeçalhos: só `kind`, `exposed`, `portal`, `public`, `role`, `command` e `read_only` são contrato. Descrição,
+  categoria, menu, confirmação e indicador são da tela (D1). Um cabeçalho novo que ninguém classificou reprova o
+  inventário.
+- Resultado: o leitor segue só o que é certo de seguir, e escreve `{"keys": […]}` para um dicionário ou `{"rows": […]}`
+  para uma lista de dicionários. Segue:
+  - nomes atribuídos na própria função;
+  - funções do próprio programa e das bibliotecas `ana_lib`;
+  - `{**x, …}` com `x` conhecido, e `if/else` com as duas formas iguais;
+  - `ana.sql`/`ana.sql_one` com `SELECT` literal de colunas nomeadas.
+- T-085-04: as 21 rotinas que o leitor não entende declaram `RESULT` no programa — 7 expostas e 14 internas, chamadas
+  por `ana.call`. A declaração é `{"keys": […]}`, `{"rows": […]}` ou, quando a forma depende do pedido,
+  `{"value": "descrição"}`. Rotina nova sem resultado inventariado reprova a suíte `static`.
+- Efeito: grava ou só lê, pelo mesmo caminho do catálogo da spec 056 (`ana_system.writing_programs()`). As funções do
+  banco que gravam vêm do retrato do banco, e a integração confere que o retrato e o catálogo concordam.
+- Banco: `schema.json` é gerado por `scripts/check-local.sh` no banco descartável em que todas as migrações acabaram de
+  ser aplicadas (`contract.py write-db`). Guarda quatro coisas:
+  - as tabelas e colunas que o papel `ana_read` lê, com o tipo;
+  - os valores que cada `CHECK` aceita nos esquemas de negócio — os tipos do que o usuário guarda, inclusive o gatilho
+    das regras;
+  - o catálogo do que uma regra pode vigiar (spec 068);
+  - as funções do banco que gravam.
+- O retrato do banco guarda o nome da última migração. Migração nova sem retrato refeito reprova a suíte `static`, e a
+  integração confere que o banco da pilha tem tudo o que o retrato promete.
+- `contract/meta.json` traz `stable: null`. Até a `1.0`, uma quebra só avisa; o retrato desatualizado reprova sempre.
+- Ficam para a fase 3 (testes de contrato da versão estável):
+  - a forma interna dos JSON guardados (condições, choques, filtros), conferida guardando um de cada e lendo na versão
+    nova (CA-085-06);
+  - os eventos e webhooks com carga;
+  - as variáveis da instalação.
+
 ## Fase 2 — experimental, obsoleto e versão (T-085-05..07)
 - Marca `# ana:experimental` e `# ana:deprecated <data> <substituto>` nos programas; equivalentes nas rotas (tabela de
   metadados no módulo HTTP) e no `ana` (decorador no runtime).

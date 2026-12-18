@@ -11,6 +11,8 @@ PARAMS = {
     "connector": {"type": "dict", "required": True, "label": "conector"},
     "attempt": {"type": "int", "label": "tentativa"},
 }
+# Spec 085 (T-085-04): what main returns, as contract — the reader of the contract cannot tell it from the code.
+RESULT = {"value": "o resultado da baixa da cobrança, ou o evento ignorado"}
 
 
 def main(event, connector, attempt=1):

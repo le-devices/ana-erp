@@ -22,6 +22,8 @@ PARAMS = {
     "bills": {"type": "list", "label": "títulos (ids)"},
     "reason": {"type": "str", "label": "motivo"},
 }
+# Spec 085 (T-085-04): what main returns, as contract — the reader of the contract cannot tell it from the code.
+RESULT = {"value": "o resultado da ação sobre o recebimento"}
 
 NEXT = [{"label": "Voltar aos recebimentos parados", "program": "finance.receipts", "params": {"view": "stopped"}, "open": True}]
 

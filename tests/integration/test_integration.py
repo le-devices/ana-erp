@@ -12404,6 +12404,38 @@ class TestSimulationCoverage(Base):
         self.assertEqual([n for n, why in exceptions.items() if not str(why).strip()], [], "exceção sem motivo")
 
 
+class TestContract(Base):
+    """Spec 085 (D1.5, D1.6, D9): the database part of the contract snapshot is the running database — nothing of it
+    gone or changed (a column, a value a CHECK accepts, a change a rule can watch) — and the routines the snapshot
+    says write are the ones the catalog says write (spec 056)."""
+
+    @classmethod
+    def contract(cls):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("contract", os.path.join(REPO, "scripts", "contract.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_rf_085_01_the_database_keeps_what_the_snapshot_promises(self):
+        if not psql_available():
+            self.skipTest("sem acesso ao banco da pilha")
+        c = self.contract()
+        live = c.db_surfaces(f"cd {REPO} && docker compose exec -T db psql -U ana -d ana")["schema"]
+        breaks = [(item, rule) for kind, item, rule in c.compare(c.load("schema"), live, "schema") if kind == "quebra"]
+        self.assertEqual(breaks, [], "o banco da pilha não tem o que o retrato contract/schema.json promete")
+
+    def test_d1_2_the_routines_that_write_are_the_catalogs(self):
+        if not psql_available():
+            self.skipTest("sem acesso ao banco da pilha")
+        c = self.contract()
+        snapshot = {n for n, r in c.load("routines").items() if r["writes"]}
+        catalog = set(psql("SELECT string_agg(w, ',') FROM ana_system.writing_programs() w").split(","))
+        product = set(c.load("routines"))
+        self.assertEqual(sorted(snapshot ^ (catalog & product)), [],
+                         "o retrato e o catálogo (ana_system.writing_programs) discordam de quais rotinas gravam")
+
+
 class TestUsageSimulation(Base):
     """Continuous usage simulation (spec 067, phase 1): personas as robot users run whole pipelines from a seed; findings
     with what reproduces them; never in production."""

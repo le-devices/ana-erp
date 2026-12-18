@@ -1,0 +1,795 @@
+{
+ "ana": {
+  "Error": {
+   "kind": "class",
+   "methods": {
+    "__init__": {
+     "kwargs": false,
+     "optional": [
+      "data",
+      "message"
+     ],
+     "required": [
+      "code"
+     ],
+     "varargs": false
+    },
+    "as_map": {
+     "kwargs": false,
+     "optional": [],
+     "required": [],
+     "varargs": false
+    }
+   }
+  },
+  "ParamError": {
+   "kind": "class",
+   "methods": {
+    "__init__": {
+     "kwargs": false,
+     "optional": [
+      "field"
+     ],
+     "required": [
+      "message"
+     ],
+     "varargs": false
+    }
+   }
+  },
+  "Part": {
+   "kind": "class",
+   "methods": {
+    "__init__": {
+     "kwargs": false,
+     "optional": [],
+     "required": [
+      "handle",
+      "program"
+     ],
+     "varargs": false
+    }
+   }
+  },
+  "Selection": {
+   "kind": "class",
+   "methods": {
+    "__init__": {
+     "kwargs": false,
+     "optional": [],
+     "required": [
+      "d"
+     ],
+     "varargs": false
+    },
+    "matches": {
+     "kwargs": false,
+     "optional": [],
+     "required": [
+      "x"
+     ],
+     "varargs": false
+    }
+   }
+  },
+  "SqlError": {
+   "kind": "class",
+   "methods": {
+    "__init__": {
+     "kwargs": false,
+     "optional": [
+      "detail",
+      "sqlstate"
+     ],
+     "required": [
+      "message"
+     ],
+     "varargs": false
+    }
+   }
+  },
+  "actions": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [
+     "title"
+    ],
+    "required": [
+     "items"
+    ],
+    "varargs": false
+   }
+  },
+  "board": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [
+     "title"
+    ],
+    "required": [
+     "columns",
+     "cards"
+    ],
+    "varargs": false
+   }
+  },
+  "call": {
+   "kind": "function",
+   "signature": {
+    "kwargs": true,
+    "optional": [],
+    "required": [
+     "program"
+    ],
+    "varargs": false
+   }
+  },
+  "can_run": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "program"
+    ],
+    "varargs": false
+   }
+  },
+  "cancel": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": true
+   }
+  },
+  "chart": {
+   "kind": "function",
+   "signature": {
+    "kwargs": true,
+    "optional": [
+     "spec"
+    ],
+    "required": [],
+    "varargs": false
+   }
+  },
+  "context": {
+   "fields": [
+    "depth",
+    "execution_id",
+    "origin",
+    "party",
+    "program",
+    "public_url",
+    "rehearsal",
+    "role",
+    "user",
+    "version"
+   ],
+   "kind": "object",
+   "methods": {
+    "__init__": {
+     "kwargs": false,
+     "optional": [],
+     "required": [
+      "d"
+     ],
+     "varargs": false
+    }
+   }
+  },
+  "extend": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "point",
+     "data"
+    ],
+    "varargs": false
+   }
+  },
+  "extract": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "document",
+     "instructions",
+     "schema"
+    ],
+    "varargs": false
+   }
+  },
+  "files": {
+   "fields": [],
+   "kind": "object",
+   "methods": {
+    "folder": {
+     "kwargs": false,
+     "optional": [
+      "create",
+      "entity",
+      "folder",
+      "subfolder"
+     ],
+     "required": [],
+     "varargs": false
+    },
+    "get": {
+     "kwargs": false,
+     "optional": [
+      "version"
+     ],
+     "required": [
+      "file"
+     ],
+     "varargs": false
+    },
+    "grant": {
+     "kwargs": false,
+     "optional": [
+      "deny",
+      "expires_at",
+      "file_id",
+      "folder_id"
+     ],
+     "required": [
+      "subject_kind",
+      "subject",
+      "level"
+     ],
+     "varargs": false
+    },
+    "link": {
+     "kwargs": false,
+     "optional": [
+      "hours",
+      "max_downloads",
+      "password"
+     ],
+     "required": [
+      "file"
+     ],
+     "varargs": false
+    },
+    "list": {
+     "kwargs": false,
+     "optional": [
+      "folder"
+     ],
+     "required": [],
+     "varargs": false
+    },
+    "partner_folder": {
+     "kwargs": false,
+     "optional": [],
+     "required": [
+      "kind",
+      "party"
+     ],
+     "varargs": false
+    },
+    "publish": {
+     "kwargs": false,
+     "optional": [
+      "comment"
+     ],
+     "required": [
+      "kind",
+      "party",
+      "name",
+      "data"
+     ],
+     "varargs": false
+    },
+    "put": {
+     "kwargs": false,
+     "optional": [
+      "comment",
+      "entity",
+      "folder",
+      "subfolder"
+     ],
+     "required": [
+      "name",
+      "data"
+     ],
+     "varargs": false
+    }
+   }
+  },
+  "gantt": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [
+     "title",
+     "today"
+    ],
+    "required": [
+     "items"
+    ],
+    "varargs": false
+   }
+  },
+  "gather": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [
+     "fail_fast",
+     "timeout_ms"
+    ],
+    "required": [],
+    "varargs": true
+   }
+  },
+  "gov": {
+   "fields": [],
+   "kind": "object",
+   "methods": {
+    "certificate_file": {
+     "kwargs": false,
+     "optional": [
+      "certificate"
+     ],
+     "required": [],
+     "varargs": false
+    },
+    "states": {
+     "kwargs": false,
+     "optional": [],
+     "required": [],
+     "varargs": false
+    },
+    "status": {
+     "kwargs": false,
+     "optional": [],
+     "required": [
+      "service"
+     ],
+     "varargs": false
+    },
+    "submit": {
+     "kwargs": false,
+     "optional": [
+      "on_result",
+      "ordering_key",
+      "ref",
+      "service"
+     ],
+     "required": [
+      "obligation",
+      "doc_key",
+      "xml"
+     ],
+     "varargs": false
+    }
+   }
+  },
+  "grid": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [
+     "add",
+     "available_label",
+     "comments",
+     "consumed_label",
+     "decimals",
+     "negative",
+     "save",
+     "statuses",
+     "title",
+     "unit",
+     "value_label",
+     "version"
+    ],
+    "required": [
+     "rows",
+     "dimensions",
+     "periods"
+    ],
+    "varargs": false
+   }
+  },
+  "http": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [
+     "body",
+     "event_id",
+     "headers",
+     "json",
+     "params",
+     "path",
+     "sign"
+    ],
+    "required": [
+     "connector",
+     "method"
+    ],
+    "varargs": false
+   }
+  },
+  "log": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [
+     "detail",
+     "key",
+     "level",
+     "object"
+    ],
+    "required": [
+     "message"
+    ],
+    "varargs": false
+   }
+  },
+  "log_summary": {
+   "kind": "function",
+   "signature": {
+    "kwargs": true,
+    "optional": [
+     "counts"
+    ],
+    "required": [],
+    "varargs": false
+   }
+  },
+  "map": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [
+     "fail_fast",
+     "max_workers",
+     "mode",
+     "snapshot",
+     "timeout_ms"
+    ],
+    "required": [
+     "program",
+     "params_list"
+    ],
+    "varargs": false
+   }
+  },
+  "metrics": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [
+     "title"
+    ],
+    "required": [
+     "items"
+    ],
+    "varargs": false
+   }
+  },
+  "offer_undo": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [
+     "label",
+     "params",
+     "seconds"
+    ],
+    "required": [
+     "program"
+    ],
+    "varargs": false
+   }
+  },
+  "parallel": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [
+     "fail_fast",
+     "max_workers",
+     "mode",
+     "snapshot",
+     "timeout_ms"
+    ],
+    "required": [
+     "calls"
+    ],
+    "varargs": false
+   }
+  },
+  "range_sql": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "column",
+     "value",
+     "params"
+    ],
+    "varargs": false
+   }
+  },
+  "remote": {
+   "kind": "function",
+   "signature": {
+    "kwargs": true,
+    "optional": [],
+    "required": [
+     "system",
+     "function"
+    ],
+    "varargs": false
+   }
+  },
+  "savepoint": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   }
+  },
+  "schedule_job": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [
+     "active",
+     "cron",
+     "description",
+     "params"
+    ],
+    "required": [
+     "name",
+     "program"
+    ],
+    "varargs": false
+   }
+  },
+  "send": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [
+     "event_id",
+     "key"
+    ],
+    "required": [
+     "connector",
+     "kind",
+     "payload"
+    ],
+    "varargs": false
+   }
+  },
+  "send_email": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [
+     "attachments",
+     "bcc",
+     "cc",
+     "connector",
+     "data",
+     "html_template",
+     "reply_to",
+     "text"
+    ],
+    "required": [
+     "to",
+     "subject"
+    ],
+    "varargs": false
+   }
+  },
+  "set_value": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [
+     "reason",
+     "valid_from"
+    ],
+    "required": [
+     "name",
+     "value"
+    ],
+    "varargs": false
+   }
+  },
+  "simulate": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [
+     "days",
+     "flows",
+     "per_day",
+     "seed"
+    ],
+    "required": [],
+    "varargs": false
+   }
+  },
+  "spawn": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [
+     "mode",
+     "params",
+     "snapshot",
+     "timeout_ms"
+    ],
+    "required": [
+     "program"
+    ],
+    "varargs": false
+   }
+  },
+  "sql": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "query"
+    ],
+    "varargs": true
+   }
+  },
+  "sql_batch": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "query",
+     "rows"
+    ],
+    "varargs": false
+   }
+  },
+  "sql_exec": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "query"
+    ],
+    "varargs": true
+   }
+  },
+  "sql_one": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "query"
+    ],
+    "varargs": true
+   }
+  },
+  "sql_value": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "query"
+    ],
+    "varargs": true
+   }
+  },
+  "steps": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [
+     "title"
+    ],
+    "required": [
+     "items"
+    ],
+    "varargs": false
+   }
+  },
+  "table": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [
+     "empty",
+     "empty_action",
+     "empty_good",
+     "title"
+    ],
+    "required": [
+     "rows"
+    ],
+    "varargs": false
+   }
+  },
+  "tabs": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [
+     "current"
+    ],
+    "required": [
+     "items"
+    ],
+    "varargs": false
+   }
+  },
+  "value": {
+   "kind": "function",
+   "signature": {
+    "kwargs": false,
+    "optional": [
+     "at",
+     "company"
+    ],
+    "required": [
+     "name"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "declarations": [
+  "PARAMS",
+  "RESULT",
+  "TESTS",
+  "NEXT",
+  "check",
+  "main"
+ ],
+ "headers": [
+  "category",
+  "command",
+  "confirm",
+  "description",
+  "exposed",
+  "indicator",
+  "kind",
+  "menu",
+  "portal",
+  "public",
+  "read_only",
+  "role"
+ ],
+ "param_types": [
+  "bool",
+  "condition",
+  "date",
+  "datetime",
+  "decimal",
+  "dict",
+  "float",
+  "int",
+  "list",
+  "range",
+  "str",
+  "time"
+ ]
+}

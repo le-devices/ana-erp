@@ -13,6 +13,8 @@ from decimal import Decimal
 from ana_lib.scenario import compare as cmp_lib
 
 PARAMS = {"id": {"type": "int", "required": True, "label": "cenário"}}
+# Spec 085 (T-085-04): what main returns, as contract — the reader of the contract cannot tell it from the code.
+RESULT = {"value": "a situação do cenário vigiado e o aviso dado"}
 WEEKS = 26
 
 

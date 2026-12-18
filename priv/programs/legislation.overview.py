@@ -21,6 +21,8 @@ PARAMS = {"view": {"type": "str", "default": "proposals", "label": "aba",
                                ["sources", "Fontes"],
                                ["profile", "Perfil fiscal"]]},
           "discarded": {"type": "bool", "default": False, "label": "mostrar também as descartadas"}}
+# Spec 085 (T-085-04): what main returns, as contract — the reader of the contract cannot tell it from the code.
+RESULT = {"value": "o quadro da visão pedida: propostas, a vigorar, publicações, fontes ou perfil"}
 
 
 def main(view="proposals", discarded=False):

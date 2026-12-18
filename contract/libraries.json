@@ -1,0 +1,4598 @@
+{
+ "base.geo": {
+  "errors": [
+   "NO_COORDINATES",
+   "WAREHOUSE_NOT_FOUND"
+  ],
+  "functions": {
+   "between": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "lat1",
+     "lon1",
+     "lat2",
+     "lon2"
+    ],
+    "varargs": false
+   },
+   "origin": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "code"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "bpm.common": {
+  "errors": [
+   "FORBIDDEN",
+   "PROCESS_NOT_FOUND"
+  ],
+  "functions": {
+   "can_design": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "can_publish": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "process"
+    ],
+    "varargs": false
+   },
+   "compile_model": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "model"
+    ],
+    "varargs": false
+   },
+   "empty_model": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "errors": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "issues"
+    ],
+    "varargs": false
+   },
+   "groups": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "process": {
+    "kwargs": false,
+    "optional": [
+     "lock"
+    ],
+    "required": [
+     "code"
+    ],
+    "varargs": false
+   },
+   "require_design": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "sync_schedule": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "code",
+     "name",
+     "cron"
+    ],
+    "varargs": false
+   },
+   "validate": {
+    "kwargs": false,
+    "optional": [
+     "process_code"
+    ],
+    "required": [
+     "model"
+    ],
+    "varargs": false
+   },
+   "version": {
+    "kwargs": false,
+    "optional": [
+     "which"
+    ],
+    "required": [
+     "code"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "bpm.sim": {
+  "errors": [],
+  "functions": {
+   "percentile": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "xs",
+     "p"
+    ],
+    "varargs": false
+   },
+   "run_once": {
+    "kwargs": false,
+    "optional": [
+     "trace_cases"
+    ],
+    "required": [
+     "m",
+     "params",
+     "rng"
+    ],
+    "varargs": false
+   },
+   "sample": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "rng",
+     "d"
+    ],
+    "varargs": false
+   },
+   "simulate": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "model",
+     "reach",
+     "params"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "bpm.templates": {
+  "errors": [],
+  "functions": {
+   "build": {
+    "kwargs": false,
+    "optional": [
+     "description",
+     "run_as",
+     "start"
+    ],
+    "required": [
+     "code",
+     "name",
+     "document",
+     "lanes",
+     "items",
+     "flows"
+    ],
+    "varargs": false
+   },
+   "lane": {
+    "kwargs": false,
+    "optional": [
+     "group",
+     "role"
+    ],
+    "required": [
+     "i",
+     "name"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "carbon.common": {
+  "errors": [
+   "FORBIDDEN",
+   "INVALID_PARAMETER",
+   "INVALID_STATE"
+  ],
+  "functions": {
+   "can_manage": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "create_factor": {
+    "kwargs": false,
+    "optional": [
+     "region",
+     "source_url"
+    ],
+    "required": [
+     "basis",
+     "key",
+     "kg_co2e",
+     "per",
+     "valid_from",
+     "source",
+     "reason"
+    ],
+    "varargs": false
+   },
+   "kg": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "value"
+    ],
+    "varargs": false
+   },
+   "normalize_key": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "basis",
+     "key"
+    ],
+    "varargs": false
+   },
+   "require_manage": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   }
+  }
+ },
+ "docs.common": {
+  "errors": [],
+  "functions": {
+   "link": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "kind",
+     "key"
+    ],
+    "varargs": false
+   },
+   "of_text": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "document"
+    ],
+    "varargs": false
+   },
+   "offset_bills": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "document"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "docs.fields": {
+  "errors": [
+   "CUSTOM_FIELD",
+   "DOCUMENT_NOT_FOUND",
+   "EXTENSION_INVALID",
+   "FORBIDDEN"
+  ],
+  "functions": {
+   "ask": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "defs",
+     "custom"
+    ],
+    "varargs": false
+   },
+   "definitions": {
+    "kwargs": false,
+    "optional": [
+     "portal"
+    ],
+    "required": [
+     "kind"
+    ],
+    "varargs": false
+   },
+   "fill": {
+    "kwargs": false,
+    "optional": [
+     "current"
+    ],
+    "required": [
+     "kind",
+     "row_id",
+     "document"
+    ],
+    "varargs": false
+   },
+   "row": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "kind",
+     "key"
+    ],
+    "varargs": false
+   },
+   "save": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "kind",
+     "key",
+     "values"
+    ],
+    "varargs": false
+   },
+   "section": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "kind",
+     "key",
+     "custom"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "docs.pdfs": {
+  "errors": [
+   "DOCUMENT_NOT_FOUND",
+   "INTERNAL_DOCUMENT",
+   "NOT_PAID",
+   "NO_FOOTPRINT"
+  ],
+  "functions": {
+   "bill": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "key"
+    ],
+    "varargs": false
+   },
+   "build": {
+    "kwargs": true,
+    "optional": [],
+    "required": [
+     "kind",
+     "key"
+    ],
+    "varargs": false
+   },
+   "find": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "kind",
+     "party",
+     "name"
+    ],
+    "varargs": false
+   },
+   "footprint": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "key"
+    ],
+    "varargs": false
+   },
+   "order": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "key"
+    ],
+    "varargs": false
+   },
+   "publish": {
+    "kwargs": true,
+    "optional": [],
+    "required": [
+     "kind",
+     "key"
+    ],
+    "varargs": false
+   },
+   "publish_quietly": {
+    "kwargs": true,
+    "optional": [],
+    "required": [
+     "kind",
+     "key"
+    ],
+    "varargs": false
+   },
+   "purchase_order": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "key"
+    ],
+    "varargs": false
+   },
+   "receipt": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "key"
+    ],
+    "varargs": false
+   },
+   "service_order": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "key"
+    ],
+    "varargs": false
+   },
+   "shipment": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "key"
+    ],
+    "varargs": false
+   },
+   "statement": {
+    "kwargs": false,
+    "optional": [
+     "end",
+     "start"
+    ],
+    "required": [
+     "key"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "field.common": {
+  "errors": [
+   "ORDER_CLOSED",
+   "SERVICE_ORDER_NOT_FOUND",
+   "TECHNICIAN_NOT_FOUND"
+  ],
+  "functions": {
+   "advance": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "o",
+     "status"
+    ],
+    "varargs": false
+   },
+   "current_technician": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "order": {
+    "kwargs": false,
+    "optional": [
+     "lock"
+    ],
+    "required": [
+     "number"
+    ],
+    "varargs": false
+   },
+   "require_open": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "o"
+    ],
+    "varargs": false
+   },
+   "technician": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "employee_id"
+    ],
+    "varargs": false
+   },
+   "technician_for": {
+    "kwargs": false,
+    "optional": [
+     "given"
+    ],
+    "required": [
+     "o"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "finance.banking": {
+  "errors": [
+   "BANK_ACCOUNT_NOT_FOUND",
+   "BILL_NOT_OPEN"
+  ],
+  "functions": {
+   "allocate": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "bills",
+     "paid",
+     "tolerance"
+    ],
+    "varargs": false
+   },
+   "bank_ledger": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "code"
+    ],
+    "varargs": false
+   },
+   "bills_by_id": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "ids"
+    ],
+    "varargs": false
+   },
+   "credit_bill": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "kind",
+     "party",
+     "document",
+     "amount",
+     "entry"
+    ],
+    "varargs": false
+   },
+   "journal_lines": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "ledger",
+     "amount",
+     "applied",
+     "adjustment",
+     "excess",
+     "kind"
+    ],
+    "varargs": false
+   },
+   "offset": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "party_id",
+     "user"
+    ],
+    "varargs": false
+   },
+   "policy": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "residual": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "bill_id",
+     "rest"
+    ],
+    "varargs": false
+   },
+   "settle_lines": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "items",
+     "rule",
+     "user"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "finance.budget": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "functions": {
+   "check_line": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "cc",
+     "acc",
+     "sc"
+    ],
+    "varargs": false
+   },
+   "label": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "m"
+    ],
+    "varargs": false
+   },
+   "months": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "start",
+     "end"
+    ],
+    "varargs": false
+   },
+   "rows": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "sc"
+    ],
+    "varargs": false
+   },
+   "scope": {
+    "kwargs": false,
+    "optional": [
+     "account",
+     "cost_center"
+    ],
+    "required": [
+     "ms"
+    ],
+    "varargs": false
+   },
+   "version": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "sc"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "finance.currency": {
+  "errors": [
+   "CURRENCY_RATE_MISSING"
+  ],
+  "functions": {
+   "rate": {
+    "kwargs": false,
+    "optional": [
+     "at"
+    ],
+    "required": [
+     "currency"
+    ],
+    "varargs": false
+   },
+   "to_brl": {
+    "kwargs": false,
+    "optional": [
+     "at",
+     "places"
+    ],
+    "required": [
+     "amount",
+     "currency"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "finance.invoice_pdf": {
+  "errors": [
+   "BILL_NOT_FOUND"
+  ],
+  "functions": {
+   "base": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "document"
+    ],
+    "varargs": false
+   },
+   "build": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "document"
+    ],
+    "varargs": false
+   },
+   "file_name": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "document"
+    ],
+    "varargs": false
+   },
+   "find": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "party",
+     "document"
+    ],
+    "varargs": false
+   },
+   "store": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "document"
+    ],
+    "varargs": false
+   },
+   "taxes": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "doc_base"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "finance.receipt_rules": {
+  "errors": [
+   "RECEIPT_KEY"
+  ],
+  "functions": {
+   "doc_key": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "d"
+    ],
+    "varargs": false
+   },
+   "from_lines": {
+    "kwargs": false,
+    "optional": [
+     "post"
+    ],
+    "required": [
+     "line_ids",
+     "extra",
+     "user"
+    ],
+    "varargs": false
+   },
+   "identify": {
+    "kwargs": false,
+    "optional": [
+     "post"
+    ],
+    "required": [
+     "ids",
+     "user"
+    ],
+    "varargs": false
+   },
+   "masked": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "doc"
+    ],
+    "varargs": false
+   },
+   "pending_recheck": {
+    "kwargs": false,
+    "optional": [
+     "limit"
+    ],
+    "required": [],
+    "varargs": false
+   },
+   "record": {
+    "kwargs": false,
+    "optional": [
+     "recheck"
+    ],
+    "required": [
+     "items"
+    ],
+    "varargs": false
+   },
+   "txn_key": {
+    "kwargs": false,
+    "optional": [
+     "auth_code",
+     "bank_account",
+     "charge_ref",
+     "connector",
+     "end_to_end_id",
+     "line_key",
+     "our_number"
+    ],
+    "required": [
+     "method"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "finance.reconcile_rules": {
+  "errors": [],
+  "functions": {
+   "candidates": {
+    "kwargs": false,
+    "optional": [
+     "bills",
+     "only"
+    ],
+    "required": [
+     "account",
+     "tolerance_days"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "finance.statement": {
+  "errors": [],
+  "functions": {
+   "apply_rules": {
+    "kwargs": false,
+    "optional": [
+     "exclude",
+     "only"
+    ],
+    "required": [
+     "bank_account",
+     "user"
+    ],
+    "varargs": false
+   },
+   "gateway_payouts": {
+    "kwargs": false,
+    "optional": [
+     "only"
+    ],
+    "required": [
+     "bank_account",
+     "user"
+    ],
+    "varargs": false
+   },
+   "own_transfers": {
+    "kwargs": false,
+    "optional": [
+     "only"
+    ],
+    "required": [
+     "user"
+    ],
+    "varargs": false
+   },
+   "post_line": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "line",
+     "account",
+     "cost_center",
+     "memo",
+     "rule",
+     "user"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "finance.terms": {
+  "errors": [
+   "BELOW_MINIMUM",
+   "CUSTOMER_BLOCKED",
+   "PAYMENT_TERM_NOT_ALLOWED",
+   "PAYMENT_TERM_NOT_FOUND"
+  ],
+  "functions": {
+   "adjusted": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "amount",
+     "term"
+    ],
+    "varargs": false
+   },
+   "check_credit": {
+    "kwargs": false,
+    "optional": [
+     "order_id"
+    ],
+    "required": [
+     "customer",
+     "extra",
+     "scope"
+    ],
+    "varargs": false
+   },
+   "get_term": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "code"
+    ],
+    "varargs": false
+   },
+   "require_allowed": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "customer",
+     "term",
+     "amount"
+    ],
+    "varargs": false
+   },
+   "schedule": {
+    "kwargs": false,
+    "optional": [
+     "issue"
+    ],
+    "required": [
+     "amount",
+     "term"
+    ],
+    "varargs": false
+   },
+   "term_for": {
+    "kwargs": false,
+    "optional": [
+     "given"
+    ],
+    "required": [
+     "customer"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "flows.common": {
+  "errors": [
+   "FLOW_NOT_FOUND"
+  ],
+  "functions": {
+   "condition_text": {
+    "kwargs": false,
+    "optional": [
+     "flow"
+    ],
+    "required": [
+     "rules"
+    ],
+    "varargs": false
+   },
+   "definition": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "code"
+    ],
+    "varargs": false
+   },
+   "fact_fields": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "flow"
+    ],
+    "varargs": false
+   },
+   "fact_labels": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "flow"
+    ],
+    "varargs": false
+   },
+   "render": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "template",
+     "facts"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "legislation.adapters": {
+  "errors": [],
+  "functions": {
+   "absolute": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "link",
+     "base_url"
+    ],
+    "varargs": false
+   },
+   "as_date": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "value"
+    ],
+    "varargs": false
+   },
+   "host": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "url"
+    ],
+    "varargs": false
+   },
+   "parse": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "adapter",
+     "config",
+     "text"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "legislation.extraction": {
+  "errors": [],
+  "functions": {
+   "document": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "text"
+    ],
+    "varargs": false
+   },
+   "instructions": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "rules",
+     "tables"
+    ],
+    "varargs": false
+   },
+   "validate": {
+    "kwargs": false,
+    "optional": [
+     "today"
+    ],
+    "required": [
+     "data",
+     "rules",
+     "tables"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "legislation.official": {
+  "errors": [
+   "LEGISLATION_STATE",
+   "NOT_FOUND"
+  ],
+  "functions": {
+   "decide": {
+    "kwargs": false,
+    "optional": [
+     "comment"
+    ],
+    "required": [
+     "reconciliation_id",
+     "adopt"
+    ],
+    "varargs": false
+   },
+   "plan": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "pname",
+     "content",
+     "add",
+     "data"
+    ],
+    "varargs": false
+   },
+   "record": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "pname",
+     "version",
+     "p",
+     "reason"
+    ],
+    "varargs": false
+   },
+   "summary": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "p"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "legislation.relevance": {
+  "errors": [],
+  "functions": {
+   "decide": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "source",
+     "publication",
+     "profile",
+     "terms"
+    ],
+    "varargs": false
+   },
+   "fold": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "text"
+    ],
+    "varargs": false
+   },
+   "ncms_cited": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "text"
+    ],
+    "varargs": false
+   },
+   "taxes_cited": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "text",
+     "terms",
+     "taxes"
+    ],
+    "varargs": false
+   },
+   "ufs_cited": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "text"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "legislation.watch": {
+  "errors": [
+   "INVALID_PARAMETER",
+   "LEGISLATION_CHANGE",
+   "LEGISLATION_FORMAT",
+   "LEGISLATION_FOUR_EYES",
+   "LEGISLATION_SOURCE",
+   "LEGISLATION_STATE",
+   "NOT_FOUND"
+  ],
+  "functions": {
+   "apply_suggestion": {
+    "kwargs": false,
+    "optional": [
+     "title"
+    ],
+    "required": [
+     "proposal_id"
+    ],
+    "varargs": false
+   },
+   "back_to_draft": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "proposal_id"
+    ],
+    "varargs": false
+   },
+   "candidates": {
+    "kwargs": false,
+    "optional": [
+     "prof",
+     "text"
+    ],
+    "required": [],
+    "varargs": false
+   },
+   "close_task": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "proposal_id",
+     "outcome",
+     "comment"
+    ],
+    "varargs": false
+   },
+   "collect": {
+    "kwargs": false,
+    "optional": [
+     "prof",
+     "words"
+    ],
+    "required": [
+     "source"
+    ],
+    "varargs": false
+   },
+   "deadline": {
+    "kwargs": false,
+    "optional": [
+     "created",
+     "today"
+    ],
+    "required": [
+     "valid_from"
+    ],
+    "varargs": false
+   },
+   "decide": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "proposal_id",
+     "approve",
+     "reason"
+    ],
+    "varargs": false
+   },
+   "due": {
+    "kwargs": false,
+    "optional": [
+     "now"
+    ],
+    "required": [
+     "window_minutes"
+    ],
+    "varargs": false
+   },
+   "excerpt": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "text",
+     "words",
+     "taxes"
+    ],
+    "varargs": false
+   },
+   "failed": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "source",
+     "error"
+    ],
+    "varargs": false
+   },
+   "fill": {
+    "kwargs": false,
+    "optional": [
+     "confidence",
+     "extracted_by",
+     "rules",
+     "tables",
+     "title"
+    ],
+    "required": [
+     "proposal_id",
+     "valid_from"
+    ],
+    "varargs": false
+   },
+   "get": {
+    "kwargs": false,
+    "optional": [
+     "lock"
+    ],
+    "required": [
+     "proposal_id"
+    ],
+    "varargs": false
+   },
+   "impact": {
+    "kwargs": false,
+    "optional": [
+     "weeks"
+    ],
+    "required": [
+     "proposal_id"
+    ],
+    "varargs": false
+   },
+   "mark_escalated": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "new_proposal": {
+    "kwargs": false,
+    "optional": [
+     "excerpt_text",
+     "link",
+     "publication"
+    ],
+    "required": [
+     "title"
+    ],
+    "varargs": false
+   },
+   "open_task": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "proposal_id"
+    ],
+    "varargs": false
+   },
+   "profile": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "promote": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "publication_id"
+    ],
+    "varargs": false
+   },
+   "propose": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "pid",
+     "source",
+     "item",
+     "base",
+     "words",
+     "prof"
+    ],
+    "varargs": false
+   },
+   "run_cases": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "rule_ids",
+     "rows",
+     "day"
+    ],
+    "varargs": false
+   },
+   "submit": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "proposal_id"
+    ],
+    "varargs": false
+   },
+   "suggest": {
+    "kwargs": false,
+    "optional": [
+     "prof",
+     "text"
+    ],
+    "required": [
+     "proposal_id"
+    ],
+    "varargs": false
+   },
+   "sync_task": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "proposal_id"
+    ],
+    "varargs": false
+   },
+   "taxes_by": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "g"
+    ],
+    "varargs": false
+   },
+   "terms": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "trace": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "rule_id"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "logistics.common": {
+  "errors": [
+   "INSUFFICIENT_STOCK",
+   "PRODUCT_NOT_FOUND",
+   "WAREHOUSE_NOT_FOUND"
+  ],
+  "functions": {
+   "policy": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "products": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "codes"
+    ],
+    "varargs": false
+   },
+   "put_stock": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "warehouse_id",
+     "given",
+     "document",
+     "reason"
+    ],
+    "varargs": false
+   },
+   "take_stock": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "warehouse_id",
+     "wanted",
+     "document",
+     "reason"
+    ],
+    "varargs": false
+   },
+   "warehouse": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "code"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "master.core": {
+  "errors": [
+   "CONFLICT",
+   "ENTITY_NOT_FOUND",
+   "FORBIDDEN",
+   "INTERNAL",
+   "INVALID_FIELDS",
+   "INVALID_PARAMETER",
+   "IN_USE",
+   "MERGE_BLOCKED",
+   "NOT_FOUND",
+   "POSSIBLE_DUPLICATE"
+  ],
+  "functions": {
+   "can": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "d",
+     "action"
+    ],
+    "varargs": false
+   },
+   "can_edit_tab": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "d",
+     "t"
+    ],
+    "varargs": false
+   },
+   "changes_of": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "fields",
+     "before",
+     "after"
+    ],
+    "varargs": false
+   },
+   "check_refs": {
+    "kwargs": false,
+    "optional": [
+     "prefix"
+    ],
+    "required": [
+     "fields",
+     "values",
+     "errors"
+    ],
+    "varargs": false
+   },
+   "coerce": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "f",
+     "value"
+    ],
+    "varargs": false
+   },
+   "current_values": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "d",
+     "ids"
+    ],
+    "varargs": false
+   },
+   "delete": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "name",
+     "key"
+    ],
+    "varargs": false
+   },
+   "describe": {
+    "kwargs": false,
+    "optional": [
+     "name"
+    ],
+    "required": [],
+    "varargs": false
+   },
+   "duplicates": {
+    "kwargs": false,
+    "optional": [
+     "exclude_id"
+    ],
+    "required": [
+     "name",
+     "values"
+    ],
+    "varargs": false
+   },
+   "entity": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "name"
+    ],
+    "varargs": false
+   },
+   "expr": {
+    "kwargs": false,
+    "optional": [
+     "alias"
+    ],
+    "required": [
+     "f"
+    ],
+    "varargs": false
+   },
+   "fetch_of": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "d"
+    ],
+    "varargs": false
+   },
+   "get": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "name",
+     "key"
+    ],
+    "varargs": false
+   },
+   "history": {
+    "kwargs": false,
+    "optional": [
+     "limit"
+    ],
+    "required": [
+     "name",
+     "key"
+    ],
+    "varargs": false
+   },
+   "key_value": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "d",
+     "key"
+    ],
+    "varargs": false
+   },
+   "mask": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "fields",
+     "values"
+    ],
+    "varargs": false
+   },
+   "merge": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "name",
+     "keep",
+     "drop",
+     "reason"
+    ],
+    "varargs": false
+   },
+   "options": {
+    "kwargs": false,
+    "optional": [
+     "by",
+     "filter_sql",
+     "limit",
+     "q"
+    ],
+    "required": [
+     "name"
+    ],
+    "varargs": false
+   },
+   "param_value": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "f",
+     "v"
+    ],
+    "varargs": false
+   },
+   "public_field": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "f"
+    ],
+    "varargs": false
+   },
+   "quality": {
+    "kwargs": false,
+    "optional": [
+     "name"
+    ],
+    "required": [],
+    "varargs": false
+   },
+   "quality_rows": {
+    "kwargs": false,
+    "optional": [
+     "limit"
+    ],
+    "required": [
+     "name",
+     "label"
+    ],
+    "varargs": false
+   },
+   "read_main": {
+    "kwargs": false,
+    "optional": [
+     "lock"
+    ],
+    "required": [
+     "d",
+     "key"
+    ],
+    "varargs": false
+   },
+   "read_tab": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "d",
+     "t",
+     "main_id"
+    ],
+    "varargs": false
+   },
+   "ref_by": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "f"
+    ],
+    "varargs": false
+   },
+   "ref_column": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "r",
+     "by"
+    ],
+    "varargs": false
+   },
+   "references": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "d",
+     "main_id"
+    ],
+    "varargs": false
+   },
+   "require": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "d",
+     "action"
+    ],
+    "varargs": false
+   },
+   "role": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "routes": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "save": {
+    "kwargs": false,
+    "optional": [
+     "approved_request",
+     "confirm_duplicate",
+     "key",
+     "light",
+     "reason",
+     "tabs",
+     "values",
+     "version"
+    ],
+    "required": [
+     "name"
+    ],
+    "varargs": false
+   },
+   "search": {
+    "kwargs": false,
+    "optional": [
+     "active",
+     "filters",
+     "limit",
+     "offset",
+     "q"
+    ],
+    "required": [
+     "name"
+    ],
+    "varargs": false
+   },
+   "set_active": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "name",
+     "keys",
+     "active"
+    ],
+    "varargs": false
+   },
+   "titles": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "ref",
+     "values",
+     "by"
+    ],
+    "varargs": false
+   },
+   "validate": {
+    "kwargs": false,
+    "optional": [
+     "current"
+    ],
+    "required": [
+     "d",
+     "values"
+    ],
+    "varargs": false
+   },
+   "validate_tab": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "t",
+     "rows",
+     "errors"
+    ],
+    "varargs": false
+   },
+   "watch_key": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "name",
+     "key"
+    ],
+    "varargs": false
+   },
+   "writer_params": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "fields",
+     "values"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "master.entities": {
+  "errors": [],
+  "functions": {}
+ },
+ "pricing.admin": {
+  "errors": [
+   "FORBIDDEN",
+   "FOUR_EYES",
+   "INVALID_PARAMETER",
+   "NOT_FOUND",
+   "PRICE_CASES_CHANGED",
+   "PRICE_COMPONENT",
+   "PRICE_FORMULA",
+   "PRICE_RULE_CONFLICT",
+   "PRICE_RULE_VALIDITY"
+  ],
+  "functions": {
+   "approve": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "batch",
+     "approve_it",
+     "reason"
+    ],
+    "varargs": false
+   },
+   "candidate": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "data",
+     "new_rules"
+    ],
+    "varargs": false
+   },
+   "conflicts": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "new_rules",
+     "cand"
+    ],
+    "varargs": false
+   },
+   "criteria_of": {
+    "kwargs": false,
+    "optional": [
+     "channel",
+     "customer",
+     "customer_group",
+     "item",
+     "item_group",
+     "max_qty",
+     "min_qty",
+     "price_list",
+     "region"
+    ],
+    "required": [],
+    "varargs": false
+   },
+   "end_replaced": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "batch"
+    ],
+    "varargs": false
+   },
+   "four_eyes": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "new_rules",
+     "data"
+    ],
+    "varargs": false
+   },
+   "list_price_now": {
+    "kwargs": false,
+    "optional": [
+     "day",
+     "price_list"
+    ],
+    "required": [
+     "item_ids"
+    ],
+    "varargs": false
+   },
+   "publish": {
+    "kwargs": false,
+    "optional": [
+     "accept_changes"
+    ],
+    "required": [
+     "new_rules",
+     "reason"
+    ],
+    "varargs": false
+   },
+   "replaced": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "rule",
+     "data"
+    ],
+    "varargs": false
+   },
+   "require_keeper": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "validate": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "rule",
+     "data"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "pricing.engine": {
+  "errors": [],
+  "functions": {
+   "bracket_value": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "brackets",
+     "quantity"
+    ],
+    "varargs": false
+   },
+   "calculate": {
+    "kwargs": false,
+    "optional": [
+     "data"
+    ],
+    "required": [
+     "doc"
+    ],
+    "varargs": false
+   },
+   "compute": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "doc",
+     "data"
+    ],
+    "varargs": false
+   },
+   "dec": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "v"
+    ],
+    "varargs": false
+   },
+   "env_of": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "doc",
+     "line"
+    ],
+    "varargs": false
+   },
+   "explain": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "doc",
+     "data"
+    ],
+    "varargs": false
+   },
+   "external": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "comp",
+     "sl",
+     "line",
+     "doc",
+     "subtotal",
+     "qty"
+    ],
+    "varargs": false
+   },
+   "load": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "load_cases": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "money": {
+    "kwargs": false,
+    "optional": [
+     "places"
+    ],
+    "required": [
+     "v"
+    ],
+    "varargs": false
+   },
+   "rule_amount": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "comp",
+     "rule",
+     "base",
+     "quantity",
+     "env"
+    ],
+    "varargs": false
+   },
+   "rule_for": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "component",
+     "env",
+     "data",
+     "day"
+    ],
+    "varargs": false
+   },
+   "run_cases": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "cases",
+     "data"
+    ],
+    "varargs": false
+   },
+   "sales_document": {
+    "kwargs": false,
+    "optional": [
+     "channel",
+     "date",
+     "payment_term",
+     "price_list"
+    ],
+    "required": [
+     "customer",
+     "items"
+    ],
+    "varargs": false
+   },
+   "scheme_for": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "doc",
+     "data",
+     "day"
+    ],
+    "varargs": false
+   },
+   "step": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "sl",
+     "comp",
+     "base",
+     "amount",
+     "rule",
+     "how"
+    ],
+    "varargs": false
+   },
+   "today": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   }
+  }
+ },
+ "production.common": {
+  "errors": [
+   "NO_STRUCTURE",
+   "ORDER_NOT_FOUND",
+   "PRODUCT_NOT_FOUND",
+   "STRUCTURE_CYCLE",
+   "WAREHOUSE_NOT_FOUND"
+  ],
+  "functions": {
+   "active_structures": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "product_ids"
+    ],
+    "varargs": false
+   },
+   "explode": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "product_id",
+     "quantity"
+    ],
+    "varargs": false
+   },
+   "monday": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "d"
+    ],
+    "varargs": false
+   },
+   "money": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "v"
+    ],
+    "varargs": false
+   },
+   "order": {
+    "kwargs": false,
+    "optional": [
+     "lock"
+    ],
+    "required": [
+     "number"
+    ],
+    "varargs": false
+   },
+   "post": {
+    "kwargs": false,
+    "optional": [
+     "entry_date"
+    ],
+    "required": [
+     "memo",
+     "document",
+     "lines"
+    ],
+    "varargs": false
+   },
+   "product": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "code"
+    ],
+    "varargs": false
+   },
+   "products": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "codes"
+    ],
+    "varargs": false
+   },
+   "unit_costs": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "product_ids"
+    ],
+    "varargs": false
+   },
+   "warehouse": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "code"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "production.mrp": {
+  "errors": [],
+  "functions": {
+   "compute": {
+    "kwargs": false,
+    "optional": [
+     "hooks",
+     "horizon_weeks",
+     "today"
+    ],
+    "required": [],
+    "varargs": false
+   },
+   "explode_lines": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "structures",
+     "item",
+     "qty"
+    ],
+    "varargs": false
+   },
+   "lot": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "net",
+     "lot_min",
+     "multiple"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "projects.access": {
+  "errors": [
+   "FORBIDDEN",
+   "PROJECT_INACTIVE",
+   "PROJECT_NOT_FOUND"
+  ],
+  "functions": {
+   "can_invoice": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "p"
+    ],
+    "varargs": false
+   },
+   "can_manage": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "p"
+    ],
+    "varargs": false
+   },
+   "current_employee": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "is_admin": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "project": {
+    "kwargs": false,
+    "optional": [
+     "lock"
+    ],
+    "required": [
+     "code"
+    ],
+    "varargs": false
+   },
+   "require_active": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "p"
+    ],
+    "varargs": false
+   },
+   "require_admin": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "require_invoicer": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "p"
+    ],
+    "varargs": false
+   },
+   "require_manager": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "p"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "projects.changes": {
+  "errors": [],
+  "functions": {
+   "approve_by_customer": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "p",
+     "c",
+     "approver"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "projects.consulting": {
+  "errors": [
+   "CALENDAR_RANGE",
+   "DEPENDENCY_CYCLE",
+   "EMPTY_PLAN",
+   "NO_WORKDAYS"
+  ],
+  "functions": {
+   "allocated": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "employees",
+     "weeks"
+    ],
+    "varargs": false
+   },
+   "create_baseline": {
+    "kwargs": false,
+    "optional": [
+     "change_id"
+    ],
+    "required": [
+     "p",
+     "reason"
+    ],
+    "varargs": false
+   },
+   "distribute": {
+    "kwargs": false,
+    "optional": [
+     "cal"
+    ],
+    "required": [
+     "total",
+     "start",
+     "finish"
+    ],
+    "varargs": false
+   },
+   "duration": {
+    "kwargs": false,
+    "optional": [
+     "cal"
+    ],
+    "required": [
+     "t"
+    ],
+    "varargs": false
+   },
+   "indicators": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "code",
+     "name",
+     "acts"
+    ],
+    "varargs": false
+   },
+   "latest_baseline": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "project_id"
+    ],
+    "varargs": false
+   },
+   "load_plan": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "project_id"
+    ],
+    "varargs": false
+   },
+   "monday": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "d"
+    ],
+    "varargs": false
+   },
+   "overallocation": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "employees",
+     "weeks"
+    ],
+    "varargs": false
+   },
+   "progress": {
+    "kwargs": false,
+    "optional": [
+     "today"
+    ],
+    "required": [
+     "project"
+    ],
+    "varargs": false
+   },
+   "q2": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "v"
+    ],
+    "varargs": false
+   },
+   "rates": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "project_id"
+    ],
+    "varargs": false
+   },
+   "schedule": {
+    "kwargs": false,
+    "optional": [
+     "deps",
+     "forecast",
+     "tasks",
+     "today"
+    ],
+    "required": [
+     "project"
+    ],
+    "varargs": false
+   },
+   "suggest_moves": {
+    "kwargs": false,
+    "optional": [
+     "horizon"
+    ],
+    "required": [
+     "employee",
+     "week",
+     "excess"
+    ],
+    "varargs": false
+   },
+   "topo_order": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "nodes",
+     "preds"
+    ],
+    "varargs": false
+   },
+   "week_capacity": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "employees",
+     "weeks"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "projects.finance": {
+  "errors": [
+   "LOW_MARGIN"
+  ],
+  "functions": {
+   "add_months": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "d",
+     "n"
+    ],
+    "varargs": false
+   },
+   "check_and_record": {
+    "kwargs": false,
+    "optional": [
+     "justification"
+    ],
+    "required": [
+     "p",
+     "number"
+    ],
+    "varargs": false
+   },
+   "describe": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "adj"
+    ],
+    "varargs": false
+   },
+   "factor": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "pct"
+    ],
+    "varargs": false
+   },
+   "month": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "d"
+    ],
+    "varargs": false
+   },
+   "months_between": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "a",
+     "b"
+    ],
+    "varargs": false
+   },
+   "policy": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "profile_costs": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "projection": {
+    "kwargs": false,
+    "optional": [
+     "adj",
+     "today"
+    ],
+    "required": [
+     "p"
+    ],
+    "varargs": false
+   },
+   "scenarios": {
+    "kwargs": false,
+    "optional": [
+     "extra"
+    ],
+    "required": [
+     "p"
+    ],
+    "varargs": false
+   },
+   "standard_scenarios": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "p"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "projects.views": {
+  "errors": [
+   "FORBIDDEN",
+   "TASK_NOT_FOUND"
+  ],
+  "functions": {
+   "activity": {
+    "kwargs": false,
+    "optional": [
+     "lock"
+    ],
+    "required": [
+     "p",
+     "code"
+    ],
+    "varargs": false
+   },
+   "activity_detail": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "p",
+     "code"
+    ],
+    "varargs": false
+   },
+   "allocation": {
+    "kwargs": false,
+    "optional": [
+     "start",
+     "weeks"
+    ],
+    "required": [
+     "p"
+    ],
+    "varargs": false
+   },
+   "billing": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "p"
+    ],
+    "varargs": false
+   },
+   "board": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "p"
+    ],
+    "varargs": false
+   },
+   "changes": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "p"
+    ],
+    "varargs": false
+   },
+   "employee_of": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "username"
+    ],
+    "varargs": false
+   },
+   "fmt": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "v"
+    ],
+    "varargs": false
+   },
+   "gantt": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "p"
+    ],
+    "varargs": false
+   },
+   "header": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "p",
+     "view"
+    ],
+    "varargs": false
+   },
+   "is_member": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "p"
+    ],
+    "varargs": false
+   },
+   "open_view": {
+    "kwargs": true,
+    "optional": [
+     "label"
+    ],
+    "required": [
+     "p",
+     "view"
+    ],
+    "varargs": false
+   },
+   "ordered": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "tasks"
+    ],
+    "varargs": false
+   },
+   "overview": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "p"
+    ],
+    "varargs": false
+   },
+   "people": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "employees",
+     "ws",
+     "title"
+    ],
+    "varargs": false
+   },
+   "progress": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "p"
+    ],
+    "varargs": false
+   },
+   "reports": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "p"
+    ],
+    "varargs": false
+   },
+   "require_view": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "p"
+    ],
+    "varargs": false
+   },
+   "risks": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "p"
+    ],
+    "varargs": false
+   },
+   "stage": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "p"
+    ],
+    "varargs": false
+   },
+   "structure": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "p"
+    ],
+    "varargs": false
+   },
+   "viability": {
+    "kwargs": false,
+    "optional": [
+     "simulation"
+    ],
+    "required": [
+     "p"
+    ],
+    "varargs": false
+   },
+   "weeks_from": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "start",
+     "n"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "rules.choice": {
+  "errors": [],
+  "functions": {
+   "as_date": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "v"
+    ],
+    "varargs": false
+   },
+   "choose": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "rules",
+     "env",
+     "day"
+    ],
+    "varargs": false
+   },
+   "compatible": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "c1",
+     "c2"
+    ],
+    "varargs": false
+   },
+   "conflicts": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "rule",
+     "others",
+     "group"
+    ],
+    "varargs": false
+   },
+   "criteria_match": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "criteria",
+     "env"
+    ],
+    "varargs": false
+   },
+   "norm_text": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "v"
+    ],
+    "varargs": false
+   },
+   "overlaps": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "r1",
+     "r2"
+    ],
+    "varargs": false
+   },
+   "same": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "a",
+     "b"
+    ],
+    "varargs": false
+   },
+   "specificity": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "criteria"
+    ],
+    "varargs": false
+   },
+   "valid_on": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "row",
+     "day"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "sales.fulfillment": {
+  "errors": [
+   "POLICY_MODE_NOT_ALLOWED"
+  ],
+  "functions": {
+   "after_arrival": {
+    "kwargs": false,
+    "optional": [
+     "orders",
+     "work_orders"
+    ],
+    "required": [],
+    "varargs": false
+   },
+   "available": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "product_ids",
+     "warehouse_id"
+    ],
+    "varargs": false
+   },
+   "cancel_effect": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "order_id"
+    ],
+    "varargs": false
+   },
+   "check_override": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "chosen",
+     "eff",
+     "pol"
+    ],
+    "varargs": false
+   },
+   "effective": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "customer_id",
+     "products"
+    ],
+    "varargs": false
+   },
+   "linked": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "order_id"
+    ],
+    "varargs": false
+   },
+   "lot": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "q",
+     "minimum",
+     "multiple"
+    ],
+    "varargs": false
+   },
+   "policy": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "promised_purchase": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "terms",
+     "pid"
+    ],
+    "varargs": false
+   },
+   "purchase_terms": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "product_ids"
+    ],
+    "varargs": false
+   },
+   "release": {
+    "kwargs": false,
+    "optional": [
+     "numbers"
+    ],
+    "required": [],
+    "varargs": false
+   },
+   "resolve": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "mode",
+     "product_id"
+    ],
+    "varargs": false
+   },
+   "supply_production": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "order",
+     "warehouse",
+     "product",
+     "qty",
+     "line"
+    ],
+    "varargs": false
+   },
+   "supply_purchase": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "order",
+     "warehouse",
+     "lines",
+     "link"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "scenario.compare": {
+  "errors": [
+   "SCENARIO_NOT_FOUND"
+  ],
+  "functions": {
+   "combined": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "ids",
+     "extra"
+    ],
+    "varargs": false
+   },
+   "compare": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "base",
+     "scen",
+     "cash"
+    ],
+    "varargs": false
+   },
+   "margin_total": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "o"
+    ],
+    "varargs": false
+   },
+   "run": {
+    "kwargs": false,
+    "optional": [
+     "cash",
+     "ids",
+     "loose"
+    ],
+    "required": [
+     "weeks"
+    ],
+    "varargs": false
+   },
+   "suggestions": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "checked",
+     "cmp",
+     "codes",
+     "cash"
+    ],
+    "varargs": false
+   },
+   "weights": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "base",
+     "scen",
+     "singles_out",
+     "checked",
+     "cash"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "scenario.effect": {
+  "errors": [],
+  "functions": {
+   "changes": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "base",
+     "scen"
+    ],
+    "varargs": false
+   },
+   "describe": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "x",
+     "y"
+    ],
+    "varargs": false
+   },
+   "explain": {
+    "kwargs": false,
+    "optional": [
+     "cash",
+     "singles",
+     "top"
+    ],
+    "required": [
+     "base",
+     "scen",
+     "shocks"
+    ],
+    "varargs": false
+   },
+   "keyed": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "g"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "scenario.projection": {
+  "errors": [],
+  "functions": {
+   "backtest": {
+    "kwargs": false,
+    "optional": [
+     "days",
+     "today"
+    ],
+    "required": [],
+    "varargs": false
+   },
+   "build": {
+    "kwargs": false,
+    "optional": [
+     "cash",
+     "hooks",
+     "horizon_weeks",
+     "today"
+    ],
+    "required": [],
+    "varargs": false
+   },
+   "give": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "supplies",
+     "demands",
+     "ready",
+     "never"
+    ],
+    "varargs": false
+   },
+   "money": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "v"
+    ],
+    "varargs": false
+   },
+   "tax_share": {
+    "kwargs": false,
+    "optional": [
+     "data"
+    ],
+    "required": [
+     "cache",
+     "customer",
+     "service",
+     "g",
+     "month"
+    ],
+    "varargs": false
+   },
+   "value_or": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "name",
+     "default"
+    ],
+    "varargs": false
+   },
+   "weekly": {
+    "kwargs": false,
+    "optional": [
+     "cash"
+    ],
+    "required": [
+     "g"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "scenario.shocks": {
+  "errors": [
+   "SCENARIO_SHOCK"
+  ],
+  "functions": {
+   "applied": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "e"
+    ],
+    "varargs": false
+   },
+   "as_date": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "v"
+    ],
+    "varargs": false
+   },
+   "br": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "d"
+    ],
+    "varargs": false
+   },
+   "catalog": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "check_kind": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "n",
+     "k",
+     "p",
+     "names"
+    ],
+    "varargs": false
+   },
+   "effects": {
+    "kwargs": false,
+    "optional": [
+     "today"
+    ],
+    "required": [
+     "shocks"
+    ],
+    "varargs": false
+   },
+   "fail": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "n",
+     "msg"
+    ],
+    "varargs": false
+   },
+   "hooks": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "e"
+    ],
+    "varargs": false
+   },
+   "label": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "k",
+     "p",
+     "names"
+    ],
+    "varargs": false
+   },
+   "line_cost": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "e",
+     "factor_price"
+    ],
+    "varargs": false
+   },
+   "pct_text": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "p"
+    ],
+    "varargs": false
+   },
+   "project": {
+    "kwargs": false,
+    "optional": [
+     "cash",
+     "horizon_weeks",
+     "today"
+    ],
+    "required": [
+     "shocks"
+    ],
+    "varargs": false
+   },
+   "resolve": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "refs"
+    ],
+    "varargs": false
+   },
+   "typed": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "n",
+     "kname",
+     "p",
+     "v",
+     "refs"
+    ],
+    "varargs": false
+   },
+   "typed_like": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "base",
+     "content"
+    ],
+    "varargs": false
+   },
+   "validate": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "shocks"
+    ],
+    "varargs": false
+   },
+   "work_orders": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "e"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "supplier.policy": {
+  "errors": [
+   "FORBIDDEN",
+   "INVALID_PARAMETER",
+   "PARTY_NOT_FOUND",
+   "SUPPLIER_LIST"
+  ],
+  "functions": {
+   "block_reason": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "party_id",
+     "product_id",
+     "stage"
+    ],
+    "varargs": false
+   },
+   "blocked_lines": {
+    "kwargs": false,
+    "optional": [
+     "stage"
+    ],
+    "required": [
+     "order_id"
+    ],
+    "varargs": false
+   },
+   "can_manage": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "check_bulk": {
+    "kwargs": false,
+    "optional": [
+     "party_id"
+    ],
+    "required": [
+     "source"
+    ],
+    "varargs": false
+   },
+   "check_lists": {
+    "kwargs": false,
+    "optional": [
+     "party_id",
+     "source",
+     "window_minutes"
+    ],
+    "required": [],
+    "varargs": false
+   },
+   "check_per_tax_id": {
+    "kwargs": false,
+    "optional": [
+     "now",
+     "party_id"
+    ],
+    "required": [
+     "source"
+    ],
+    "varargs": false
+   },
+   "declaration": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "cert_type",
+     "product",
+     "declared_kg_co2e",
+     "declared_per"
+    ],
+    "varargs": false
+   },
+   "due_sources": {
+    "kwargs": false,
+    "optional": [
+     "code",
+     "every",
+     "now"
+    ],
+    "required": [
+     "window_minutes"
+    ],
+    "varargs": false
+   },
+   "email_ready": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "found_in_text": {
+    "kwargs": false,
+    "optional": [
+     "match"
+    ],
+    "required": [
+     "text",
+     "tax_ids"
+    ],
+    "varargs": false
+   },
+   "list_failed": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "source",
+     "error"
+    ],
+    "varargs": false
+   },
+   "order_tasks": {
+    "kwargs": false,
+    "optional": [
+     "party_id"
+    ],
+    "required": [],
+    "varargs": false
+   },
+   "party": {
+    "kwargs": false,
+    "optional": [
+     "kind_check"
+    ],
+    "required": [
+     "party_id"
+    ],
+    "varargs": false
+   },
+   "pick": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "data",
+     "path"
+    ],
+    "varargs": false
+   },
+   "portal_url": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "replace_older": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "cert"
+    ],
+    "varargs": false
+   },
+   "require_manage": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "requirements_of": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "party_id"
+    ],
+    "varargs": false
+   },
+   "step_due": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "valid_until",
+     "warn_days",
+     "warned",
+     "today"
+    ],
+    "varargs": false
+   },
+   "submission_folder": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "party_id"
+    ],
+    "varargs": false
+   },
+   "tax_id_digits": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "v"
+    ],
+    "varargs": false
+   },
+   "today": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "warn_expiring": {
+    "kwargs": false,
+    "optional": [
+     "on"
+    ],
+    "required": [],
+    "varargs": false
+   }
+  }
+ },
+ "supply.common": {
+  "errors": [
+   "PRODUCT_NOT_FOUND",
+   "PROJECT_INACTIVE",
+   "PROJECT_NOT_FOUND",
+   "SUPPLIER_NOT_FOUND",
+   "WAREHOUSE_NOT_FOUND"
+  ],
+  "functions": {
+   "approval_limit": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "is_admin": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "products": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "codes"
+    ],
+    "varargs": false
+   },
+   "project": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "code"
+    ],
+    "varargs": false
+   },
+   "supplier": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "supplier_id"
+    ],
+    "varargs": false
+   },
+   "warehouse": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "code"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "supply.invoicing": {
+  "errors": [],
+  "functions": {
+   "accept": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "inv",
+     "user"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "tax.activate_view": {
+  "errors": [],
+  "functions": {
+   "show_differences": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "diffs"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "tax.admin": {
+  "errors": [
+   "FORBIDDEN",
+   "LEGISLATION_FOUR_EYES",
+   "TAX_CRITERIA",
+   "TAX_FORMULA",
+   "TAX_PACKAGE",
+   "TAX_ROLE_MISSING",
+   "TAX_RULE_CONFLICT",
+   "TAX_RULE_DATE",
+   "TAX_RULE_NOT_FOUND",
+   "TAX_RULE_STATE",
+   "TAX_UNKNOWN"
+  ],
+  "functions": {
+   "activate": {
+    "kwargs": false,
+    "optional": [
+     "by_proposal",
+     "confirm"
+    ],
+    "required": [
+     "rule_id",
+     "reason"
+    ],
+    "varargs": false
+   },
+   "active_cases": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "alerts": {
+    "kwargs": false,
+    "optional": [
+     "today"
+    ],
+    "required": [],
+    "varargs": false
+   },
+   "apply_content": {
+    "kwargs": false,
+    "optional": [
+     "confirm"
+    ],
+    "required": [
+     "pname",
+     "content",
+     "reason"
+    ],
+    "varargs": false
+   },
+   "apply_package": {
+    "kwargs": false,
+    "optional": [
+     "confirm"
+    ],
+    "required": [
+     "name",
+     "reason"
+    ],
+    "varargs": false
+   },
+   "can_change": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "check_rule": {
+    "kwargs": false,
+    "optional": [
+     "data"
+    ],
+    "required": [
+     "rule"
+    ],
+    "varargs": false
+   },
+   "clipped_by_proposals": {
+    "kwargs": false,
+    "optional": [
+     "adopted"
+    ],
+    "required": [
+     "rows"
+    ],
+    "varargs": false
+   },
+   "compare": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "before",
+     "after"
+    ],
+    "varargs": false
+   },
+   "contract_rate": {
+    "kwargs": false,
+    "optional": [
+     "on"
+    ],
+    "required": [
+     "code",
+     "rate",
+     "withheld"
+    ],
+    "varargs": false
+   },
+   "copy_with_date": {
+    "kwargs": false,
+    "optional": [
+     "criteria",
+     "formulas",
+     "name"
+    ],
+    "required": [
+     "rule_id",
+     "valid_from"
+    ],
+    "varargs": false
+   },
+   "expected_failures": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "case",
+     "got"
+    ],
+    "varargs": false
+   },
+   "get_rule": {
+    "kwargs": false,
+    "optional": [
+     "lock"
+    ],
+    "required": [
+     "rule_id"
+    ],
+    "varargs": false
+   },
+   "known_paths": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "data"
+    ],
+    "varargs": false
+   },
+   "load_package": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "name"
+    ],
+    "varargs": false
+   },
+   "package_content": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "pkg"
+    ],
+    "varargs": false
+   },
+   "package_hash": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "content"
+    ],
+    "varargs": false
+   },
+   "package_status": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "name"
+    ],
+    "varargs": false
+   },
+   "require_tax": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "run_all": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "data"
+    ],
+    "varargs": false
+   },
+   "run_case": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "case",
+     "data"
+    ],
+    "varargs": false
+   },
+   "with_changes": {
+    "kwargs": false,
+    "optional": [
+     "add_rules",
+     "attributes",
+     "close",
+     "indicators",
+     "retire",
+     "tables",
+     "taxes"
+    ],
+    "required": [
+     "data"
+    ],
+    "varargs": false
+   },
+   "write_sources": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "pname",
+     "content"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "tax.calculate_view": {
+  "errors": [],
+  "functions": {
+   "show": {
+    "kwargs": false,
+    "optional": [
+     "title"
+    ],
+    "required": [
+     "r"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "tax.documents": {
+  "errors": [],
+  "functions": {
+   "calculate": {
+    "kwargs": false,
+    "optional": [
+     "label",
+     "other_costs"
+    ],
+    "required": [
+     "parts",
+     "recipient",
+     "day"
+    ],
+    "varargs": false
+   },
+   "item": {
+    "kwargs": true,
+    "optional": [
+     "description"
+    ],
+    "required": [
+     "code",
+     "quantity",
+     "amount"
+    ],
+    "varargs": false
+   },
+   "post": {
+    "kwargs": false,
+    "optional": [
+     "reverse"
+    ],
+    "required": [
+     "entry",
+     "calc"
+    ],
+    "varargs": false
+   },
+   "purchase_parts": {
+    "kwargs": false,
+    "optional": [
+     "returning",
+     "total"
+    ],
+    "required": [
+     "lines"
+    ],
+    "varargs": false
+   },
+   "receivable": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "total",
+     "calc"
+    ],
+    "varargs": false
+   },
+   "save": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "calc",
+     "kind",
+     "ref"
+    ],
+    "varargs": false
+   },
+   "summary": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "calc"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "tax.engine": {
+  "errors": [],
+  "functions": {
+   "account": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "role_target"
+    ],
+    "varargs": false
+   },
+   "attributes_of": {
+    "kwargs": false,
+    "optional": [
+     "explicit"
+    ],
+    "required": [
+     "data",
+     "entity",
+     "ident",
+     "registry_row",
+     "day"
+    ],
+    "varargs": false
+   },
+   "burden_rate": {
+    "kwargs": false,
+    "optional": [
+     "data",
+     "sample"
+    ],
+    "required": [
+     "document"
+    ],
+    "varargs": false
+   },
+   "calculate": {
+    "kwargs": false,
+    "optional": [
+     "data",
+     "record"
+    ],
+    "required": [
+     "document"
+    ],
+    "varargs": false
+   },
+   "canonical": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "obj"
+    ],
+    "varargs": false
+   },
+   "choose": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "rules",
+     "env",
+     "day"
+    ],
+    "varargs": false
+   },
+   "compute": {
+    "kwargs": false,
+    "optional": [
+     "company_value",
+     "indicator"
+    ],
+    "required": [
+     "doc",
+     "data"
+    ],
+    "varargs": false
+   },
+   "conflicts": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "rule",
+     "others"
+    ],
+    "varargs": false
+   },
+   "explain_text": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "result"
+    ],
+    "varargs": false
+   },
+   "indicator_value": {
+    "kwargs": false,
+    "optional": [
+     "depth",
+     "doc_total"
+    ],
+    "required": [
+     "data",
+     "code",
+     "day"
+    ],
+    "varargs": false
+   },
+   "load": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "merge": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "results"
+    ],
+    "varargs": false
+   },
+   "money": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "v"
+    ],
+    "varargs": false
+   },
+   "normalize": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "document",
+     "data"
+    ],
+    "varargs": false
+   },
+   "postings": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "result",
+     "data"
+    ],
+    "varargs": false
+   },
+   "prorate": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "items",
+     "key",
+     "value"
+    ],
+    "varargs": false
+   },
+   "save": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "result",
+     "kind",
+     "ref"
+    ],
+    "varargs": false
+   },
+   "table_rows_with": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "current",
+     "proposed"
+    ],
+    "varargs": false
+   },
+   "with_drafts": {
+    "kwargs": false,
+    "optional": [
+     "tables"
+    ],
+    "required": [
+     "drafts"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "tax.formula": {
+  "errors": [],
+  "functions": {
+   "dec": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "v"
+    ],
+    "varargs": false
+   },
+   "evaluate": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "compiled",
+     "env",
+     "functions"
+    ],
+    "varargs": false
+   },
+   "parse": {
+    "kwargs": false,
+    "optional": [
+     "known",
+     "paths",
+     "roots"
+    ],
+    "required": [
+     "source"
+    ],
+    "varargs": false
+   },
+   "validate": {
+    "kwargs": false,
+    "optional": [
+     "paths",
+     "roots"
+    ],
+    "required": [
+     "formulas"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "tax.package_br_goods": {
+  "errors": [],
+  "functions": {}
+ },
+ "tax.package_br_reform": {
+  "errors": [],
+  "functions": {}
+ },
+ "tax.package_br_services": {
+  "errors": [],
+  "functions": {}
+ },
+ "tax.package_br_sources": {
+  "errors": [],
+  "functions": {}
+ },
+ "util.conditions": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "functions": {
+   "compact": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "n"
+    ],
+    "varargs": false
+   },
+   "holds": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "cond",
+     "facts"
+    ],
+    "varargs": false
+   },
+   "normalize": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "cond"
+    ],
+    "varargs": false
+   },
+   "rule_holds": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "r",
+     "facts"
+    ],
+    "varargs": false
+   },
+   "text": {
+    "kwargs": false,
+    "optional": [
+     "labels"
+    ],
+    "required": [
+     "cond"
+    ],
+    "varargs": false
+   },
+   "validate": {
+    "kwargs": false,
+    "optional": [
+     "fields"
+    ],
+    "required": [
+     "cond"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "util.format": {
+  "errors": [],
+  "functions": {
+   "compact": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "value"
+    ],
+    "varargs": false
+   },
+   "date_br": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "d"
+    ],
+    "varargs": false
+   },
+   "money": {
+    "kwargs": false,
+    "optional": [
+     "symbol"
+    ],
+    "required": [
+     "value"
+    ],
+    "varargs": false
+   },
+   "quantity": {
+    "kwargs": false,
+    "optional": [
+     "places"
+    ],
+    "required": [
+     "value"
+    ],
+    "varargs": false
+   },
+   "status_text": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "code"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "util.pdf": {
+  "errors": [],
+  "functions": {
+   "company": {
+    "kwargs": false,
+    "optional": [],
+    "required": [],
+    "varargs": false
+   },
+   "jpeg_size": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "data"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "util.tax_id": {
+  "errors": [
+   "INVALID_TAX_ID"
+  ],
+  "functions": {
+   "check": {
+    "kwargs": false,
+    "optional": [
+     "field"
+    ],
+    "required": [
+     "value"
+    ],
+    "varargs": false
+   },
+   "format": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "value"
+    ],
+    "varargs": false
+   },
+   "kind": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "value"
+    ],
+    "varargs": false
+   },
+   "prefetch": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "values"
+    ],
+    "varargs": false
+   },
+   "root": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "value"
+    ],
+    "varargs": false
+   },
+   "valid": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "value"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "util.validation": {
+  "errors": [
+   "INVALID_COORDINATES",
+   "INVALID_EMAIL",
+   "INVALID_STATE",
+   "INVALID_VALUE"
+  ],
+  "functions": {
+   "coordinates": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "latitude",
+     "longitude"
+    ],
+    "varargs": false
+   },
+   "decimal": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "value",
+     "field"
+    ],
+    "varargs": false
+   },
+   "email": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "value"
+    ],
+    "varargs": false
+   },
+   "positive_decimal": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "value",
+     "field"
+    ],
+    "varargs": false
+   },
+   "require": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "condition",
+     "code",
+     "message"
+    ],
+    "varargs": false
+   },
+   "state": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "value"
+    ],
+    "varargs": false
+   }
+  }
+ }
+}

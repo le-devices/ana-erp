@@ -13,6 +13,8 @@ from ana_lib.master import core
 from ana_lib.util.format import status_text
 
 PARAMS = {"q": {"type": "str", "required": True, "label": "buscar"}}
+# Spec 085 (T-085-04): what main returns, as contract — the reader of the contract cannot tell it from the code.
+RESULT = {"value": "os documentos e cadastros encontrados pela busca"}
 
 # Documents found by their number (kind → table, label). The number is the document's own key on docs.view.
 NUMBERED = [("order", "sales.sales_order", "Pedido de venda"), ("service_order", "field.service_order", "Ordem de serviço"),

@@ -16,6 +16,8 @@ PARAMS = {
              "choices": ["projects", "activities", "phases", "employees", "templates", "profiles"]},
     "project": {"type": "str", "label": "projeto"},
 }
+# Spec 085 (T-085-04): what main returns, as contract — the reader of the contract cannot tell it from the code.
+RESULT = {"rows": ["value", "label"]}
 
 
 def main(kind, project=None):

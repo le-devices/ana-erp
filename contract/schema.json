@@ -1,0 +1,3514 @@
+{
+ "columns": {
+  "analytics.daily_sales": {
+   "amount": "numeric",
+   "day": "date",
+   "orders": "bigint",
+   "product_id": "integer",
+   "quantity": "numeric"
+  },
+  "analytics.sales_by_customer": {
+   "amount": "numeric",
+   "customer_id": "integer",
+   "month": "date",
+   "orders": "bigint"
+  },
+  "analytics.sales_fact": {
+   "amount": "numeric(14,2) not null",
+   "customer_id": "integer not null",
+   "order_number": "bigint not null",
+   "product_id": "integer not null",
+   "quantity": "numeric(14,3) not null",
+   "sale_date": "date not null"
+  },
+  "analytics.stock_balance": {
+   "balance": "numeric",
+   "last_movement": "timestamp with time zone",
+   "product_id": "integer",
+   "warehouse_id": "integer"
+  },
+  "automation.watch_entity": {
+   "alternative": "text",
+   "entity": "text not null",
+   "id_column": "text not null",
+   "key_column": "text not null",
+   "label": "text not null",
+   "source": "text not null",
+   "table_name": "text not null",
+   "volume": "text not null"
+  },
+  "automation.watch_field": {
+   "classification": "text not null",
+   "column_name": "text not null",
+   "entity": "text not null",
+   "label": "text not null",
+   "table_name": "text not null",
+   "type": "text not null",
+   "via_column": "text"
+  },
+  "automation.watchable": {
+   "classification": "text",
+   "custom": "boolean",
+   "entity": "text",
+   "entity_label": "text",
+   "field": "text",
+   "label": "text",
+   "source": "text",
+   "table_name": "text",
+   "type": "text",
+   "via_column": "text"
+  },
+  "base.company": {
+   "activity_start": "date",
+   "address": "text",
+   "city": "text",
+   "country": "text not null",
+   "created_at": "timestamp with time zone not null",
+   "display_name": "text",
+   "email": "text",
+   "icms_taxpayer": "text",
+   "id": "integer not null",
+   "latitude": "numeric(9,6)",
+   "legal_name": "text not null",
+   "logo": "text",
+   "longitude": "numeric(9,6)",
+   "municipal_registration": "text",
+   "person_kind": "text",
+   "phone": "text",
+   "public_url": "text",
+   "state": "text",
+   "state_registration": "text",
+   "tax_id": "text not null",
+   "tax_regime": "text"
+  },
+  "base.geo_policy": {
+   "avg_speed_kmh": "numeric(5,1) not null",
+   "geocoder_connector": "text",
+   "id": "integer not null",
+   "road_factor": "numeric(4,2) not null"
+  },
+  "base.party": {
+   "active": "boolean not null",
+   "address": "text",
+   "city": "text",
+   "country": "text not null",
+   "created_at": "timestamp with time zone not null",
+   "custom": "jsonb not null",
+   "email": "text",
+   "final_consumer": "boolean",
+   "foreign_id": "text",
+   "icms_taxpayer": "text",
+   "id": "integer not null",
+   "kind": "text not null",
+   "latitude": "numeric(9,6)",
+   "longitude": "numeric(9,6)",
+   "municipal_registration": "text",
+   "name": "text not null",
+   "person_kind": "text",
+   "price_group": "text",
+   "salesperson": "text",
+   "state": "text",
+   "state_registration": "text",
+   "supplier_group": "text",
+   "tax_id": "text",
+   "tax_regime": "text"
+  },
+  "base.party_bank": {
+   "account": "text not null",
+   "bank": "text not null",
+   "branch": "text not null",
+   "id": "bigint not null",
+   "kind": "text not null",
+   "main": "boolean not null",
+   "party_id": "integer not null",
+   "pix_key": "text"
+  },
+  "base.product": {
+   "active": "boolean not null",
+   "code": "text not null",
+   "created_at": "timestamp with time zone not null",
+   "custom": "jsonb not null",
+   "description": "text not null",
+   "id": "integer not null",
+   "item_group": "text",
+   "kind": "text not null",
+   "net_weight_kg": "numeric(12,4)",
+   "price": "numeric(14,2) not null",
+   "unit": "text not null"
+  },
+  "bpm.case": {
+   "data": "jsonb not null",
+   "doc_entity": "text not null",
+   "doc_key": "text",
+   "finished_at": "timestamp with time zone",
+   "id": "bigint not null",
+   "parent_task": "bigint",
+   "process_code": "text not null",
+   "reason": "text",
+   "started_at": "timestamp with time zone not null",
+   "started_by": "text not null",
+   "status": "text not null",
+   "title": "text not null",
+   "updated_at": "timestamp with time zone not null",
+   "version": "integer not null"
+  },
+  "bpm.document": {
+   "cancel_sql": "text",
+   "entity": "text not null",
+   "facts_sql": "text not null",
+   "label": "text not null",
+   "program": "text"
+  },
+  "bpm.event": {
+   "at": "timestamp with time zone not null",
+   "by": "text",
+   "case_id": "bigint not null",
+   "detail": "jsonb",
+   "id": "bigint not null",
+   "kind": "text not null",
+   "node": "text"
+  },
+  "bpm.fact": {
+   "code": "text not null",
+   "entity": "text not null",
+   "name": "text not null",
+   "sql": "text not null"
+  },
+  "bpm.notification": {
+   "case_id": "bigint",
+   "created_at": "timestamp with time zone not null",
+   "id": "bigint not null",
+   "kind": "text not null",
+   "message": "text not null",
+   "read": "boolean not null",
+   "task_id": "bigint",
+   "username": "text not null"
+  },
+  "bpm.process": {
+   "active": "boolean not null",
+   "code": "text not null",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "flow_code": "text",
+   "kpi": "jsonb not null",
+   "level": "text not null",
+   "name": "text not null",
+   "objective": "text not null",
+   "outcome": "text not null",
+   "owner": "text",
+   "parent_code": "text",
+   "position": "integer not null",
+   "tags": "text[] not null",
+   "trigger_text": "text not null",
+   "updated_at": "timestamp with time zone not null",
+   "updated_by": "text"
+  },
+  "bpm.simulation": {
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "id": "bigint not null",
+   "name": "text not null",
+   "params": "jsonb not null",
+   "process_code": "text not null",
+   "result": "jsonb not null",
+   "seed": "integer not null",
+   "version": "integer not null"
+  },
+  "bpm.task": {
+   "actions": "jsonb",
+   "advanced": "boolean not null",
+   "assignee": "text",
+   "attempts": "integer not null",
+   "case_id": "bigint not null",
+   "child_case": "bigint",
+   "comment": "text",
+   "context": "jsonb",
+   "created_at": "timestamp with time zone not null",
+   "done_by": "text",
+   "due_at": "timestamp with time zone",
+   "error": "jsonb",
+   "escalate": "jsonb",
+   "escalated": "boolean not null",
+   "execution_id": "uuid",
+   "fact": "text",
+   "finished_at": "timestamp with time zone",
+   "group_name": "text",
+   "how": "text",
+   "id": "bigint not null",
+   "instructions": "text not null",
+   "kind": "text not null",
+   "lease_until": "timestamp with time zone",
+   "name": "text not null",
+   "next_at": "timestamp with time zone",
+   "node": "text not null",
+   "not_by": "text",
+   "outcome": "text",
+   "params": "jsonb not null",
+   "priority": "integer not null",
+   "program": "text",
+   "resolve": "jsonb",
+   "result": "jsonb",
+   "role": "text",
+   "started_at": "timestamp with time zone",
+   "status": "text not null",
+   "token_id": "bigint not null",
+   "warn_at": "timestamp with time zone",
+   "warned": "boolean not null"
+  },
+  "bpm.token": {
+   "case_id": "bigint not null",
+   "created_at": "timestamp with time zone not null",
+   "id": "bigint not null",
+   "node": "text not null",
+   "status": "text not null"
+  },
+  "bpm.version": {
+   "comment": "text not null",
+   "compiled": "jsonb",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "model": "jsonb not null",
+   "process_code": "text not null",
+   "published_at": "timestamp with time zone",
+   "published_by": "text",
+   "retired_at": "timestamp with time zone",
+   "sim": "jsonb not null",
+   "status": "text not null",
+   "updated_at": "timestamp with time zone not null",
+   "version": "integer not null"
+  },
+  "carbon.factor": {
+   "basis": "text not null",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "id": "bigint not null",
+   "key": "text not null",
+   "kg_co2e": "numeric(18,6) not null",
+   "package": "text",
+   "per": "text not null",
+   "reason": "text",
+   "region": "text",
+   "source": "text not null",
+   "source_url": "text",
+   "valid_from": "date not null",
+   "valid_to": "date"
+  },
+  "carbon.factor_change": {
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "factors": "bigint[] not null",
+   "file_id": "bigint",
+   "id": "bigint not null",
+   "kind": "text not null",
+   "note": "text not null"
+  },
+  "carbon.factor_key": {
+   "basis": "text not null",
+   "key": "text not null",
+   "name": "text not null",
+   "package": "text",
+   "per": "text not null",
+   "scope": "smallint not null",
+   "source": "text not null",
+   "source_url": "text"
+  },
+  "carbon.month_state": {
+   "category": "text not null",
+   "co2e_kg": "numeric(16,3) not null",
+   "facts": "integer not null",
+   "month": "date not null"
+  },
+  "carbon.period_total": {
+   "category": "text not null",
+   "co2e_kg": "numeric(16,3) not null",
+   "facts": "integer not null",
+   "month": "date not null",
+   "product_id": "integer not null",
+   "scope": "smallint not null"
+  },
+  "carbon.recalculation": {
+   "after_kg": "jsonb not null",
+   "before_kg": "jsonb not null",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "date_from": "date not null",
+   "date_to": "date not null",
+   "facts": "integer not null",
+   "id": "bigint not null",
+   "reason": "text not null"
+  },
+  "carbon.refresh_state": {
+   "category": "text not null",
+   "ran_at": "timestamp with time zone",
+   "upto_at": "timestamp with time zone"
+  },
+  "columnar.chunk": {
+   "attr_num": "integer",
+   "chunk_group_num": "integer",
+   "exists_stream_length": "bigint",
+   "exists_stream_offset": "bigint",
+   "maximum_value": "bytea",
+   "minimum_value": "bytea",
+   "relation": "regclass",
+   "storage_id": "bigint",
+   "stripe_num": "bigint",
+   "value_compression_level": "integer",
+   "value_compression_type": "integer",
+   "value_count": "bigint",
+   "value_decompressed_length": "bigint",
+   "value_stream_length": "bigint",
+   "value_stream_offset": "bigint"
+  },
+  "columnar.chunk_group": {
+   "chunk_group_num": "integer",
+   "relation": "regclass",
+   "row_count": "bigint",
+   "storage_id": "bigint",
+   "stripe_num": "bigint"
+  },
+  "columnar.options": {
+   "chunk_group_row_limit": "integer",
+   "compression": "name",
+   "compression_level": "integer",
+   "relation": "regclass",
+   "stripe_row_limit": "integer"
+  },
+  "columnar.storage": {
+   "relation": "regclass",
+   "storage_id": "bigint"
+  },
+  "columnar.stripe": {
+   "chunk_group_count": "integer",
+   "chunk_row_count": "integer",
+   "column_count": "integer",
+   "data_length": "bigint",
+   "file_offset": "bigint",
+   "first_row_number": "bigint",
+   "relation": "regclass",
+   "row_count": "bigint",
+   "storage_id": "bigint",
+   "stripe_num": "bigint"
+  },
+  "field.assignment": {
+   "created_by": "text not null",
+   "distance_km": "numeric(8,1)",
+   "employee_id": "integer not null",
+   "id": "bigint not null",
+   "order_id": "integer not null",
+   "period": "tstzrange not null",
+   "seq": "smallint",
+   "status": "text not null",
+   "travel_min": "integer not null"
+  },
+  "field.checklist_answer": {
+   "answer": "text not null",
+   "answered_at": "timestamp with time zone not null",
+   "answered_by": "text not null",
+   "item": "smallint not null",
+   "order_id": "integer not null"
+  },
+  "field.checklist_template": {
+   "item": "smallint not null",
+   "question": "text not null",
+   "required": "boolean not null",
+   "service_product_id": "integer not null"
+  },
+  "field.customer_sla": {
+   "customer_id": "integer not null",
+   "hours": "integer not null",
+   "priority": "text not null"
+  },
+  "field.invoice_line": {
+   "amount": "numeric(14,2) not null",
+   "description": "text not null",
+   "kind": "text not null",
+   "line": "smallint not null",
+   "order_id": "integer not null",
+   "quantity": "numeric(14,3) not null",
+   "unit_price": "numeric(14,2) not null"
+  },
+  "field.part_usage": {
+   "client_key": "text",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "id": "bigint not null",
+   "order_id": "integer not null",
+   "product_id": "integer not null",
+   "quantity": "numeric(14,3) not null",
+   "stock_movement_id": "bigint",
+   "unit_price": "numeric(14,2) not null",
+   "warehouse_id": "integer not null"
+  },
+  "field.service_order": {
+   "bill_id": "bigint",
+   "client_key": "text",
+   "contact": "text not null",
+   "created_by": "text not null",
+   "customer_id": "integer not null",
+   "description": "text not null",
+   "done_at": "timestamp with time zone",
+   "due_at": "timestamp with time zone not null",
+   "entry_id": "bigint",
+   "equipment": "text",
+   "first_visit_at": "timestamp with time zone",
+   "id": "integer not null",
+   "invoiced_at": "timestamp with time zone",
+   "latitude": "numeric(9,6)",
+   "longitude": "numeric(9,6)",
+   "number": "bigint not null",
+   "opened_at": "timestamp with time zone not null",
+   "priority": "text not null",
+   "project_id": "integer",
+   "serial_number": "text",
+   "service_product_id": "integer",
+   "site_address": "text not null",
+   "status": "text not null",
+   "task_id": "integer"
+  },
+  "field.sign_off": {
+   "document": "text",
+   "notes": "text not null",
+   "order_id": "integer not null",
+   "recorded_by": "text not null",
+   "signed_at": "timestamp with time zone not null",
+   "signed_by": "text not null"
+  },
+  "field.sla_policy": {
+   "hours": "integer not null",
+   "priority": "text not null"
+  },
+  "field.technician": {
+   "active": "boolean not null",
+   "employee_id": "integer not null",
+   "warehouse_id": "integer"
+  },
+  "field.work_log": {
+   "client_key": "text",
+   "created_by": "text not null",
+   "employee_id": "integer not null",
+   "hours": "numeric(6,2) not null",
+   "id": "bigint not null",
+   "kind": "text not null",
+   "km": "numeric(8,1) not null",
+   "logged_at": "timestamp with time zone not null",
+   "note": "text not null",
+   "order_id": "integer not null"
+  },
+  "files.event": {
+   "action": "text not null",
+   "at": "timestamp with time zone not null",
+   "detail": "jsonb",
+   "file_id": "bigint",
+   "folder_id": "bigint",
+   "id": "bigint not null",
+   "ip": "text",
+   "username": "text",
+   "version": "integer"
+  },
+  "files.file": {
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "folder_id": "bigint not null",
+   "id": "bigint not null",
+   "name": "text not null",
+   "status": "text not null",
+   "tags": "text[] not null",
+   "updated_at": "timestamp with time zone not null",
+   "version": "integer not null"
+  },
+  "files.file_version": {
+   "blob": "text not null",
+   "comment": "text not null",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "file_id": "bigint not null",
+   "mime": "text not null",
+   "name": "text not null",
+   "size": "bigint not null",
+   "version": "integer not null"
+  },
+  "files.folder": {
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "entity_id": "bigint",
+   "entity_kind": "text",
+   "external": "boolean not null",
+   "id": "bigint not null",
+   "inherit": "boolean not null",
+   "name": "text not null",
+   "parent_id": "bigint",
+   "quota_mb": "integer"
+  },
+  "finance.account": {
+   "code": "text not null",
+   "cost_center_policy": "text not null",
+   "description": "text not null",
+   "nature": "text not null",
+   "postable": "boolean not null"
+  },
+  "finance.allocation_rule": {
+   "account_prefix": "text not null",
+   "active": "boolean not null",
+   "code": "text not null",
+   "name": "text not null",
+   "source": "text not null",
+   "targets": "jsonb not null"
+  },
+  "finance.bank_account": {
+   "account": "text not null",
+   "active": "boolean not null",
+   "bank": "text",
+   "branch": "text",
+   "code": "text not null",
+   "name": "text not null",
+   "number": "text"
+  },
+  "finance.bank_match": {
+   "amount": "numeric(14,2) not null",
+   "bill_id": "bigint not null",
+   "line_id": "bigint not null",
+   "rule": "text not null"
+  },
+  "finance.bank_statement": {
+   "bank_account": "text not null",
+   "closing_balance": "numeric(14,2)",
+   "closing_date": "date",
+   "duplicates": "integer not null",
+   "file_name": "text",
+   "id": "bigint not null",
+   "imported_at": "timestamp with time zone not null",
+   "imported_by": "text not null",
+   "lines": "integer not null",
+   "source": "text not null"
+  },
+  "finance.bank_statement_line": {
+   "amount": "numeric(14,2) not null",
+   "bank_account": "text not null",
+   "dedup_key": "text not null",
+   "description": "text not null",
+   "document": "text",
+   "entry_id": "bigint",
+   "id": "bigint not null",
+   "matched_at": "timestamp with time zone",
+   "matched_by": "text",
+   "posted_on": "date not null",
+   "rule": "text",
+   "statement_id": "bigint not null",
+   "status": "text not null"
+  },
+  "finance.bill": {
+   "account": "text not null",
+   "amount": "numeric(14,2) not null",
+   "custom": "jsonb not null",
+   "document": "text not null",
+   "due_date": "date not null",
+   "entry_id": "bigint",
+   "id": "bigint not null",
+   "installment": "smallint",
+   "installments": "smallint",
+   "issue_date": "date not null",
+   "kind": "text not null",
+   "parent_bill_id": "bigint",
+   "party_id": "integer not null",
+   "payment_method": "text",
+   "payment_term": "text",
+   "status": "text not null"
+  },
+  "finance.charge": {
+   "amount": "numeric(14,2) not null",
+   "bill_id": "bigint not null",
+   "connector": "text not null",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "digitable_line": "text",
+   "entry_id": "bigint",
+   "event_id": "text",
+   "external_id": "text",
+   "fee": "numeric(14,2) not null",
+   "id": "bigint not null",
+   "method": "text not null",
+   "net": "numeric(14,2)",
+   "paid_amount": "numeric(14,2)",
+   "paid_at": "timestamp with time zone",
+   "payout_line_id": "bigint",
+   "qr_code": "text",
+   "status": "text not null",
+   "url": "text"
+  },
+  "finance.cost_center": {
+   "active": "boolean not null",
+   "code": "text not null",
+   "created_at": "timestamp with time zone not null",
+   "kind": "text not null",
+   "manager": "text",
+   "name": "text not null",
+   "parent_code": "text"
+  },
+  "finance.cost_center_budget": {
+   "account": "text not null",
+   "amount": "numeric(14,2) not null",
+   "cost_center": "text not null",
+   "month": "date not null"
+  },
+  "finance.cost_center_budget_line": {
+   "account": "text not null",
+   "comment": "text not null",
+   "cost_center": "text not null",
+   "status": "text not null",
+   "updated_at": "timestamp with time zone not null",
+   "updated_by": "text"
+  },
+  "finance.credit_block": {
+   "blocked_at": "timestamp with time zone not null",
+   "blocked_by": "text not null",
+   "id": "bigint not null",
+   "party_id": "integer not null",
+   "reason": "text not null",
+   "release_reason": "text",
+   "released_at": "timestamp with time zone",
+   "released_by": "text",
+   "until": "date"
+  },
+  "finance.credit_policy": {
+   "auto_block": "boolean not null",
+   "default_term": "text",
+   "grace_days": "integer not null",
+   "id": "integer not null"
+  },
+  "finance.credit_profile": {
+   "auto_block": "boolean",
+   "credit_limit": "numeric(14,2)",
+   "default_term": "text",
+   "grace_days": "integer",
+   "party_id": "integer not null",
+   "updated_at": "timestamp with time zone not null",
+   "updated_by": "text not null"
+  },
+  "finance.credit_release": {
+   "granted_at": "timestamp with time zone not null",
+   "granted_by": "text not null",
+   "id": "bigint not null",
+   "party_id": "integer not null",
+   "reason": "text not null",
+   "sales_order_id": "integer",
+   "scope": "text not null",
+   "used_at": "timestamp with time zone"
+  },
+  "finance.default_account": {
+   "account": "text not null",
+   "description": "text not null",
+   "key": "text not null"
+  },
+  "finance.default_cost_center": {
+   "cost_center": "text not null",
+   "key": "text not null"
+  },
+  "finance.journal_entry": {
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "document": "text",
+   "entry_date": "date not null",
+   "id": "bigint not null",
+   "manual": "boolean not null",
+   "memo": "text not null"
+  },
+  "finance.journal_line": {
+   "account": "text not null",
+   "cost_center": "text",
+   "credit": "numeric(14,2) not null",
+   "debit": "numeric(14,2) not null",
+   "entry_id": "bigint not null",
+   "id": "bigint not null"
+  },
+  "finance.offset": {
+   "amount": "numeric(14,2) not null",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "credit_bill": "bigint not null",
+   "debit_bill": "bigint not null",
+   "entry_id": "bigint not null",
+   "id": "bigint not null",
+   "party_id": "integer not null"
+  },
+  "finance.party_payment_term": {
+   "party_id": "integer not null",
+   "term": "text not null"
+  },
+  "finance.payer_link": {
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "party_id": "integer not null",
+   "payer_document": "text not null"
+  },
+  "finance.payment_term": {
+   "active": "boolean not null",
+   "adjust_pct": "numeric(5,2) not null",
+   "code": "text not null",
+   "connector": "text",
+   "down_payment_pct": "numeric(5,2) not null",
+   "fee_pct": "numeric(5,2) not null",
+   "installments": "jsonb not null",
+   "method": "text not null",
+   "min_amount": "numeric(14,2) not null",
+   "name": "text not null"
+  },
+  "finance.period_close": {
+   "action": "text not null",
+   "closed_until": "date not null",
+   "done_at": "timestamp with time zone not null",
+   "done_by": "text not null",
+   "id": "bigint not null",
+   "reason": "text"
+  },
+  "finance.receipt": {
+   "amount": "numeric(14,2) not null",
+   "auth_code": "text",
+   "bank_account": "text",
+   "bill_ids": "bigint[]",
+   "charge_id": "bigint",
+   "charge_ref": "text",
+   "created_at": "timestamp with time zone not null",
+   "direction": "text not null",
+   "end_to_end_id": "text",
+   "entry_id": "bigint",
+   "explanation": "text",
+   "id": "bigint not null",
+   "layer": "text",
+   "line_id": "bigint",
+   "method": "text not null",
+   "occurred_at": "timestamp with time zone not null",
+   "our_number": "text",
+   "party_id": "integer",
+   "payer_bank": "text",
+   "payer_document": "text",
+   "payer_name": "text",
+   "reason": "text",
+   "recheck": "boolean not null",
+   "sources": "text[] not null",
+   "status": "text not null",
+   "txn_key": "text not null",
+   "updated_at": "timestamp with time zone not null"
+  },
+  "finance.settlement_policy": {
+   "auto_offset": "boolean not null",
+   "id": "integer not null",
+   "tolerance": "numeric(14,2) not null",
+   "updated_at": "timestamp with time zone not null",
+   "updated_by": "text"
+  },
+  "finance.statement_file": {
+   "bank_account": "text not null",
+   "error": "text",
+   "file_id": "bigint not null",
+   "read_at": "timestamp with time zone not null",
+   "statement_id": "bigint",
+   "status": "text not null",
+   "version": "integer not null"
+  },
+  "finance.statement_rule": {
+   "account": "text not null",
+   "active": "boolean not null",
+   "bank_account": "text",
+   "cost_center": "text",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "direction": "text not null",
+   "id": "integer not null",
+   "memo": "text not null",
+   "pattern": "text not null",
+   "priority": "integer not null"
+  },
+  "finance.statement_source": {
+   "active": "boolean not null",
+   "adapter": "text",
+   "bank_account": "text not null",
+   "connector": "text",
+   "folder": "text",
+   "kind": "text not null",
+   "last_lines": "integer",
+   "last_run_at": "timestamp with time zone",
+   "last_status": "text",
+   "options": "jsonb not null",
+   "since": "date",
+   "updated_at": "timestamp with time zone not null",
+   "updated_by": "text not null"
+  },
+  "flow.definition": {
+   "active": "boolean not null",
+   "cancel_sql": "text",
+   "code": "text not null",
+   "description": "text not null",
+   "document": "text not null",
+   "facts_sql": "text not null",
+   "name": "text not null",
+   "open_sql": "text not null",
+   "run_as": "text not null",
+   "updated_at": "timestamp with time zone",
+   "updated_by": "text"
+  },
+  "flow.instance": {
+   "created_at": "timestamp with time zone not null",
+   "current_seq": "integer",
+   "doc_key": "text not null",
+   "facts": "jsonb",
+   "finished_at": "timestamp with time zone",
+   "flow_code": "text not null",
+   "id": "bigint not null",
+   "status": "text not null",
+   "updated_at": "timestamp with time zone not null"
+  },
+  "flow.instance_step": {
+   "attempts": "integer not null",
+   "done_by": "text",
+   "error": "jsonb",
+   "execution_id": "uuid",
+   "finished_at": "timestamp with time zone",
+   "force": "boolean not null",
+   "how": "text",
+   "instance_id": "bigint not null",
+   "lease_until": "timestamp with time zone",
+   "next_at": "timestamp with time zone",
+   "reason": "text",
+   "requested_by": "text",
+   "result": "jsonb",
+   "seq": "integer not null",
+   "started_at": "timestamp with time zone",
+   "status": "text not null"
+  },
+  "flow.step": {
+   "auto_allowed": "boolean not null",
+   "code": "text not null",
+   "condition": "jsonb not null",
+   "done_sql": "text not null",
+   "flow_code": "text not null",
+   "max_attempts": "integer not null",
+   "mode": "text not null",
+   "name": "text not null",
+   "params": "jsonb not null",
+   "program": "text",
+   "seq": "integer not null"
+  },
+  "gov.archive": {
+   "created_at": "timestamp with time zone not null",
+   "file_id": "bigint not null",
+   "id": "bigint not null",
+   "kind": "text not null",
+   "retain_until": "date not null",
+   "sha256": "text not null",
+   "size": "integer not null",
+   "transmission_id": "bigint not null"
+  },
+  "gov.certificate_use": {
+   "at": "timestamp with time zone not null",
+   "certificate_id": "integer",
+   "detail": "jsonb not null",
+   "id": "bigint not null",
+   "kind": "text not null",
+   "username": "text not null"
+  },
+  "gov.service": {
+   "active": "boolean not null",
+   "authority": "text not null",
+   "code": "text not null",
+   "consult_url": "text not null",
+   "description": "text not null",
+   "environment": "text not null",
+   "obligation": "text not null",
+   "options": "jsonb not null",
+   "profile": "text not null",
+   "rate_per_min": "integer not null",
+   "retention_years": "integer not null",
+   "sign_alg": "text not null",
+   "sign_placement": "text not null",
+   "state": "character(2)",
+   "status_url": "text not null",
+   "submit_url": "text not null",
+   "timeout_ms": "integer not null",
+   "trust_roots": "text",
+   "updated_at": "timestamp with time zone not null",
+   "updated_by": "text not null"
+  },
+  "gov.service_state": {
+   "detail": "text",
+   "service": "text not null",
+   "since": "timestamp with time zone not null",
+   "state": "text not null"
+  },
+  "gov.transmission": {
+   "attempts": "integer not null",
+   "certificate_id": "integer",
+   "code": "text",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "doc_key": "text not null",
+   "document": "text",
+   "done_at": "timestamp with time zone",
+   "id": "bigint not null",
+   "lease_until": "timestamp with time zone",
+   "message": "text",
+   "next_at": "timestamp with time zone not null",
+   "node": "text",
+   "obligation": "text not null",
+   "on_result": "text",
+   "ordering_key": "text",
+   "protocol": "text",
+   "receipt": "text",
+   "ref_id": "text",
+   "response_file": "bigint",
+   "sent_at": "timestamp with time zone",
+   "service": "text not null",
+   "sha256": "text",
+   "signed_at": "timestamp with time zone",
+   "signed_file": "bigint",
+   "status": "text not null"
+  },
+  "integration.call_log": {
+   "at": "timestamp with time zone not null",
+   "connector": "text not null",
+   "error": "text",
+   "execution_id": "uuid",
+   "id": "bigint not null",
+   "method": "text not null",
+   "ms": "integer not null",
+   "path": "text not null",
+   "status": "integer"
+  },
+  "integration.connector": {
+   "active": "boolean not null",
+   "allowed_hosts": "text[] not null",
+   "api_key_header": "text not null",
+   "auth": "text not null",
+   "base_url": "text",
+   "default_email": "boolean not null",
+   "description": "text not null",
+   "event_id_header": "text not null",
+   "inbound_program": "text",
+   "kind": "text not null",
+   "max_attempts": "integer not null",
+   "name": "text not null",
+   "options": "jsonb not null",
+   "outbound_program": "text",
+   "personal_approved_at": "timestamp with time zone",
+   "personal_approved_by": "text",
+   "personal_purpose": "text",
+   "personal_requested_at": "timestamp with time zone",
+   "personal_requested_by": "text",
+   "rate_per_min": "integer not null",
+   "replay_window_s": "integer not null",
+   "run_as": "text not null",
+   "signature_header": "text not null",
+   "timeout_ms": "integer not null",
+   "timestamp_header": "text not null",
+   "token_url": "text",
+   "updated_at": "timestamp with time zone not null",
+   "updated_by": "text not null"
+  },
+  "integration.inbox": {
+   "attempts": "integer not null",
+   "connector": "text not null",
+   "done_at": "timestamp with time zone",
+   "event_id": "text not null",
+   "headers": "jsonb not null",
+   "id": "bigint not null",
+   "last_error": "text",
+   "lease_until": "timestamp with time zone",
+   "next_at": "timestamp with time zone not null",
+   "payload": "jsonb not null",
+   "received_at": "timestamp with time zone not null",
+   "result": "jsonb",
+   "signature": "bytea",
+   "status": "text not null"
+  },
+  "integration.outbox": {
+   "attempts": "integer not null",
+   "connector": "text not null",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "done_at": "timestamp with time zone",
+   "event_id": "text",
+   "id": "bigint not null",
+   "kind": "text not null",
+   "last_error": "text",
+   "lease_until": "timestamp with time zone",
+   "next_at": "timestamp with time zone not null",
+   "ordering_key": "text",
+   "payload": "jsonb not null",
+   "result": "jsonb",
+   "status": "text not null"
+  },
+  "inventory.item_cost": {
+   "avg_co2e": "numeric(18,6)",
+   "avg_cost": "numeric(18,6)",
+   "co2e_kg": "numeric(16,3) not null",
+   "product_id": "integer not null",
+   "quantity": "numeric(14,3) not null",
+   "updated_at": "timestamp with time zone not null",
+   "value": "numeric(14,2) not null"
+  },
+  "inventory.posting_rule": {
+   "counter_key": "text",
+   "label": "text not null",
+   "reason": "text not null"
+  },
+  "inventory.reserved": {
+   "product_id": "integer",
+   "quantity": "numeric",
+   "warehouse_id": "integer"
+  },
+  "inventory.stock_movement": {
+   "co2e_kg": "numeric(14,3)",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "document": "text",
+   "entry_id": "bigint",
+   "id": "bigint not null",
+   "kind": "text not null",
+   "product_id": "integer not null",
+   "quantity": "numeric(14,3) not null",
+   "reason": "text not null",
+   "unit_co2e": "numeric(18,6)",
+   "unit_cost": "numeric(18,6)",
+   "value": "numeric(14,2)",
+   "warehouse_id": "integer not null"
+  },
+  "inventory.warehouse": {
+   "active": "boolean not null",
+   "code": "text not null",
+   "cost_center": "text",
+   "description": "text not null",
+   "id": "integer not null",
+   "latitude": "numeric(9,6)",
+   "longitude": "numeric(9,6)"
+  },
+  "legislation.proposal": {
+   "cases": "jsonb",
+   "changes": "jsonb not null",
+   "confidence": "text not null",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "decided_at": "timestamp with time zone",
+   "decided_by": "text",
+   "decision_reason": "text",
+   "escalated_at": "timestamp with time zone",
+   "excerpt": "text not null",
+   "extracted_by": "text not null",
+   "filled_by": "text",
+   "id": "bigint not null",
+   "impact": "jsonb",
+   "link": "text",
+   "publication": "bigint",
+   "status": "text not null",
+   "submitted_at": "timestamp with time zone",
+   "submitted_by": "text",
+   "suggestion": "jsonb",
+   "task": "bigint",
+   "title": "text not null",
+   "valid_from": "date"
+  },
+  "legislation.publication": {
+   "collected_at": "timestamp with time zone not null",
+   "external_id": "text not null",
+   "file_id": "bigint",
+   "id": "bigint not null",
+   "link": "text",
+   "published_on": "date",
+   "reason": "text not null",
+   "relevant": "boolean not null",
+   "sha256": "text",
+   "source": "text not null",
+   "title": "text not null"
+  },
+  "legislation.reconciliation": {
+   "created_at": "timestamp with time zone not null",
+   "decided_at": "timestamp with time zone",
+   "decided_by": "text",
+   "differences": "jsonb not null",
+   "id": "bigint not null",
+   "item_hash": "text not null",
+   "item_key": "text not null",
+   "kind": "text not null",
+   "local_rule": "bigint",
+   "outcome": "text not null",
+   "package": "text not null",
+   "package_item": "jsonb not null",
+   "proposal": "bigint not null",
+   "task": "bigint",
+   "version": "text not null"
+  },
+  "legislation.source": {
+   "active": "boolean not null",
+   "adapter": "text not null",
+   "adapter_config": "jsonb not null",
+   "city": "text",
+   "code": "text not null",
+   "connector": "text not null",
+   "domains": "text[] not null",
+   "every_minutes": "integer not null",
+   "failures": "integer not null",
+   "last_error": "text",
+   "last_ok": "timestamp with time zone",
+   "last_run": "timestamp with time zone",
+   "last_seen": "text",
+   "max_items": "integer not null",
+   "name": "text not null",
+   "package": "text",
+   "path": "text not null",
+   "scope": "text not null",
+   "topics": "text[] not null",
+   "uf": "text"
+  },
+  "legislation.term": {
+   "package": "text",
+   "tax": "text not null",
+   "term": "text not null"
+  },
+  "logistics.carrier": {
+   "active": "boolean not null",
+   "id": "integer not null",
+   "name": "text not null",
+   "party_id": "integer",
+   "tracking_url": "text",
+   "transport_mode": "text not null"
+  },
+  "logistics.customer_return": {
+   "bill_id": "bigint",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "customer_id": "integer not null",
+   "entry_id": "bigint",
+   "id": "integer not null",
+   "number": "bigint not null",
+   "reason": "text not null",
+   "sales_order_id": "integer",
+   "total": "numeric(14,2) not null",
+   "warehouse_id": "integer not null"
+  },
+  "logistics.freight_rate": {
+   "carrier_id": "integer not null",
+   "max_km": "numeric(8,1)",
+   "max_weight_kg": "numeric(10,3) not null",
+   "price": "numeric(12,2) not null",
+   "region": "text not null"
+  },
+  "logistics.order_shipping": {
+   "number": "bigint",
+   "ordered": "numeric",
+   "sales_order_id": "integer",
+   "shipped": "numeric",
+   "state": "text"
+  },
+  "logistics.policy": {
+   "default_carrier": "integer",
+   "id": "integer not null",
+   "stock_out_on": "text not null",
+   "travel_hour_rate": "numeric(12,2) not null",
+   "travel_km_rate": "numeric(12,2) not null"
+  },
+  "logistics.return_line": {
+   "line": "smallint not null",
+   "product_id": "integer not null",
+   "quantity": "numeric(14,3) not null",
+   "return_id": "integer not null",
+   "unit_price": "numeric(14,2) not null"
+  },
+  "logistics.shipment": {
+   "carrier_id": "integer",
+   "co2e_factor": "bigint",
+   "co2e_kg": "numeric(14,3)",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "delivered_at": "timestamp with time zone",
+   "distance_km": "numeric(10,1)",
+   "expected_date": "date",
+   "freight_bill_id": "bigint",
+   "freight_charged": "numeric(12,2)",
+   "freight_cost": "numeric(12,2)",
+   "id": "integer not null",
+   "number": "bigint not null",
+   "packages": "integer",
+   "received_by": "text",
+   "sales_order_id": "integer not null",
+   "shipped_at": "timestamp with time zone",
+   "status": "text not null",
+   "stock_moved": "boolean not null",
+   "tracking": "text",
+   "weight_kg": "numeric(10,3)"
+  },
+  "logistics.shipment_line": {
+   "order_line": "smallint not null",
+   "product_id": "integer not null",
+   "quantity": "numeric(14,3) not null",
+   "shipment_id": "integer not null"
+  },
+  "logistics.transfer": {
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "from_wh": "integer not null",
+   "id": "integer not null",
+   "notes": "text not null",
+   "number": "bigint not null",
+   "received_at": "timestamp with time zone",
+   "shipped_at": "timestamp with time zone",
+   "status": "text not null",
+   "to_wh": "integer not null"
+  },
+  "logistics.transfer_line": {
+   "divergence": "text",
+   "line": "smallint not null",
+   "product_id": "integer not null",
+   "quantity": "numeric(14,3) not null",
+   "received_qty": "numeric(14,3)",
+   "transfer_id": "integer not null"
+  },
+  "master.change_log": {
+   "at": "timestamp with time zone not null",
+   "changes": "jsonb not null",
+   "entity": "text not null",
+   "execution_id": "text",
+   "id": "bigint not null",
+   "op": "text not null",
+   "origin": "text",
+   "row_key": "text not null",
+   "table_name": "text not null",
+   "username": "text"
+  },
+  "master.change_request": {
+   "changes": "jsonb not null",
+   "decided_at": "timestamp with time zone",
+   "decided_by": "text",
+   "entity": "text not null",
+   "id": "bigint not null",
+   "reason": "text",
+   "requested_at": "timestamp with time zone not null",
+   "requested_by": "text not null",
+   "row_key": "text",
+   "status": "text not null",
+   "title": "text not null"
+  },
+  "master.custom_field": {
+   "active": "boolean not null",
+   "choices": "text[] not null",
+   "classification": "text not null",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "entity": "text not null",
+   "label": "text not null",
+   "name": "text not null",
+   "position": "integer not null",
+   "required": "boolean not null",
+   "type": "text not null"
+  },
+  "master.policy": {
+   "approval": "boolean not null",
+   "entity": "text not null",
+   "updated_at": "timestamp with time zone not null",
+   "updated_by": "text"
+  },
+  "pricing.component": {
+   "calc": "text not null",
+   "code": "text not null",
+   "created_by": "text not null",
+   "decimals": "integer not null",
+   "description": "text not null",
+   "kind": "text not null",
+   "name": "text not null",
+   "role": "text",
+   "search": "jsonb not null"
+  },
+  "pricing.discount_limit": {
+   "group_name": "text not null",
+   "max_pct": "numeric(6,2) not null",
+   "updated_at": "timestamp with time zone not null",
+   "updated_by": "text not null"
+  },
+  "pricing.rule": {
+   "approved_by": "text",
+   "batch": "uuid",
+   "brackets": "jsonb",
+   "component": "text not null",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "criteria": "jsonb not null",
+   "currency": "text not null",
+   "ends_rule": "bigint",
+   "formula": "text",
+   "id": "bigint not null",
+   "name": "text not null",
+   "reason": "text",
+   "status": "text not null",
+   "valid_from": "date not null",
+   "valid_to": "date",
+   "value": "numeric(18,6)",
+   "version": "integer not null"
+  },
+  "pricing.scheme": {
+   "code": "text not null",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "criteria": "jsonb not null",
+   "id": "bigint not null",
+   "lines": "jsonb not null",
+   "name": "text not null",
+   "side": "text not null",
+   "status": "text not null",
+   "valid_from": "date not null",
+   "valid_to": "date",
+   "version": "integer not null"
+  },
+  "pricing.state": {
+   "id": "boolean not null",
+   "version": "bigint not null"
+  },
+  "pricing.test_case": {
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "document": "jsonb not null",
+   "expected": "jsonb not null",
+   "id": "bigint not null",
+   "name": "text not null"
+  },
+  "production.forecast": {
+   "product_id": "integer not null",
+   "quantity": "numeric(14,3) not null",
+   "week": "date not null"
+  },
+  "production.item_plan": {
+   "lead_time_days": "integer not null",
+   "lot_min": "numeric(14,3) not null",
+   "lot_multiple": "numeric(14,3) not null",
+   "make_or_buy": "text not null",
+   "product_id": "integer not null",
+   "safety_stock": "numeric(14,3) not null",
+   "standard_cost": "numeric(14,4)",
+   "warehouse_id": "integer"
+  },
+  "production.operation": {
+   "description": "text not null",
+   "resource_code": "text not null",
+   "routing_id": "integer not null",
+   "run_min": "numeric(10,3) not null",
+   "seq": "smallint not null",
+   "setup_min": "numeric(10,2) not null"
+  },
+  "production.operation_report": {
+   "cost": "numeric(14,2) not null",
+   "energy_factor": "bigint",
+   "energy_kg": "numeric(14,3)",
+   "entry_id": "bigint",
+   "fuel_factor": "bigint",
+   "fuel_kg": "numeric(14,3)",
+   "good_qty": "numeric(14,3) not null",
+   "hours": "numeric(10,3) not null",
+   "id": "bigint not null",
+   "order_id": "integer not null",
+   "reported_at": "timestamp with time zone not null",
+   "reported_by": "text not null",
+   "scrap_qty": "numeric(14,3) not null",
+   "seq": "smallint not null"
+  },
+  "production.order_component": {
+   "issued_qty": "numeric(14,4) not null",
+   "line": "smallint not null",
+   "order_id": "integer not null",
+   "product_id": "integer not null",
+   "qty_required": "numeric(14,4) not null",
+   "reserved_qty": "numeric(14,4) not null",
+   "unit_cost": "numeric(14,4) not null"
+  },
+  "production.order_operation": {
+   "actual_hours": "numeric(10,3) not null",
+   "cost_per_hour": "numeric(12,2) not null",
+   "description": "text not null",
+   "good_qty": "numeric(14,3) not null",
+   "order_id": "integer not null",
+   "resource_code": "text not null",
+   "scrap_qty": "numeric(14,3) not null",
+   "seq": "smallint not null",
+   "std_hours": "numeric(10,3) not null"
+  },
+  "production.planning_run": {
+   "created_by": "text not null",
+   "finished_at": "timestamp with time zone",
+   "horizon_weeks": "integer not null",
+   "id": "bigint not null",
+   "scenario": "text not null",
+   "started_at": "timestamp with time zone not null",
+   "status": "text not null",
+   "suggestions": "integer not null"
+  },
+  "production.policy": {
+   "id": "integer not null",
+   "issue_tolerance_pct": "numeric(5,2) not null"
+  },
+  "production.resource": {
+   "active": "boolean not null",
+   "code": "text not null",
+   "cost_per_hour": "numeric(12,2) not null",
+   "daily_hours": "numeric(5,2) not null",
+   "efficiency_pct": "numeric(5,2) not null",
+   "fuel": "text",
+   "fuel_l_per_h": "numeric(10,3)",
+   "kind": "text not null",
+   "name": "text not null",
+   "power_kw": "numeric(10,3)",
+   "profile": "text"
+  },
+  "production.resource_calendar": {
+   "day": "date not null",
+   "hours": "numeric(5,2) not null",
+   "reason": "text not null",
+   "resource_code": "text not null"
+  },
+  "production.routing": {
+   "active": "boolean not null",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "id": "integer not null",
+   "product_id": "integer not null",
+   "version": "integer not null"
+  },
+  "production.structure": {
+   "active": "boolean not null",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "id": "integer not null",
+   "notes": "text not null",
+   "product_id": "integer not null",
+   "valid_from": "date not null",
+   "version": "integer not null"
+  },
+  "production.structure_line": {
+   "component_id": "integer not null",
+   "line": "smallint not null",
+   "phantom": "boolean not null",
+   "quantity": "numeric(14,6) not null",
+   "scrap_pct": "numeric(5,2) not null",
+   "structure_id": "integer not null"
+  },
+  "production.suggestion": {
+   "created_at": "timestamp with time zone not null",
+   "id": "bigint not null",
+   "kind": "text not null",
+   "need_date": "date not null",
+   "order_id": "integer",
+   "origin": "jsonb not null",
+   "product_id": "integer not null",
+   "quantity": "numeric(14,3) not null",
+   "request_id": "integer",
+   "run_id": "bigint not null",
+   "scenario": "text not null",
+   "start_date": "date not null",
+   "status": "text not null"
+  },
+  "production.work_order": {
+   "actual_cost": "numeric(14,2)",
+   "closed_at": "timestamp with time zone",
+   "co2e_delivered_kg": "numeric(14,3) not null",
+   "cost_center": "text",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "due_date": "date not null",
+   "good_qty": "numeric(14,3) not null",
+   "id": "integer not null",
+   "number": "bigint not null",
+   "priority": "smallint not null",
+   "product_id": "integer not null",
+   "project_id": "integer",
+   "quantity": "numeric(14,3) not null",
+   "released_at": "timestamp with time zone",
+   "routing_id": "integer",
+   "sales_order_id": "integer",
+   "sales_order_line": "smallint",
+   "scrap_qty": "numeric(14,3) not null",
+   "start_date": "date not null",
+   "status": "text not null",
+   "std_cost": "numeric(14,2)",
+   "structure_id": "integer",
+   "suggestion_id": "bigint",
+   "variance": "numeric(14,2)",
+   "warehouse_id": "integer not null"
+  },
+  "projects.absence": {
+   "employee_id": "integer not null",
+   "from_date": "date not null",
+   "id": "integer not null",
+   "kind": "text not null",
+   "to_date": "date not null"
+  },
+  "projects.allocation": {
+   "employee_id": "integer",
+   "hours": "numeric(6,2) not null",
+   "id": "bigint not null",
+   "profile": "text",
+   "project_id": "integer not null",
+   "task_id": "integer not null",
+   "week": "date not null"
+  },
+  "projects.baseline_item": {
+   "baseline_id": "integer not null",
+   "code": "text not null",
+   "kind": "text not null",
+   "name": "text not null",
+   "parent_code": "text",
+   "planned_finish": "date",
+   "planned_hours": "numeric(10,2) not null",
+   "planned_start": "date",
+   "planned_value": "numeric(14,2) not null",
+   "task_id": "integer"
+  },
+  "projects.deliverable_acceptance": {
+   "comment": "text not null",
+   "decided_at": "timestamp with time zone not null",
+   "decided_by": "text not null",
+   "decision": "text not null",
+   "id": "bigint not null",
+   "task_id": "integer not null"
+  },
+  "projects.expense": {
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "description": "text not null",
+   "expense_date": "date not null",
+   "id": "bigint not null",
+   "invoice_id": "integer",
+   "kind": "text not null",
+   "markup_pct": "numeric(6,2) not null",
+   "product_id": "integer",
+   "project_id": "integer not null",
+   "quantity": "numeric(12,3) not null",
+   "rebillable": "boolean not null",
+   "status": "text not null",
+   "stock_movement_id": "bigint",
+   "supplier_id": "integer",
+   "unit_cost": "numeric(14,4) not null"
+  },
+  "projects.invoice": {
+   "bill_id": "bigint",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "custom": "jsonb not null",
+   "customer_id": "integer not null",
+   "entry_id": "bigint",
+   "id": "integer not null",
+   "issue_date": "date not null",
+   "net_amount": "numeric(14,2) not null",
+   "number": "bigint not null",
+   "project_id": "integer not null",
+   "reversal_entry_id": "bigint",
+   "service_tax_amount": "numeric(14,2) not null",
+   "service_tax_rate": "numeric(5,4) not null",
+   "service_tax_withheld": "boolean not null",
+   "status": "text not null",
+   "tax_calculation_id": "bigint",
+   "through_date": "date not null",
+   "total": "numeric(14,2) not null"
+  },
+  "projects.invoice_line": {
+   "amount": "numeric(14,2) not null",
+   "description": "text not null",
+   "invoice_id": "integer not null",
+   "line": "smallint not null",
+   "quantity": "numeric(12,3) not null",
+   "source": "text not null",
+   "unit_price": "numeric(14,2) not null"
+  },
+  "projects.milestone": {
+   "amount": "numeric(14,2) not null",
+   "completed_on": "date",
+   "description": "text not null",
+   "due_date": "date",
+   "id": "integer not null",
+   "invoice_id": "integer",
+   "project_id": "integer not null",
+   "status": "text not null",
+   "task_id": "integer"
+  },
+  "projects.project": {
+   "billing": "text not null",
+   "budget_amount": "numeric(14,2)",
+   "budget_hours": "numeric(10,2)",
+   "code": "text not null",
+   "cost_center": "text",
+   "created_at": "timestamp with time zone not null",
+   "customer_id": "integer not null",
+   "description": "text",
+   "due_date": "date",
+   "id": "integer not null",
+   "manager": "text not null",
+   "name": "text not null",
+   "service_tax_rate": "numeric(5,4) not null",
+   "service_tax_withheld": "boolean not null",
+   "start_date": "date",
+   "status": "text not null"
+  },
+  "projects.project_member": {
+   "employee_id": "integer not null",
+   "profile": "text not null",
+   "project_id": "integer not null"
+  },
+  "projects.project_rate": {
+   "hourly_rate": "numeric(12,2) not null",
+   "profile": "text not null",
+   "project_id": "integer not null"
+  },
+  "projects.risk": {
+   "action_plan": "text not null",
+   "client_visible": "boolean not null",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "due_date": "date",
+   "id": "integer not null",
+   "impact": "smallint not null",
+   "kind": "text not null",
+   "owner": "text",
+   "probability": "smallint not null",
+   "project_id": "integer not null",
+   "status": "text not null",
+   "title": "text not null"
+  },
+  "projects.scope_change": {
+   "baseline_id": "integer",
+   "customer_approved_at": "timestamp with time zone",
+   "customer_approver": "text",
+   "description": "text not null",
+   "est_amount": "numeric(14,2)",
+   "est_days": "integer",
+   "est_hours": "numeric(10,2)",
+   "id": "integer not null",
+   "internal_approved_at": "timestamp with time zone",
+   "internal_approved_by": "text",
+   "milestone_id": "integer",
+   "number": "integer not null",
+   "project_id": "integer not null",
+   "rejection_reason": "text",
+   "requested_at": "timestamp with time zone not null",
+   "requested_by": "text not null",
+   "status": "text not null",
+   "title": "text not null"
+  },
+  "projects.status_report": {
+   "client_visible": "boolean not null",
+   "content": "jsonb not null",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "id": "integer not null",
+   "period_end": "date not null",
+   "period_start": "date not null",
+   "project_id": "integer not null"
+  },
+  "projects.task": {
+   "acceptance_criteria": "text",
+   "active": "boolean not null",
+   "actual_finish": "date",
+   "actual_start": "date",
+   "billable": "boolean not null",
+   "client_visible": "boolean not null",
+   "code": "text not null",
+   "deliverable": "text",
+   "duration_days": "integer",
+   "id": "integer not null",
+   "kind": "text not null",
+   "name": "text not null",
+   "notes": "text",
+   "owner_employee_id": "integer",
+   "parent_id": "integer",
+   "percent_complete": "numeric(5,2) not null",
+   "planned_finish": "date",
+   "planned_hours": "numeric(10,2)",
+   "planned_start": "date",
+   "profile": "text",
+   "project_id": "integer not null",
+   "seq": "integer not null",
+   "status": "text not null",
+   "updated_at": "timestamp with time zone not null"
+  },
+  "projects.task_dependency": {
+   "lag_days": "integer not null",
+   "predecessor_id": "integer not null",
+   "task_id": "integer not null"
+  },
+  "projects.template": {
+   "active": "boolean not null",
+   "code": "text not null",
+   "description": "text not null",
+   "name": "text not null",
+   "service_kind": "text not null"
+  },
+  "projects.template_item": {
+   "billable": "boolean not null",
+   "code": "text not null",
+   "deliverable": "text",
+   "duration_days": "integer",
+   "kind": "text not null",
+   "name": "text not null",
+   "parent_code": "text",
+   "planned_hours": "numeric(10,2)",
+   "predecessors": "text[] not null",
+   "profile": "text",
+   "seq": "integer not null",
+   "template_code": "text not null"
+  },
+  "public.citus_schemas": {
+   "colocation_id": "integer",
+   "schema_name": "regnamespace",
+   "schema_owner": "name",
+   "schema_size": "text"
+  },
+  "public.citus_tables": {
+   "access_method": "name",
+   "citus_table_type": "text",
+   "colocation_id": "integer",
+   "distribution_column": "text",
+   "shard_count": "bigint",
+   "table_name": "regclass",
+   "table_owner": "name",
+   "table_size": "text"
+  },
+  "sales.fulfillment_policy": {
+   "allowed_modes": "text[] not null",
+   "auto_order_max": "numeric(14,2) not null",
+   "confirm_cancel": "boolean not null",
+   "id": "integer not null",
+   "mode": "text not null",
+   "transfer_first": "boolean not null",
+   "updated_at": "timestamp with time zone",
+   "updated_by": "text"
+  },
+  "sales.fulfillment_rule": {
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "customer_id": "integer",
+   "id": "integer not null",
+   "item_group": "text",
+   "mode": "text not null",
+   "note": "text not null",
+   "product_id": "integer",
+   "transfer_first": "boolean"
+  },
+  "sales.sales_order": {
+   "cost_center": "text",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "currency": "text not null",
+   "custom": "jsonb not null",
+   "customer_id": "integer not null",
+   "fulfillment": "text not null",
+   "id": "integer not null",
+   "invoiced_at": "timestamp with time zone",
+   "notes": "text",
+   "number": "bigint not null",
+   "order_date": "date not null",
+   "payment_term": "text",
+   "price_approval": "text not null",
+   "pricing_scheme": "text",
+   "pricing_version": "integer",
+   "salesperson": "text",
+   "status": "text not null",
+   "total": "numeric(14,2) not null",
+   "warehouse_id": "integer not null"
+  },
+  "sales.sales_order_item": {
+   "amount": "numeric(14,2)",
+   "from_stock": "numeric(14,3)",
+   "fulfill_mode": "text",
+   "line": "smallint not null",
+   "list_price": "numeric(14,2)",
+   "order_id": "integer not null",
+   "price": "numeric(14,2) not null",
+   "pricing": "jsonb",
+   "product_id": "integer not null",
+   "promised_date": "date",
+   "quantity": "numeric(14,3) not null",
+   "reserve_qty": "numeric(14,3)",
+   "rule_source": "text",
+   "supply_kind": "text",
+   "supply_qty": "numeric(14,3) not null",
+   "transfer_qty": "numeric(14,3) not null"
+  },
+  "scenario.metric": {
+   "id": "bigint",
+   "metric": "text",
+   "name": "text",
+   "value": "numeric"
+  },
+  "scenario.shock_kind": {
+   "active": "boolean not null",
+   "code": "text not null",
+   "description": "text not null",
+   "function": "text not null",
+   "name": "text not null",
+   "params": "jsonb not null",
+   "sequence": "integer not null"
+  },
+  "supplier.cert_type": {
+   "active": "boolean not null",
+   "code": "text not null",
+   "issuer_hint": "text",
+   "kind": "text not null",
+   "name": "text not null",
+   "package": "text",
+   "warn_days": "integer[] not null"
+  },
+  "supplier.certification": {
+   "cert_type": "text not null",
+   "declared_kg_co2e": "numeric(18,6)",
+   "declared_per": "text",
+   "file_id": "bigint",
+   "id": "bigint not null",
+   "issued_on": "date",
+   "issuer": "text",
+   "number": "text",
+   "party_id": "integer not null",
+   "product_id": "integer",
+   "renewal_asked": "timestamp with time zone",
+   "review_note": "text",
+   "reviewed_at": "timestamp with time zone",
+   "reviewed_by": "text",
+   "status": "text not null",
+   "submitted_at": "timestamp with time zone not null",
+   "submitted_by": "text not null",
+   "submitted_via": "text not null",
+   "valid_until": "date not null",
+   "warned": "integer[] not null"
+  },
+  "supplier.check_state": {
+   "checked_at": "timestamp with time zone not null",
+   "party_id": "integer not null",
+   "result_hash": "text not null",
+   "source": "text not null"
+  },
+  "supplier.exception": {
+   "approved_at": "timestamp with time zone",
+   "approved_by": "text",
+   "cert_type": "text",
+   "decision_note": "text",
+   "id": "bigint not null",
+   "party_id": "integer not null",
+   "product_id": "integer",
+   "reason": "text not null",
+   "requested_at": "timestamp with time zone not null",
+   "requested_by": "text not null",
+   "status": "text not null",
+   "valid_until": "timestamp with time zone not null"
+  },
+  "supplier.list_hit": {
+   "detail": "text not null",
+   "file_id": "bigint",
+   "found_at": "timestamp with time zone not null",
+   "id": "bigint not null",
+   "party_id": "integer not null",
+   "review_reason": "text",
+   "reviewed_at": "timestamp with time zone",
+   "reviewed_by": "text",
+   "sha256": "text",
+   "source": "text not null",
+   "status": "text not null",
+   "task": "bigint"
+  },
+  "supplier.list_source": {
+   "active": "boolean not null",
+   "code": "text not null",
+   "config": "jsonb not null",
+   "connector": "text not null",
+   "domains": "text[] not null",
+   "every_minutes": "integer not null",
+   "failures": "integer not null",
+   "last_error": "text",
+   "last_hash": "text",
+   "last_ok": "timestamp with time zone",
+   "last_run": "timestamp with time zone",
+   "mode": "text not null",
+   "name": "text not null",
+   "package": "text",
+   "path": "text not null",
+   "per_run": "integer not null"
+  },
+  "supplier.order_task": {
+   "closed_at": "timestamp with time zone",
+   "created_at": "timestamp with time zone not null",
+   "order_id": "integer not null",
+   "reason": "text not null",
+   "task": "bigint not null"
+  },
+  "supplier.requirement": {
+   "active": "boolean not null",
+   "cert_type": "text not null",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "id": "integer not null",
+   "reason": "text not null",
+   "scope": "text not null",
+   "scope_value": "text",
+   "stage": "text not null"
+  },
+  "supply.approval_limit": {
+   "max_amount": "numeric(14,2)",
+   "target": "text not null",
+   "target_kind": "text not null"
+  },
+  "supply.on_order": {
+   "product_id": "integer",
+   "quantity": "numeric",
+   "warehouse_id": "integer"
+  },
+  "supply.policy": {
+   "default_payment_days": "integer not null",
+   "id": "integer not null",
+   "invoice_tolerance_abs": "numeric(14,2) not null",
+   "invoice_tolerance_pct": "numeric(5,2) not null",
+   "receipt_tolerance_pct": "numeric(5,2) not null",
+   "supplier_invoice": "text not null"
+  },
+  "supply.purchase_order": {
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "currency": "text not null",
+   "custom": "jsonb not null",
+   "id": "integer not null",
+   "notes": "text",
+   "number": "bigint not null",
+   "payment_days": "integer not null",
+   "sent_at": "timestamp with time zone",
+   "status": "text not null",
+   "supplier_id": "integer not null",
+   "total": "numeric(14,2) not null",
+   "warehouse_id": "integer not null"
+  },
+  "supply.purchase_order_line": {
+   "cost_center": "text",
+   "line": "smallint not null",
+   "order_id": "integer not null",
+   "price": "numeric(14,4) not null",
+   "product_id": "integer not null",
+   "project_id": "integer",
+   "promised_date": "date",
+   "quantity": "numeric(14,3) not null",
+   "rebillable": "boolean not null",
+   "received_qty": "numeric(14,3) not null",
+   "request_id": "integer",
+   "request_line": "smallint"
+  },
+  "supply.purchase_request": {
+   "approved_at": "timestamp with time zone",
+   "approved_by": "text",
+   "cost_center": "text",
+   "created_at": "timestamp with time zone not null",
+   "id": "integer not null",
+   "need_date": "date",
+   "number": "bigint not null",
+   "origin": "text not null",
+   "project_id": "integer",
+   "reason": "text not null",
+   "rejection_reason": "text",
+   "requester": "text not null",
+   "status": "text not null",
+   "total": "numeric(14,2) not null",
+   "warehouse_id": "integer not null"
+  },
+  "supply.purchase_request_line": {
+   "est_price": "numeric(14,4) not null",
+   "line": "smallint not null",
+   "product_id": "integer not null",
+   "quantity": "numeric(14,3) not null",
+   "rebillable": "boolean not null",
+   "request_id": "integer not null",
+   "sales_order_id": "integer",
+   "sales_order_line": "smallint",
+   "supplier_id": "integer",
+   "work_order_id": "integer"
+  },
+  "supply.receipt": {
+   "bill_id": "bigint",
+   "currency": "text not null",
+   "custom": "jsonb not null",
+   "document": "text",
+   "entry_id": "bigint",
+   "exchange_rate": "numeric(18,6) not null",
+   "id": "integer not null",
+   "invoice_id": "bigint",
+   "order_id": "integer not null",
+   "received_at": "timestamp with time zone not null",
+   "received_by": "text not null",
+   "total": "numeric(14,2) not null"
+  },
+  "supply.receipt_line": {
+   "co2e_declaration": "bigint",
+   "co2e_factor": "bigint",
+   "co2e_kg": "numeric(14,3)",
+   "note": "text",
+   "order_line": "smallint not null",
+   "price": "numeric(14,4) not null",
+   "project_expense_id": "bigint",
+   "quantity": "numeric(14,3) not null",
+   "receipt_id": "integer not null",
+   "stock_movement_id": "bigint"
+  },
+  "supply.replenishment_rule": {
+   "max_qty": "numeric(14,3) not null",
+   "method": "text not null",
+   "min_qty": "numeric(14,3) not null",
+   "product_id": "integer not null",
+   "safety_qty": "numeric(14,3) not null",
+   "warehouse_id": "integer not null",
+   "window_days": "integer not null"
+  },
+  "supply.supplier_invoice": {
+   "amount": "numeric(14,2) not null",
+   "bill_id": "bigint",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "decided_at": "timestamp with time zone",
+   "decided_by": "text",
+   "difference": "numeric(14,2) not null",
+   "due_date": "date not null",
+   "entry_id": "bigint",
+   "expected": "numeric(14,2) not null",
+   "id": "bigint not null",
+   "number": "text not null",
+   "order_id": "integer not null",
+   "reason": "text",
+   "receipts": "bigint[] not null",
+   "status": "text not null",
+   "supplier_id": "integer not null"
+  },
+  "supply.supplier_item": {
+   "currency": "text not null",
+   "id": "integer not null",
+   "lead_time_days": "integer not null",
+   "min_qty": "numeric(14,3) not null",
+   "multiple": "numeric(14,3) not null",
+   "preferred": "boolean not null",
+   "price": "numeric(14,4) not null",
+   "product_id": "integer not null",
+   "supplier_code": "text",
+   "supplier_id": "integer not null",
+   "valid_until": "date"
+  },
+  "tax.attribute": {
+   "code": "text not null",
+   "code_list": "text",
+   "description": "text not null",
+   "entity": "text not null",
+   "package": "text",
+   "source": "text",
+   "value_type": "text not null"
+  },
+  "tax.attribute_value": {
+   "attribute": "text not null",
+   "entity": "text not null",
+   "entity_id": "text not null",
+   "id": "bigint not null",
+   "updated_at": "timestamp with time zone not null",
+   "updated_by": "text not null",
+   "valid_from": "date",
+   "valid_to": "date",
+   "value": "text"
+  },
+  "tax.calculation": {
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "doc_kind": "text not null",
+   "doc_ref": "text not null",
+   "fact_date": "date not null",
+   "hash": "text not null",
+   "id": "bigint not null",
+   "input": "jsonb not null",
+   "result": "jsonb not null",
+   "rules": "jsonb not null"
+  },
+  "tax.change": {
+   "at": "timestamp with time zone not null",
+   "cases_run": "integer not null",
+   "differences": "jsonb not null",
+   "id": "bigint not null",
+   "kind": "text not null",
+   "reason": "text not null",
+   "target": "text not null",
+   "username": "text not null"
+  },
+  "tax.code": {
+   "code": "text not null",
+   "description": "text not null",
+   "list": "text not null",
+   "package": "text",
+   "valid_from": "date",
+   "valid_to": "date"
+  },
+  "tax.indicator": {
+   "code": "text not null",
+   "definition": "jsonb not null",
+   "description": "text not null",
+   "kind": "text not null",
+   "package": "text"
+  },
+  "tax.package": {
+   "applied_at": "timestamp with time zone not null",
+   "applied_by": "text not null",
+   "hash": "text not null",
+   "name": "text not null",
+   "version": "text not null"
+  },
+  "tax.rule": {
+   "activated_at": "timestamp with time zone",
+   "activated_by": "text",
+   "copied_from": "bigint",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "criteria": "jsonb not null",
+   "exception_program": "text",
+   "formulas": "jsonb not null",
+   "id": "bigint not null",
+   "name": "text not null",
+   "package": "text",
+   "package_key": "text",
+   "proposal": "bigint",
+   "reason": "text",
+   "status": "text not null",
+   "tax": "text not null",
+   "valid_from": "date not null",
+   "valid_to": "date",
+   "version": "integer not null"
+  },
+  "tax.state": {
+   "id": "boolean not null",
+   "version": "bigint not null"
+  },
+  "tax.table_row": {
+   "data": "jsonb not null",
+   "id": "bigint not null",
+   "key": "text not null",
+   "package": "text",
+   "proposal": "bigint",
+   "table_name": "text not null",
+   "updated_at": "timestamp with time zone not null",
+   "updated_by": "text not null",
+   "valid_from": "date",
+   "valid_to": "date",
+   "value": "numeric(20,8)"
+  },
+  "tax.tax": {
+   "active": "boolean not null",
+   "code": "text not null",
+   "name": "text not null",
+   "package": "text",
+   "roles": "jsonb not null",
+   "scope": "text not null",
+   "sequence": "integer not null",
+   "updated_at": "timestamp with time zone not null",
+   "updated_by": "text not null"
+  },
+  "tax.test_case": {
+   "active": "boolean not null",
+   "document": "jsonb not null",
+   "expected": "jsonb not null",
+   "id": "bigint not null",
+   "name": "text not null",
+   "package": "text",
+   "package_key": "text",
+   "updated_at": "timestamp with time zone not null",
+   "updated_by": "text not null"
+  }
+ },
+ "migration": "113_simulation_seller_discount",
+ "values": {
+  "analytics.refresh_state.fact_mode": [
+   "appended",
+   "rebuilt"
+  ],
+  "automation.fire.outcome": [
+   "blocked",
+   "done",
+   "failed",
+   "rehearsal",
+   "running",
+   "skipped"
+  ],
+  "automation.pending.kind": [
+   "changed",
+   "created",
+   "message",
+   "status"
+  ],
+  "automation.rule.action": [
+   "connector",
+   "email",
+   "kind",
+   "notify",
+   "object",
+   "run",
+   "task"
+  ],
+  "automation.rule.conditions": [
+   "array",
+   "object"
+  ],
+  "automation.rule.metric_op": [
+   "<",
+   "<=",
+   ">",
+   ">="
+  ],
+  "automation.rule.trigger_kind": [
+   "changed",
+   "created",
+   "message",
+   "metric",
+   "schedule",
+   "status"
+  ],
+  "automation.rule.watch_mode": [
+   "auto",
+   "grouped",
+   "record"
+  ],
+  "automation.suggestion.kind": [
+   "routine",
+   "schedule",
+   "variant",
+   "watch"
+  ],
+  "automation.suggestion.status": [
+   "accepted",
+   "declined",
+   "new"
+  ],
+  "automation.watch_entity.source": [
+   "document",
+   "master"
+  ],
+  "automation.watch_entity.volume": [
+   "high",
+   "normal"
+  ],
+  "automation.watch_field.classification": [
+   "common",
+   "personal",
+   "secret"
+  ],
+  "automation.watch_field.type": [
+   "bool",
+   "choice",
+   "date",
+   "datetime",
+   "money",
+   "number",
+   "ref",
+   "text"
+  ],
+  "base.company.icms_taxpayer": [
+   "exempt",
+   "non_taxpayer",
+   "taxpayer"
+  ],
+  "base.company.person_kind": [
+   "company",
+   "foreign",
+   "individual"
+  ],
+  "base.company.tax_regime": [
+   "mei",
+   "nonprofit",
+   "presumed",
+   "public",
+   "real",
+   "simples",
+   "simples_excess"
+  ],
+  "base.party.icms_taxpayer": [
+   "exempt",
+   "non_taxpayer",
+   "taxpayer"
+  ],
+  "base.party.kind": [
+   "both",
+   "customer",
+   "supplier"
+  ],
+  "base.party.person_kind": [
+   "company",
+   "foreign",
+   "individual"
+  ],
+  "base.party.tax_regime": [
+   "mei",
+   "nonprofit",
+   "presumed",
+   "public",
+   "real",
+   "simples",
+   "simples_excess"
+  ],
+  "base.party_bank.kind": [
+   "checking",
+   "payment",
+   "savings"
+  ],
+  "base.product.kind": [
+   "goods",
+   "service"
+  ],
+  "bpm.case.status": [
+   "cancelled",
+   "done",
+   "failed",
+   "running",
+   "waiting"
+  ],
+  "bpm.event.kind": [
+   "cancel",
+   "claim",
+   "comment",
+   "delegate",
+   "done",
+   "end",
+   "enter",
+   "error",
+   "escalate",
+   "fail",
+   "migrate",
+   "release",
+   "retry",
+   "skip",
+   "start",
+   "wait",
+   "warn"
+  ],
+  "bpm.notification.kind": [
+   "done",
+   "escalated",
+   "failed",
+   "task",
+   "warn"
+  ],
+  "bpm.process.level": [
+   "chain",
+   "process",
+   "subprocess"
+  ],
+  "bpm.task.how": [
+   "auto",
+   "manual",
+   "outside",
+   "skipped",
+   "timeout"
+  ],
+  "bpm.task.kind": [
+   "approval",
+   "auto",
+   "fact",
+   "human",
+   "rule",
+   "send",
+   "subprocess",
+   "timer"
+  ],
+  "bpm.task.status": [
+   "cancelled",
+   "done",
+   "failed",
+   "ready",
+   "running",
+   "waiting"
+  ],
+  "bpm.token.status": [
+   "active",
+   "cancelled",
+   "done",
+   "joining"
+  ],
+  "bpm.version.status": [
+   "draft",
+   "published",
+   "retired"
+  ],
+  "carbon.factor.basis": [
+   "energy",
+   "fuel",
+   "item_group",
+   "ncm",
+   "product",
+   "transport_mode"
+  ],
+  "carbon.factor.per": [
+   "brl",
+   "kg",
+   "kwh",
+   "l",
+   "t_km",
+   "unit"
+  ],
+  "carbon.factor_change.kind": [
+   "adjust",
+   "close",
+   "import"
+  ],
+  "carbon.factor_key.basis": [
+   "energy",
+   "fuel",
+   "transport_mode"
+  ],
+  "carbon.factor_key.per": [
+   "kwh",
+   "l",
+   "t_km"
+  ],
+  "carbon.period_total.category": [
+   "energy",
+   "fuel",
+   "goods",
+   "transport"
+  ],
+  "field.assignment.status": [
+   "cancelled",
+   "done",
+   "planned"
+  ],
+  "field.invoice_line.kind": [
+   "hours",
+   "parts",
+   "travel"
+  ],
+  "field.service_order.status": [
+   "cancelled",
+   "done",
+   "en_route",
+   "in_progress",
+   "invoiced",
+   "open",
+   "scheduled"
+  ],
+  "field.sla_policy.priority": [
+   "high",
+   "low",
+   "normal",
+   "urgent"
+  ],
+  "field.work_log.kind": [
+   "travel",
+   "work"
+  ],
+  "files.file.status": [
+   "active",
+   "deleted",
+   "quarantine"
+  ],
+  "files.folder.entity_kind": [
+   "party",
+   "project",
+   "system"
+  ],
+  "files.grant.level": [
+   "download",
+   "manage",
+   "upload",
+   "view"
+  ],
+  "files.grant.subject_kind": [
+   "group",
+   "party",
+   "role",
+   "user"
+  ],
+  "finance.account.cost_center_policy": [
+   "none",
+   "optional",
+   "required"
+  ],
+  "finance.account.nature": [
+   "asset",
+   "equity",
+   "expense",
+   "liability",
+   "revenue"
+  ],
+  "finance.bank_statement.source": [
+   "api",
+   "cnab240",
+   "cnab400",
+   "csv",
+   "lines",
+   "ofx"
+  ],
+  "finance.bank_statement_line.status": [
+   "ignored",
+   "matched",
+   "open"
+  ],
+  "finance.bill.kind": [
+   "payable",
+   "receivable"
+  ],
+  "finance.bill.status": [
+   "cancelled",
+   "open",
+   "settled"
+  ],
+  "finance.charge.method": [
+   "boleto",
+   "card_link",
+   "pix"
+  ],
+  "finance.charge.status": [
+   "cancelled",
+   "failed",
+   "issued",
+   "paid",
+   "requested"
+  ],
+  "finance.cost_center.kind": [
+   "administrative",
+   "commercial",
+   "operational",
+   "other",
+   "project"
+  ],
+  "finance.cost_center_budget_line.status": [
+   "approved",
+   "draft",
+   "review"
+  ],
+  "finance.credit_release.scope": [
+   "invoice",
+   "order"
+  ],
+  "finance.payment_term.method": [
+   "boleto",
+   "cash",
+   "credit_card",
+   "debit_card",
+   "direct_credit",
+   "pix",
+   "transfer"
+  ],
+  "finance.period_close.action": [
+   "close",
+   "reopen"
+  ],
+  "finance.receipt.direction": [
+   "in",
+   "out"
+  ],
+  "finance.receipt.layer": [
+   "amount_date",
+   "charge",
+   "document",
+   "manual",
+   "payer"
+  ],
+  "finance.receipt.method": [
+   "boleto",
+   "card",
+   "deposit",
+   "other",
+   "pix",
+   "transfer"
+  ],
+  "finance.receipt.reason": [
+   "already_paid",
+   "ambiguous",
+   "amount_differs",
+   "customer_blocked",
+   "no_bill",
+   "payer_unknown"
+  ],
+  "finance.receipt.status": [
+   "identified",
+   "posted",
+   "returned",
+   "stopped"
+  ],
+  "finance.statement_file.status": [
+   "failed",
+   "imported"
+  ],
+  "finance.statement_rule.direction": [
+   "any",
+   "in",
+   "out"
+  ],
+  "finance.statement_source.kind": [
+   "api",
+   "folder"
+  ],
+  "flow.instance.status": [
+   "cancelled",
+   "done",
+   "failed",
+   "running",
+   "waiting"
+  ],
+  "flow.instance_step.how": [
+   "auto",
+   "manual",
+   "outside",
+   "skipped"
+  ],
+  "flow.instance_step.status": [
+   "cancelled",
+   "done",
+   "failed",
+   "pending",
+   "ready",
+   "running",
+   "skipped",
+   "waiting"
+  ],
+  "flow.step.condition": [
+   "array",
+   "object"
+  ],
+  "flow.step.mode": [
+   "auto",
+   "manual",
+   "wait"
+  ],
+  "gov.archive.kind": [
+   "response",
+   "signed"
+  ],
+  "gov.certificate.document_kind": [
+   "cnpj",
+   "cpf"
+  ],
+  "gov.certificate.status": [
+   "active",
+   "replaced",
+   "revoked",
+   "testing"
+  ],
+  "gov.certificate_use.kind": [
+   "activate",
+   "load",
+   "load_refused",
+   "read_refused",
+   "replace",
+   "revoke",
+   "test",
+   "warn"
+  ],
+  "gov.service.environment": [
+   "homologation",
+   "production"
+  ],
+  "gov.service.sign_alg": [
+   "sha1",
+   "sha256"
+  ],
+  "gov.service.sign_placement": [
+   "child",
+   "sibling"
+  ],
+  "gov.service_state.state": [
+   "down",
+   "slow",
+   "up"
+  ],
+  "gov.transmission.status": [
+   "authorized",
+   "failed",
+   "processing",
+   "queued",
+   "rejected",
+   "sent",
+   "signed",
+   "unavailable",
+   "unknown"
+  ],
+  "integration.connector.auth": [
+   "api_key",
+   "basic",
+   "bearer",
+   "none",
+   "oauth2_client"
+  ],
+  "integration.connector.kind": [
+   "http_api",
+   "smtp",
+   "webhook_in"
+  ],
+  "integration.inbox.status": [
+   "dead",
+   "discarded",
+   "done",
+   "pending",
+   "processing"
+  ],
+  "integration.outbox.status": [
+   "dead",
+   "discarded",
+   "done",
+   "pending",
+   "processing"
+  ],
+  "integration.secret.key": [
+   "api_key",
+   "client_id",
+   "client_secret",
+   "hmac_key",
+   "password",
+   "token",
+   "username"
+  ],
+  "inventory.stock_movement.kind": [
+   "adjustment",
+   "in",
+   "out"
+  ],
+  "inventory.stock_movement.reason": [
+   "adjustment_in",
+   "adjustment_out",
+   "customer_return",
+   "loss",
+   "opening",
+   "production_issue",
+   "production_receipt",
+   "project_material",
+   "purchase",
+   "purchase_return",
+   "sale",
+   "scrap",
+   "service_part",
+   "transfer"
+  ],
+  "legislation.proposal.confidence": [
+   "high",
+   "low",
+   "manual",
+   "medium"
+  ],
+  "legislation.proposal.status": [
+   "approved",
+   "draft",
+   "rejected",
+   "submitted"
+  ],
+  "legislation.reconciliation.kind": [
+   "rule",
+   "table"
+  ],
+  "legislation.reconciliation.outcome": [
+   "adopted",
+   "different",
+   "kept",
+   "same"
+  ],
+  "legislation.source.adapter": [
+   "html_links",
+   "json",
+   "rss"
+  ],
+  "legislation.source.scope": [
+   "city",
+   "federal",
+   "state"
+  ],
+  "logistics.policy.stock_out_on": [
+   "invoice",
+   "shipment"
+  ],
+  "logistics.shipment.status": [
+   "cancelled",
+   "delivered",
+   "packed",
+   "picking",
+   "returned",
+   "shipped"
+  ],
+  "logistics.transfer.status": [
+   "cancelled",
+   "draft",
+   "received",
+   "shipped"
+  ],
+  "master.change_log.op": [
+   "approve",
+   "delete",
+   "insert",
+   "merge",
+   "note",
+   "reject",
+   "request",
+   "update"
+  ],
+  "master.change_request.status": [
+   "applied",
+   "cancelled",
+   "pending",
+   "rejected"
+  ],
+  "master.custom_field.classification": [
+   "common",
+   "personal",
+   "secret"
+  ],
+  "master.custom_field.entity": [
+   "bill",
+   "party",
+   "product",
+   "project_invoice",
+   "purchase_order",
+   "purchase_receipt",
+   "sales_order"
+  ],
+  "master.custom_field.type": [
+   "bool",
+   "choice",
+   "date",
+   "decimal",
+   "int",
+   "text"
+  ],
+  "pricing.component.calc": [
+   "bracket",
+   "external",
+   "fixed",
+   "formula",
+   "percent",
+   "per_unit"
+  ],
+  "pricing.component.kind": [
+   "discount",
+   "financial",
+   "freight",
+   "price",
+   "surcharge",
+   "tax"
+  ],
+  "pricing.rule.status": [
+   "active",
+   "draft",
+   "retired"
+  ],
+  "pricing.scheme.side": [
+   "purchase",
+   "sales"
+  ],
+  "pricing.scheme.status": [
+   "active",
+   "draft",
+   "retired"
+  ],
+  "production.item_plan.make_or_buy": [
+   "buy",
+   "make"
+  ],
+  "production.planning_run.status": [
+   "done",
+   "error",
+   "running"
+  ],
+  "production.resource.kind": [
+   "bench",
+   "line",
+   "machine",
+   "people"
+  ],
+  "production.suggestion.kind": [
+   "buy",
+   "make"
+  ],
+  "production.suggestion.status": [
+   "approved",
+   "discarded",
+   "open"
+  ],
+  "production.work_order.status": [
+   "cancelled",
+   "closed",
+   "completed",
+   "in_progress",
+   "planned",
+   "released"
+  ],
+  "projects.absence.kind": [
+   "leave",
+   "other",
+   "training",
+   "vacation"
+  ],
+  "projects.deliverable_acceptance.decision": [
+   "accepted",
+   "rejected"
+  ],
+  "projects.expense.kind": [
+   "component",
+   "other",
+   "pcb",
+   "subcontract",
+   "supplies",
+   "travel"
+  ],
+  "projects.expense.status": [
+   "invoiced",
+   "posted"
+  ],
+  "projects.invoice.status": [
+   "cancelled",
+   "issued"
+  ],
+  "projects.invoice_line.source": [
+   "expense",
+   "hours",
+   "milestone"
+  ],
+  "projects.milestone.status": [
+   "completed",
+   "invoiced",
+   "planned"
+  ],
+  "projects.planned_expense.kind": [
+   "component",
+   "other",
+   "pcb",
+   "software",
+   "subcontract",
+   "supplies",
+   "travel"
+  ],
+  "projects.project.billing": [
+   "fixed",
+   "hourly",
+   "mixed"
+  ],
+  "projects.project.status": [
+   "active",
+   "closed",
+   "proposal",
+   "suspended"
+  ],
+  "projects.risk.kind": [
+   "issue",
+   "risk"
+  ],
+  "projects.risk.status": [
+   "closed",
+   "mitigating",
+   "open"
+  ],
+  "projects.scenario.kind": [
+   "custom",
+   "optimistic",
+   "pessimistic"
+  ],
+  "projects.scope_change.status": [
+   "approved",
+   "approved_internal",
+   "estimated",
+   "rejected",
+   "requested"
+  ],
+  "projects.task.kind": [
+   "activity",
+   "phase"
+  ],
+  "projects.task.status": [
+   "blocked",
+   "doing",
+   "done",
+   "review",
+   "todo"
+  ],
+  "projects.template_item.kind": [
+   "activity",
+   "phase"
+  ],
+  "projects.time_entry.status": [
+   "approved",
+   "invoiced",
+   "pending",
+   "rejected"
+  ],
+  "sales.fulfillment_policy.mode": [
+   "accept",
+   "by_item",
+   "hold",
+   "produce",
+   "purchase",
+   "refuse"
+  ],
+  "sales.fulfillment_rule.mode": [
+   "accept",
+   "by_item",
+   "hold",
+   "produce",
+   "purchase",
+   "refuse"
+  ],
+  "sales.sales_order.fulfillment": [
+   "held",
+   "ok",
+   "short",
+   "supply"
+  ],
+  "sales.sales_order.price_approval": [
+   "approved",
+   "none",
+   "pending",
+   "rejected"
+  ],
+  "sales.sales_order.status": [
+   "CANCELLED",
+   "INVOICED",
+   "OPEN"
+  ],
+  "sales.sales_order_item.fulfill_mode": [
+   "accept",
+   "by_item",
+   "hold",
+   "produce",
+   "purchase",
+   "refuse"
+  ],
+  "sales.sales_order_item.supply_kind": [
+   "production",
+   "purchase"
+  ],
+  "scheduler.job.concurrency": [
+   "parallel",
+   "queue",
+   "skip"
+  ],
+  "scheduler.job.missed": [
+   "run_all",
+   "run_once",
+   "skip"
+  ],
+  "scheduler.job.on_exhausted": [
+   "notify",
+   "pause"
+  ],
+  "scheduler.notification.kind": [
+   "anomaly",
+   "failure",
+   "late",
+   "paused"
+  ],
+  "scheduler.occurrence.status": [
+   "cancelled",
+   "error",
+   "pending",
+   "running",
+   "skipped",
+   "success"
+  ],
+  "scheduler.trigger.after_condition": [
+   "always",
+   "failure",
+   "success"
+  ],
+  "scheduler.trigger.kind": [
+   "after_job",
+   "calendar",
+   "cron",
+   "interval",
+   "once"
+  ],
+  "scheduler.trigger.rule": [
+   "last_business_day",
+   "nth_business_day"
+  ],
+  "supplier.cert_type.kind": [
+   "certificate",
+   "clearance",
+   "declaration",
+   "license",
+   "seal"
+  ],
+  "supplier.certification.declared_per": [
+   "brl",
+   "kg",
+   "unit"
+  ],
+  "supplier.certification.status": [
+   "pending_review",
+   "rejected",
+   "replaced",
+   "revoked",
+   "valid"
+  ],
+  "supplier.certification.submitted_via": [
+   "internal",
+   "portal"
+  ],
+  "supplier.exception.status": [
+   "approved",
+   "pending",
+   "rejected",
+   "revoked"
+  ],
+  "supplier.list_hit.status": [
+   "cleared",
+   "confirmed",
+   "open"
+  ],
+  "supplier.list_source.mode": [
+   "bulk",
+   "per_tax_id"
+  ],
+  "supplier.requirement.scope": [
+   "all",
+   "item_group",
+   "product",
+   "supplier_group"
+  ],
+  "supplier.requirement.stage": [
+   "both",
+   "purchase",
+   "receipt"
+  ],
+  "supply.approval_limit.target_kind": [
+   "group",
+   "role"
+  ],
+  "supply.policy.supplier_invoice": [
+   "match",
+   "receipt"
+  ],
+  "supply.purchase_order.status": [
+   "cancelled",
+   "draft",
+   "partially_received",
+   "received",
+   "sent"
+  ],
+  "supply.purchase_request.origin": [
+   "manual",
+   "planning",
+   "project",
+   "replenishment",
+   "sales"
+  ],
+  "supply.purchase_request.status": [
+   "approved",
+   "cancelled",
+   "draft",
+   "ordered",
+   "rejected",
+   "submitted"
+  ],
+  "supply.replenishment_rule.method": [
+   "average_consumption",
+   "min_max"
+  ],
+  "supply.supplier_invoice.status": [
+   "accepted",
+   "pending",
+   "rejected"
+  ],
+  "tax.attribute.entity": [
+   "company",
+   "contract",
+   "item",
+   "party"
+  ],
+  "tax.attribute.value_type": [
+   "boolean",
+   "date",
+   "number",
+   "text"
+  ],
+  "tax.change.kind": [
+   "activate",
+   "copy",
+   "package",
+   "proposal",
+   "retire"
+  ],
+  "tax.indicator.kind": [
+   "account_sum",
+   "formula"
+  ],
+  "tax.rule.status": [
+   "active",
+   "draft",
+   "retired"
+  ],
+  "tax.tax.scope": [
+   "document",
+   "item"
+  ],
+  "technical.action.risk": [
+   "high",
+   "low",
+   "medium"
+  ],
+  "technical.action_policy.risk": [
+   "high",
+   "low",
+   "medium"
+  ],
+  "technical.action_run.status": [
+   "done",
+   "expired",
+   "failed",
+   "pending",
+   "rejected",
+   "review"
+  ],
+  "technical.operation_mode.mode": [
+   "maintenance",
+   "normal",
+   "read_only"
+  ],
+  "technical.parameter.applies": [
+   "next_run",
+   "now",
+   "restart"
+  ],
+  "technical.parameter.company_risk": [
+   "high",
+   "low",
+   "medium"
+  ],
+  "technical.parameter.risk": [
+   "high",
+   "low",
+   "medium"
+  ],
+  "technical.parameter_version.kind": [
+   "expired",
+   "import",
+   "reset",
+   "restore",
+   "set"
+  ],
+  "technical.parameter_version.scope": [
+   "installation",
+   "node"
+  ],
+  "technical.runbook_run.status": [
+   "done",
+   "paused",
+   "running",
+   "stopped",
+   "waiting"
+  ]
+ },
+ "watchable": {
+  "bank_account": [
+   "account",
+   "active",
+   "bank",
+   "branch",
+   "name",
+   "number"
+  ],
+  "carrier": [
+   "active",
+   "max_km",
+   "max_weight_kg",
+   "name",
+   "party_id",
+   "price",
+   "region",
+   "tracking_url"
+  ],
+  "cost_center": [
+   "active",
+   "kind",
+   "manager",
+   "name",
+   "parent_code"
+  ],
+  "employee": [
+   "active",
+   "hourly_cost",
+   "name",
+   "profile",
+   "tax_id",
+   "username",
+   "weekly_hours"
+  ],
+  "party": [
+   "account",
+   "active",
+   "address",
+   "auto_block",
+   "bank",
+   "branch",
+   "city",
+   "country",
+   "credit_limit",
+   "default_term",
+   "email",
+   "final_consumer",
+   "foreign_id",
+   "grace_days",
+   "icms_taxpayer",
+   "kind",
+   "kind",
+   "latitude",
+   "longitude",
+   "main",
+   "municipal_registration",
+   "name",
+   "person_kind",
+   "pix_key",
+   "salesperson",
+   "state",
+   "state_registration",
+   "tax_id",
+   "tax_regime"
+  ],
+  "payment_term": [
+   "active",
+   "adjust_pct",
+   "connector",
+   "down_payment_pct",
+   "fee_pct",
+   "installments",
+   "method",
+   "min_amount",
+   "name"
+  ],
+  "product": [
+   "active",
+   "currency",
+   "description",
+   "item_group",
+   "kind",
+   "lead_time_days",
+   "lead_time_days",
+   "lot_min",
+   "lot_multiple",
+   "make_or_buy",
+   "max_qty",
+   "method",
+   "min_qty",
+   "min_qty",
+   "multiple",
+   "preferred",
+   "price",
+   "price",
+   "safety_qty",
+   "safety_stock",
+   "standard_cost",
+   "supplier_code",
+   "supplier_id",
+   "unit",
+   "valid_until",
+   "warehouse_id",
+   "warehouse_id",
+   "window_days"
+  ],
+  "profile": [
+   "active",
+   "description",
+   "hourly_rate",
+   "standard_cost"
+  ],
+  "project": [
+   "billing",
+   "budget_amount",
+   "budget_hours",
+   "customer_id",
+   "due_date",
+   "manager",
+   "start_date",
+   "status"
+  ],
+  "purchase_request": [
+   "cost_center",
+   "est_price",
+   "need_date",
+   "quantity",
+   "reason",
+   "requester",
+   "status",
+   "supplier_id",
+   "total",
+   "warehouse_id"
+  ],
+  "resource": [
+   "active",
+   "cost_per_hour",
+   "daily_hours",
+   "efficiency_pct",
+   "kind",
+   "name",
+   "profile"
+  ],
+  "sales_order": [
+   "cost_center",
+   "customer_id",
+   "fulfillment",
+   "notes",
+   "order_date",
+   "payment_term",
+   "price",
+   "promised_date",
+   "quantity",
+   "salesperson",
+   "status",
+   "total",
+   "warehouse_id"
+  ],
+  "service_order": [
+   "contact",
+   "customer_id",
+   "description",
+   "due_at",
+   "employee_id",
+   "period",
+   "priority",
+   "site_address",
+   "status",
+   "status"
+  ],
+  "technician": [
+   "active",
+   "warehouse_id"
+  ],
+  "warehouse": [
+   "active",
+   "cost_center",
+   "description",
+   "latitude",
+   "longitude"
+  ],
+  "work_order": [
+   "due_date",
+   "priority",
+   "quantity",
+   "start_date",
+   "status",
+   "warehouse_id"
+  ]
+ },
+ "writing_functions": [
+  "analytics.refresh",
+  "automation.create_task",
+  "automation.document_event",
+  "automation.message_event",
+  "automation.notify",
+  "automation.take_changed",
+  "bpm.cancel_case",
+  "bpm.migrate_case",
+  "bpm.start_document",
+  "carbon.close_order_rest",
+  "carbon.recalc_apply",
+  "carbon.refresh",
+  "carbon.rewrite_months",
+  "citus_internal.pg_dist_shard_placement_trigger_func",
+  "columnar_internal.columnar_ensure_am_depends_catalog",
+  "finance.receipt_follow_line",
+  "finance.receipt_forget_lines",
+  "flow.advance",
+  "flow.resume_document",
+  "flow.retry",
+  "flow.skip",
+  "flow.start",
+  "gov.submit",
+  "integration.enqueue",
+  "integration.enqueue_email",
+  "inventory.add_line",
+  "inventory.post_movements",
+  "inventory.value_movements",
+  "legislation.ensure_connector",
+  "master.log_changes",
+  "pricing.bump",
+  "sales.item_total",
+  "supplier.ensure_connector",
+  "tax.bump"
+ ]
+}

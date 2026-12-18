@@ -14,6 +14,8 @@ from ana_lib.projects import finance as F
 from ana_lib.projects import views as V
 
 PARAMS = {"status": {"type": "str", "default": "active", "label": "situação", "choices": [["active", "Em execução"], ["proposal", "Propostas"], ["all", "Todos"]]}}
+# Spec 085 (T-085-04): what main returns, as contract — the reader of the contract cannot tell it from the code.
+RESULT = {"value": "a carteira de projetos"}
 
 
 def main(status="active"):

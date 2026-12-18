@@ -1,0 +1,11391 @@
+{
+ "analytics.sales_dashboard": {
+  "errors": [],
+  "headers": {
+   "command": "dashboard"
+  },
+  "params": {
+   "days": {
+    "default": 30,
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "products",
+    "total"
+   ]
+  },
+  "writes": false
+ },
+ "assistant.local_model": {
+  "errors": [],
+  "headers": {},
+  "params": {
+   "request": {
+    "required": true,
+    "type": "dict"
+   }
+  },
+  "result": {
+   "keys": [
+    "content",
+    "stop_reason",
+    "usage"
+   ]
+  },
+  "writes": false
+ },
+ "automation.act": {
+  "errors": [
+   "FORBIDDEN",
+   "INVALID_PARAMETER"
+  ],
+  "headers": {},
+  "params": {
+   "action": {
+    "required": true,
+    "type": "dict"
+   },
+   "entity": {
+    "required": false,
+    "type": "str"
+   },
+   "event_ref": {
+    "required": false,
+    "type": "str"
+   },
+   "facts": {
+    "required": false,
+    "type": "dict"
+   },
+   "key": {
+    "required": false,
+    "type": "str"
+   },
+   "rule": {
+    "required": false,
+    "type": "int"
+   },
+   "rule_name": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "email",
+    "message",
+    "notified",
+    "task"
+   ]
+  },
+  "writes": true
+ },
+ "base.customers_by_distance": {
+  "errors": [],
+  "headers": {
+   "command": "clientes_distancia"
+  },
+  "params": {
+   "max_km": {
+    "required": false,
+    "type": "decimal"
+   },
+   "origin": {
+    "default": "EMPRESA",
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "customers",
+    "missing",
+    "origin"
+   ]
+  },
+  "writes": false
+ },
+ "base.distance": {
+  "errors": [
+   "CUSTOMER_NOT_FOUND"
+  ],
+  "headers": {
+   "command": "distancia"
+  },
+  "params": {
+   "customer": {
+    "required": true,
+    "type": "int"
+   },
+   "origin": {
+    "default": "EMPRESA",
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "value": "a distância até o cliente: cliente, origem, distância e o detalhe do cálculo"
+  },
+  "writes": false
+ },
+ "base.find": {
+  "errors": [],
+  "headers": {},
+  "params": {
+   "q": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "value": "os documentos e cadastros encontrados pela busca"
+  },
+  "writes": false
+ },
+ "base.geo_settings": {
+  "errors": [
+   "CONNECTOR_NOT_FOUND"
+  ],
+  "headers": {
+   "role": "admin"
+  },
+  "params": {
+   "avg_speed_kmh": {
+    "required": false,
+    "type": "decimal"
+   },
+   "clear_geocoder": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "geocoder_connector": {
+    "required": false,
+    "type": "str"
+   },
+   "road_factor": {
+    "required": false,
+    "type": "decimal"
+   }
+  },
+  "result": {
+   "keys": [
+    "avg_speed_kmh",
+    "geocoder_connector",
+    "road_factor"
+   ]
+  },
+  "writes": true
+ },
+ "base.geocode": {
+  "errors": [
+   "GEOCODER_NOT_CONFIGURED",
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "missing": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "party": {
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "found",
+    "not_found"
+   ]
+  },
+  "writes": true
+ },
+ "base.list_products": {
+  "errors": [
+   "INVALID_KIND"
+  ],
+  "headers": {
+   "command": "products",
+   "exposed": "yes"
+  },
+  "params": {
+   "include_inactive": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "kind": {
+    "choices": [
+     "goods",
+     "service"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "search": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "rows": [
+    "active",
+    "balance",
+    "code",
+    "description",
+    "kind",
+    "price",
+    "unit"
+   ]
+  },
+  "writes": false
+ },
+ "base.lookup_tax_id": {
+  "errors": [
+   "INVALID_TAX_ID",
+   "LOOKUP_FAILED",
+   "NO_LOOKUP_CONNECTOR",
+   "TAX_ID_NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "tax_id": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "connector",
+    "status",
+    "tax_id",
+    "values"
+   ]
+  },
+  "writes": false
+ },
+ "base.save_party": {
+  "errors": [
+   "INVALID_COUNTRY",
+   "INVALID_KIND",
+   "INVALID_NAME",
+   "INVALID_PARAMETER",
+   "PARTY_NOT_FOUND",
+   "USER_NOT_FOUND"
+  ],
+  "headers": {
+   "command": "party",
+   "exposed": "yes"
+  },
+  "params": {
+   "address": {
+    "required": false,
+    "type": "str"
+   },
+   "city": {
+    "required": false,
+    "type": "str"
+   },
+   "country": {
+    "required": false,
+    "type": "str"
+   },
+   "email": {
+    "required": false,
+    "type": "str"
+   },
+   "final_consumer": {
+    "required": false,
+    "type": "bool"
+   },
+   "foreign_id": {
+    "required": false,
+    "type": "str"
+   },
+   "icms_taxpayer": {
+    "choices": [
+     "exempt",
+     "non_taxpayer",
+     "taxpayer"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "id": {
+    "required": false,
+    "type": "int"
+   },
+   "kind": {
+    "choices": [
+     "both",
+     "customer",
+     "supplier"
+    ],
+    "default": "customer",
+    "required": false,
+    "type": "str"
+   },
+   "latitude": {
+    "required": false,
+    "type": "decimal"
+   },
+   "longitude": {
+    "required": false,
+    "type": "decimal"
+   },
+   "municipal_registration": {
+    "required": false,
+    "type": "str"
+   },
+   "name": {
+    "required": true,
+    "type": "str"
+   },
+   "price_group": {
+    "required": false,
+    "type": "str"
+   },
+   "salesperson": {
+    "required": false,
+    "type": "str"
+   },
+   "state": {
+    "required": false,
+    "type": "str"
+   },
+   "state_registration": {
+    "required": false,
+    "type": "str"
+   },
+   "supplier_group": {
+    "required": false,
+    "type": "str"
+   },
+   "tax_id": {
+    "required": false,
+    "type": "str"
+   },
+   "tax_regime": {
+    "choices": [
+     "mei",
+     "nonprofit",
+     "presumed",
+     "public",
+     "real",
+     "simples",
+     "simples_excess"
+    ],
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "created",
+    "id",
+    "lists"
+   ]
+  },
+  "writes": true
+ },
+ "base.save_party_bank": {
+  "errors": [
+   "FORBIDDEN",
+   "INVALID_VALUE",
+   "NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "account": {
+    "required": true,
+    "type": "str"
+   },
+   "bank": {
+    "required": true,
+    "type": "str"
+   },
+   "branch": {
+    "required": true,
+    "type": "str"
+   },
+   "kind": {
+    "choices": [
+     "checking",
+     "payment",
+     "savings"
+    ],
+    "default": "checking",
+    "required": false,
+    "type": "str"
+   },
+   "main": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "party": {
+    "required": true,
+    "type": "int"
+   },
+   "pix_key": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "created",
+    "id",
+    "party"
+   ]
+  },
+  "writes": true
+ },
+ "base.save_product": {
+  "errors": [
+   "INVALID_KIND",
+   "INVALID_VALUE"
+  ],
+  "headers": {
+   "command": "product",
+   "exposed": "yes"
+  },
+  "params": {
+   "code": {
+    "required": true,
+    "type": "str"
+   },
+   "description": {
+    "required": true,
+    "type": "str"
+   },
+   "item_group": {
+    "required": false,
+    "type": "str"
+   },
+   "kind": {
+    "choices": [
+     "goods",
+     "service"
+    ],
+    "default": "goods",
+    "required": false,
+    "type": "str"
+   },
+   "net_weight_kg": {
+    "required": false,
+    "type": "decimal"
+   },
+   "price": {
+    "required": true,
+    "type": "decimal"
+   },
+   "unit": {
+    "default": "UN",
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "code",
+    "created",
+    "id"
+   ]
+  },
+  "writes": true
+ },
+ "bpm.bpmn": {
+  "errors": [
+   "INVALID_XML",
+   "PROCESS_NOT_FOUND",
+   "TOO_LARGE"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "action": {
+    "choices": [
+     "export",
+     "import"
+    ],
+    "required": true,
+    "type": "str"
+   },
+   "process": {
+    "required": false,
+    "type": "str"
+   },
+   "version": {
+    "required": false,
+    "type": "str"
+   },
+   "xml": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "filename",
+    "issues",
+    "model",
+    "warnings",
+    "xml"
+   ]
+  },
+  "writes": true
+ },
+ "bpm.calibrate": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "apply": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "days": {
+    "default": 90,
+    "required": false,
+    "type": "int"
+   },
+   "process": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "cases_started",
+    "params",
+    "process",
+    "quality",
+    "real_cases",
+    "real_cycle_h"
+   ]
+  },
+  "writes": true
+ },
+ "bpm.case": {
+  "errors": [
+   "NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "case": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "can_manage",
+    "case",
+    "current",
+    "done",
+    "events",
+    "failed",
+    "model",
+    "names",
+    "newest_version",
+    "tasks"
+   ]
+  },
+  "writes": false
+ },
+ "bpm.case_action": {
+  "errors": [
+   "FORBIDDEN",
+   "INVALID_PARAMETER",
+   "INVALID_STATE",
+   "NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "action": {
+    "choices": [
+     "cancel",
+     "migrate",
+     "retry",
+     "skip"
+    ],
+    "required": true,
+    "type": "str"
+   },
+   "case": {
+    "required": true,
+    "type": "int"
+   },
+   "reason": {
+    "required": false,
+    "type": "str"
+   },
+   "task": {
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "case",
+    "migrated",
+    "status",
+    "task",
+    "version"
+   ]
+  },
+  "writes": true
+ },
+ "bpm.cases": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "process": {
+    "required": false,
+    "type": "str"
+   },
+   "q": {
+    "required": false,
+    "type": "str"
+   },
+   "status": {
+    "choices": [
+     "all",
+     "done",
+     "failed",
+     "open"
+    ],
+    "default": "open",
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "cases"
+   ]
+  },
+  "writes": false
+ },
+ "bpm.catalog": {
+  "errors": [],
+  "headers": {
+   "command": "processos",
+   "exposed": "yes"
+  },
+  "params": {
+   "q": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "can_design",
+    "processes",
+    "types"
+   ]
+  },
+  "writes": false
+ },
+ "bpm.compare": {
+  "errors": [
+   "NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "a": {
+    "required": true,
+    "type": "str"
+   },
+   "b": {
+    "required": true,
+    "type": "str"
+   },
+   "process": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "a",
+    "b",
+    "process"
+   ]
+  },
+  "writes": false
+ },
+ "bpm.dashboard": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "days": {
+    "default": 90,
+    "required": false,
+    "type": "int"
+   },
+   "process": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "cases",
+    "cycle_h",
+    "days",
+    "heat",
+    "process",
+    "weekly"
+   ]
+  },
+  "writes": false
+ },
+ "bpm.discover": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "days": {
+    "default": 90,
+    "required": false,
+    "type": "int"
+   },
+   "process": {
+    "required": true,
+    "type": "str"
+   },
+   "to_model": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "cases",
+    "deviation_counts",
+    "deviations",
+    "process",
+    "variants"
+   ]
+  },
+  "writes": true
+ },
+ "bpm.message_start": {
+  "errors": [],
+  "headers": {},
+  "params": {
+   "attempt": {
+    "required": false,
+    "type": "int"
+   },
+   "connector": {
+    "required": false,
+    "type": "dict"
+   },
+   "event": {
+    "required": true,
+    "type": "dict"
+   }
+  },
+  "result": {
+   "keys": [
+    "skipped",
+    "started"
+   ]
+  },
+  "writes": true
+ },
+ "bpm.model": {
+  "errors": [
+   "NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "process": {
+    "required": true,
+    "type": "str"
+   },
+   "version": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "can_publish",
+    "editable",
+    "issues",
+    "model",
+    "options",
+    "process",
+    "sim",
+    "status",
+    "updated_at",
+    "version",
+    "versions"
+   ]
+  },
+  "writes": false
+ },
+ "bpm.notifications": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "all_read": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "read": {
+    "required": false,
+    "type": "list"
+   }
+  },
+  "result": {
+   "keys": [
+    "notifications"
+   ]
+  },
+  "writes": true
+ },
+ "bpm.publish": {
+  "errors": [
+   "FORBIDDEN",
+   "INVALID_MODEL",
+   "NOTHING_TO_PUBLISH",
+   "READ_ONLY"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "comment": {
+    "required": false,
+    "type": "str"
+   },
+   "process": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "process",
+    "running_old",
+    "schedule_job",
+    "version"
+   ]
+  },
+  "writes": true
+ },
+ "bpm.save_model": {
+  "errors": [
+   "CONFLICT",
+   "READ_ONLY",
+   "TOO_LARGE"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "base_updated_at": {
+    "required": false,
+    "type": "str"
+   },
+   "model": {
+    "required": true,
+    "type": "dict"
+   },
+   "process": {
+    "required": true,
+    "type": "str"
+   },
+   "sim": {
+    "required": false,
+    "type": "dict"
+   }
+  },
+  "result": {
+   "keys": [
+    "issues",
+    "updated_at",
+    "version"
+   ]
+  },
+  "writes": true
+ },
+ "bpm.save_process": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "active": {
+    "required": false,
+    "type": "bool"
+   },
+   "code": {
+    "required": true,
+    "type": "str"
+   },
+   "kpi": {
+    "required": false,
+    "type": "dict"
+   },
+   "level": {
+    "choices": [
+     "chain",
+     "process",
+     "subprocess"
+    ],
+    "default": "process",
+    "required": false,
+    "type": "str"
+   },
+   "name": {
+    "required": true,
+    "type": "str"
+   },
+   "objective": {
+    "required": false,
+    "type": "str"
+   },
+   "outcome": {
+    "required": false,
+    "type": "str"
+   },
+   "owner": {
+    "required": false,
+    "type": "str"
+   },
+   "parent": {
+    "required": false,
+    "type": "str"
+   },
+   "tags": {
+    "required": false,
+    "type": "list"
+   },
+   "template": {
+    "required": false,
+    "type": "str"
+   },
+   "trigger_text": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "code",
+    "created"
+   ]
+  },
+  "writes": true
+ },
+ "bpm.scenarios": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "process": {
+    "required": true,
+    "type": "str"
+   },
+   "remove": {
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "scenarios"
+   ]
+  },
+  "writes": true
+ },
+ "bpm.simulate": {
+  "errors": [
+   "INVALID_MODEL",
+   "INVALID_PARAMETER",
+   "NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "name": {
+    "required": false,
+    "type": "str"
+   },
+   "params": {
+    "required": false,
+    "type": "dict"
+   },
+   "process": {
+    "required": true,
+    "type": "str"
+   },
+   "save": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "version": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "id",
+    "params",
+    "process",
+    "result",
+    "version"
+   ]
+  },
+  "writes": true
+ },
+ "bpm.start": {
+  "errors": [
+   "INVALID_PARAMETER",
+   "INVALID_STATE",
+   "NOT_FOUND",
+   "NOT_PUBLISHED",
+   "READ_ONLY"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "data": {
+    "required": false,
+    "type": "dict"
+   },
+   "document": {
+    "required": false,
+    "type": "str"
+   },
+   "process": {
+    "required": true,
+    "type": "str"
+   },
+   "title": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "case",
+    "process",
+    "version"
+   ]
+  },
+  "writes": true
+ },
+ "bpm.task_action": {
+  "errors": [
+   "FORBIDDEN",
+   "INVALID_PARAMETER",
+   "INVALID_STATE",
+   "NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "action": {
+    "choices": [
+     "approve",
+     "claim",
+     "comment",
+     "complete",
+     "delegate",
+     "reject",
+     "release"
+    ],
+    "required": true,
+    "type": "str"
+   },
+   "comment": {
+    "required": false,
+    "type": "str"
+   },
+   "result": {
+    "required": false,
+    "type": "dict"
+   },
+   "task": {
+    "required": true,
+    "type": "int"
+   },
+   "to": {
+    "required": false,
+    "type": "str"
+   },
+   "vars": {
+    "required": false,
+    "type": "dict"
+   }
+  },
+  "result": {
+   "keys": [
+    "assignee",
+    "case",
+    "outcome",
+    "status",
+    "task"
+   ]
+  },
+  "writes": true
+ },
+ "bpm.tasks": {
+  "errors": [],
+  "headers": {
+   "command": "tarefas",
+   "exposed": "yes"
+  },
+  "params": {
+   "q": {
+    "required": false,
+    "type": "str"
+   },
+   "scope": {
+    "choices": [
+     "all",
+     "assigned",
+     "mine"
+    ],
+    "default": "mine",
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "late",
+    "tasks",
+    "unread"
+   ]
+  },
+  "writes": false
+ },
+ "carbon.factors": {
+  "errors": [],
+  "headers": {
+   "command": "fatores",
+   "exposed": "yes",
+   "read_only": "yes"
+  },
+  "params": {},
+  "result": {
+   "keys": [
+    "factors",
+    "missing"
+   ]
+  },
+  "writes": false
+ },
+ "carbon.footprint": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "command": "pegada",
+   "exposed": "yes",
+   "read_only": "yes"
+  },
+  "params": {
+   "date_from": {
+    "required": false,
+    "type": "date"
+   },
+   "date_to": {
+    "min": "{'field': 'date_from'}",
+    "required": false,
+    "type": "date"
+   }
+  },
+  "result": {
+   "keys": [
+    "by_scope",
+    "total_kg"
+   ]
+  },
+  "writes": false
+ },
+ "carbon.import_factors": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "file": {
+    "required": false,
+    "type": "int"
+   },
+   "reason": {
+    "required": true,
+    "type": "str"
+   },
+   "rows": {
+    "required": false,
+    "type": "list"
+   }
+  },
+  "result": {
+   "keys": [
+    "imported",
+    "refused"
+   ]
+  },
+  "writes": true
+ },
+ "carbon.indicator_month": {
+  "errors": [],
+  "headers": {},
+  "params": {},
+  "result": {
+   "keys": [
+    "status",
+    "text",
+    "value"
+   ]
+  },
+  "writes": false
+ },
+ "carbon.lookup": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes",
+   "read_only": "yes"
+  },
+  "params": {
+   "kind": {
+    "choices": [
+     "factors",
+     "fuels",
+     "keys",
+     "transport_modes"
+    ],
+    "required": true,
+    "type": "str"
+   },
+   "q": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "rows": [
+    "label",
+    "value"
+   ]
+  },
+  "writes": false
+ },
+ "carbon.order_card": {
+  "errors": [
+   "NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes",
+   "read_only": "yes"
+  },
+  "params": {
+   "order": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "components_kg",
+    "energy_kg",
+    "fuel_kg",
+    "order",
+    "per_unit_kg",
+    "total_kg"
+   ]
+  },
+  "writes": false
+ },
+ "carbon.recalculate": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "apply": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "date_from": {
+    "required": true,
+    "type": "date"
+   },
+   "date_to": {
+    "min": "{'field': 'date_from'}",
+    "required": false,
+    "type": "date"
+   },
+   "reason": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "changed",
+    "preview",
+    "result"
+   ]
+  },
+  "writes": true
+ },
+ "carbon.refresh": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {},
+  "result": {
+   "keys": [
+    "months",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "carbon.save_factor": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "basis": {
+    "choices": [
+     "energy",
+     "fuel",
+     "item_group",
+     "ncm",
+     "product",
+     "transport_mode"
+    ],
+    "required": true,
+    "type": "str"
+   },
+   "key": {
+    "required": true,
+    "type": "str"
+   },
+   "kg_co2e": {
+    "required": true,
+    "type": "decimal"
+   },
+   "per": {
+    "choices": [
+     "brl",
+     "kg",
+     "kwh",
+     "l",
+     "t_km",
+     "unit"
+    ],
+    "required": true,
+    "type": "str"
+   },
+   "reason": {
+    "required": true,
+    "type": "str"
+   },
+   "region": {
+    "required": false,
+    "type": "str"
+   },
+   "source": {
+    "required": true,
+    "type": "str"
+   },
+   "source_url": {
+    "required": false,
+    "type": "str"
+   },
+   "valid_from": {
+    "required": true,
+    "type": "date"
+   }
+  },
+  "result": {
+   "keys": [
+    "closed",
+    "factor"
+   ]
+  },
+  "writes": true
+ },
+ "demo.hello": {
+  "errors": [],
+  "headers": {
+   "command": "hello",
+   "exposed": "yes"
+  },
+  "params": {
+   "name": {
+    "default": "mundo",
+    "required": false,
+    "type": "str"
+   },
+   "times": {
+    "default": 3,
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "message",
+    "sum_of_squares"
+   ]
+  },
+  "writes": false
+ },
+ "docs.company_fields": {
+  "errors": [],
+  "headers": {},
+  "params": {
+   "key": {
+    "required": true,
+    "type": "str"
+   },
+   "kind": {
+    "choices": [
+     "bill",
+     "order",
+     "project_invoice",
+     "purchase_order",
+     "receipt"
+    ],
+    "required": true,
+    "type": "str"
+   },
+   "values": {
+    "required": true,
+    "type": "dict"
+   }
+  },
+  "result": {
+   "keys": [
+    "changed",
+    "fields",
+    "key",
+    "kind"
+   ]
+  },
+  "writes": true
+ },
+ "docs.pdf": {
+  "errors": [
+   "DOCUMENT_NOT_FOUND",
+   "PDF_NOT_AVAILABLE"
+  ],
+  "headers": {
+   "portal": "yes"
+  },
+  "params": {
+   "end": {
+    "min": "{'field': 'start'}",
+    "required": false,
+    "type": "date"
+   },
+   "key": {
+    "required": true,
+    "type": "str"
+   },
+   "kind": {
+    "choices": [
+     "bill",
+     "footprint",
+     "order",
+     "purchase_order",
+     "receipt",
+     "service_order",
+     "shipment",
+     "statement"
+    ],
+    "required": true,
+    "type": "str"
+   },
+   "regenerate": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "start": {
+    "required": false,
+    "type": "date"
+   }
+  },
+  "result": {
+   "keys": [
+    "_download",
+    "file",
+    "key",
+    "kind",
+    "name"
+   ]
+  },
+  "writes": true
+ },
+ "docs.share_link": {
+  "errors": [
+   "NO_RECIPIENT"
+  ],
+  "headers": {
+   "command": "link_doc"
+  },
+  "params": {
+   "hours": {
+    "default": 72,
+    "required": false,
+    "type": "int"
+   },
+   "key": {
+    "required": true,
+    "type": "str"
+   },
+   "kind": {
+    "choices": [
+     "bill",
+     "footprint",
+     "order",
+     "purchase_order",
+     "receipt",
+     "service_order",
+     "shipment",
+     "statement"
+    ],
+    "required": true,
+    "type": "str"
+   },
+   "max_downloads": {
+    "default": 5,
+    "required": false,
+    "type": "int"
+   },
+   "note": {
+    "required": false,
+    "type": "str"
+   },
+   "password": {
+    "required": false,
+    "type": "str"
+   },
+   "send": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "to": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "email",
+    "file",
+    "link",
+    "name",
+    "url"
+   ]
+  },
+  "writes": true
+ },
+ "docs.view": {
+  "errors": [
+   "DOCUMENT_NOT_FOUND",
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "command": "doc",
+   "portal": "yes"
+  },
+  "params": {
+   "key": {
+    "required": true,
+    "type": "str"
+   },
+   "kind": {
+    "choices": [
+     "bill",
+     "entry",
+     "milestone",
+     "order",
+     "project_invoice",
+     "purchase_order",
+     "purchase_request",
+     "receipt",
+     "service_order",
+     "shipment",
+     "statement_line",
+     "supplier_invoice",
+     "transfer",
+     "work_order"
+    ],
+    "default": "order",
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "value": "o documento pedido, na forma do seu tipo"
+  },
+  "writes": false
+ },
+ "field.agenda": {
+  "errors": [],
+  "headers": {
+   "command": "agenda"
+  },
+  "params": {
+   "week": {
+    "required": false,
+    "type": "date"
+   }
+  },
+  "result": {
+   "keys": [
+    "technicians",
+    "visits"
+   ]
+  },
+  "writes": false
+ },
+ "field.cancel_invoice": {
+  "errors": [
+   "BILL_NOT_OPEN",
+   "CHARGE_PAID",
+   "INVALID_PARAMETER",
+   "INVALID_STATE",
+   "PROJECT_ORDER",
+   "SERVICE_ORDER_NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "order": {
+    "required": true,
+    "type": "int"
+   },
+   "reason": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "bills_cancelled",
+    "order"
+   ]
+  },
+  "writes": true
+ },
+ "field.checklist": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "answers": {
+    "required": false,
+    "type": "list"
+   },
+   "order": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "items",
+    "missing"
+   ]
+  },
+  "writes": true
+ },
+ "field.invoice_orders": {
+  "errors": [
+   "NET_NOT_POSITIVE",
+   "NOTHING_TO_INVOICE"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "orders": {
+    "required": false,
+    "type": "list"
+   },
+   "payment_days": {
+    "default": 30,
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "orders"
+   ]
+  },
+  "writes": true
+ },
+ "field.log_work": {
+  "errors": [
+   "TECHNICIAN_NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "client_key": {
+    "required": false,
+    "type": "str"
+   },
+   "hours": {
+    "required": true,
+    "type": "decimal"
+   },
+   "kind": {
+    "choices": [
+     "travel",
+     "work"
+    ],
+    "default": "work",
+    "required": false,
+    "type": "str"
+   },
+   "km": {
+    "default": 0,
+    "required": false,
+    "type": "decimal"
+   },
+   "note": {
+    "required": false,
+    "type": "str"
+   },
+   "order": {
+    "required": true,
+    "type": "int"
+   },
+   "technician": {
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "id",
+    "order",
+    "repeated"
+   ]
+  },
+  "writes": true
+ },
+ "field.open_order": {
+  "errors": [
+   "CUSTOMER_BLOCKED",
+   "CUSTOMER_NOT_FOUND",
+   "FORBIDDEN",
+   "INVALID_PARAMETER",
+   "INVALID_PRIORITY",
+   "PROJECT_NOT_FOUND",
+   "SERVICE_NOT_FOUND",
+   "TASK_NOT_FOUND"
+  ],
+  "headers": {
+   "command": "os",
+   "exposed": "yes",
+   "portal": "yes"
+  },
+  "params": {
+   "activity": {
+    "required": false,
+    "type": "str"
+   },
+   "client_key": {
+    "required": false,
+    "type": "str"
+   },
+   "contact": {
+    "required": false,
+    "type": "str"
+   },
+   "customer": {
+    "required": false,
+    "type": "int"
+   },
+   "description": {
+    "required": true,
+    "type": "str"
+   },
+   "equipment": {
+    "required": false,
+    "type": "str"
+   },
+   "latitude": {
+    "required": false,
+    "type": "decimal"
+   },
+   "longitude": {
+    "required": false,
+    "type": "decimal"
+   },
+   "opened_at": {
+    "required": false,
+    "type": "datetime"
+   },
+   "priority": {
+    "choices": [
+     "high",
+     "low",
+     "normal",
+     "urgent"
+    ],
+    "default": "normal",
+    "required": false,
+    "type": "str"
+   },
+   "project": {
+    "required": false,
+    "type": "str"
+   },
+   "serial_number": {
+    "required": false,
+    "type": "str"
+   },
+   "service": {
+    "required": false,
+    "type": "str"
+   },
+   "site_address": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "due_at",
+    "number",
+    "repeated",
+    "sla_hours"
+   ]
+  },
+  "writes": true
+ },
+ "field.route": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "day": {
+    "required": false,
+    "type": "date"
+   },
+   "order": {
+    "required": false,
+    "type": "list"
+   },
+   "technician": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "km",
+    "stops"
+   ]
+  },
+  "writes": true
+ },
+ "field.save_technician": {
+  "errors": [
+   "EMPLOYEE_NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "active": {
+    "default": true,
+    "required": false,
+    "type": "bool"
+   },
+   "employee": {
+    "required": true,
+    "type": "int"
+   },
+   "warehouse": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "employee"
+   ]
+  },
+  "writes": true
+ },
+ "field.schedule": {
+  "errors": [
+   "INVALID_VALUE",
+   "SCHEDULE_CONFLICT"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "distance_km": {
+    "required": false,
+    "type": "decimal"
+   },
+   "hours": {
+    "default": 2,
+    "required": false,
+    "type": "decimal"
+   },
+   "order": {
+    "required": true,
+    "type": "int"
+   },
+   "start": {
+    "required": true,
+    "type": "datetime"
+   },
+   "technician": {
+    "required": true,
+    "type": "int"
+   },
+   "travel_min": {
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "assignment",
+    "distance_km",
+    "end",
+    "order",
+    "start",
+    "technician",
+    "travel_min"
+   ]
+  },
+  "writes": true
+ },
+ "field.sign_off": {
+  "errors": [
+   "CHECKLIST_INCOMPLETE",
+   "NO_WORK_LOGGED"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "document": {
+    "required": false,
+    "type": "str"
+   },
+   "notes": {
+    "required": false,
+    "type": "str"
+   },
+   "order": {
+    "required": true,
+    "type": "int"
+   },
+   "signed_by": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "order",
+    "repeated",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "field.sla_report": {
+  "errors": [],
+  "headers": {
+   "command": "sla",
+   "exposed": "yes"
+  },
+  "params": {
+   "end": {
+    "min": "{'field': 'start'}",
+    "required": false,
+    "type": "date"
+   },
+   "start": {
+    "required": false,
+    "type": "date"
+   }
+  },
+  "result": {
+   "keys": [
+    "late",
+    "late_open",
+    "orders",
+    "sla_met_pct"
+   ]
+  },
+  "writes": false
+ },
+ "field.start_trip": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "order": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "order",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "field.use_part": {
+  "errors": [
+   "INVALID_VALUE",
+   "NO_TECH_WAREHOUSE"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "client_key": {
+    "required": false,
+    "type": "str"
+   },
+   "order": {
+    "required": true,
+    "type": "int"
+   },
+   "product": {
+    "required": true,
+    "type": "str"
+   },
+   "quantity": {
+    "default": 1,
+    "required": false,
+    "type": "decimal"
+   },
+   "technician": {
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "id",
+    "order",
+    "product",
+    "repeated"
+   ]
+  },
+  "writes": true
+ },
+ "field.workbench": {
+  "errors": [],
+  "headers": {
+   "command": "campo"
+  },
+  "params": {},
+  "result": {
+   "keys": [
+    "counts"
+   ]
+  },
+  "writes": false
+ },
+ "files.download": {
+  "errors": [],
+  "headers": {
+   "portal": "yes"
+  },
+  "params": {
+   "file": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "_download",
+    "file"
+   ]
+  },
+  "writes": false
+ },
+ "files.my_documents": {
+  "errors": [
+   "FORBIDDEN",
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "command": "documentos",
+   "portal": "yes"
+  },
+  "params": {
+   "party": {
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "documents",
+    "party"
+   ]
+  },
+  "writes": false
+ },
+ "files.my_invoices": {
+  "errors": [
+   "FORBIDDEN",
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "command": "faturas",
+   "portal": "yes"
+  },
+  "params": {
+   "customer": {
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "bills",
+    "pdfs"
+   ]
+  },
+  "writes": false
+ },
+ "finance.allocate_costs": {
+  "errors": [
+   "ALREADY_ALLOCATED",
+   "RULE_NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes",
+   "role": "admin"
+  },
+  "params": {
+   "execute": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "month": {
+    "required": true,
+    "type": "date"
+   },
+   "rule": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "entries",
+    "month",
+    "moves",
+    "preview"
+   ]
+  },
+  "writes": true
+ },
+ "finance.bank_api_generic": {
+  "errors": [
+   "BANK_API_FAILED"
+  ],
+  "headers": {},
+  "params": {
+   "bank_account": {
+    "required": true,
+    "type": "str"
+   },
+   "connector": {
+    "required": true,
+    "type": "str"
+   },
+   "options": {
+    "required": false,
+    "type": "dict"
+   },
+   "since": {
+    "required": false,
+    "type": "date"
+   }
+  },
+  "result": {
+   "keys": [
+    "closing_balance",
+    "closing_date",
+    "content",
+    "format",
+    "lines"
+   ]
+  },
+  "writes": false
+ },
+ "finance.bill_pdf": {
+  "errors": [
+   "BILL_NOT_FOUND",
+   "PDF_NOT_AVAILABLE"
+  ],
+  "headers": {
+   "portal": "yes"
+  },
+  "params": {
+   "bill": {
+    "required": true,
+    "type": "int"
+   },
+   "regenerate": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   }
+  },
+  "result": {
+   "keys": [
+    "_download",
+    "bill",
+    "file",
+    "name"
+   ]
+  },
+  "writes": true
+ },
+ "finance.budget_plan": {
+  "errors": [],
+  "headers": {
+   "role": "admin"
+  },
+  "params": {
+   "account": {
+    "required": false,
+    "type": "str"
+   },
+   "cost_center": {
+    "required": false,
+    "type": "str"
+   },
+   "end": {
+    "required": false,
+    "type": "str"
+   },
+   "start": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "months",
+    "rows",
+    "version"
+   ]
+  },
+  "writes": false
+ },
+ "finance.charge_document": {
+  "errors": [],
+  "headers": {
+   "command": "cobrar"
+  },
+  "params": {
+   "document": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "charged",
+    "document",
+    "without_gateway"
+   ]
+  },
+  "writes": true
+ },
+ "finance.close_period": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "command": "fechamento",
+   "exposed": "yes",
+   "role": "admin"
+  },
+  "params": {
+   "action": {
+    "choices": [
+     "close",
+     "reopen"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "reason": {
+    "required": false,
+    "type": "str"
+   },
+   "until": {
+    "required": false,
+    "type": "date"
+   }
+  },
+  "result": {
+   "keys": [
+    "closed_until"
+   ]
+  },
+  "writes": true
+ },
+ "finance.cost_center_report": {
+  "errors": [],
+  "headers": {
+   "command": "centros"
+  },
+  "params": {
+   "cost_center": {
+    "required": false,
+    "type": "str"
+   },
+   "end": {
+    "min": "{'field': 'start'}",
+    "required": false,
+    "type": "date"
+   },
+   "start": {
+    "required": false,
+    "type": "date"
+   }
+  },
+  "result": {
+   "keys": [
+    "centers",
+    "end",
+    "start"
+   ]
+  },
+  "writes": false
+ },
+ "finance.create_charge": {
+  "errors": [
+   "BILL_NOT_FOUND",
+   "BILL_NOT_OPEN",
+   "CHARGE_EXISTS"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "bill": {
+    "required": true,
+    "type": "int"
+   },
+   "connector": {
+    "required": true,
+    "type": "str"
+   },
+   "method": {
+    "choices": [
+     "boleto",
+     "card_link",
+     "pix"
+    ],
+    "default": "pix",
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "charge",
+    "message",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "finance.credit_block": {
+  "errors": [
+   "CUSTOMER_NOT_FOUND",
+   "INVALID_DATE",
+   "INVALID_PARAMETER",
+   "ORDER_NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes",
+   "role": "developer"
+  },
+  "params": {
+   "action": {
+    "choices": [
+     "block",
+     "policy",
+     "release_invoice",
+     "release_order",
+     "unblock"
+    ],
+    "required": true,
+    "type": "str"
+   },
+   "auto_block": {
+    "required": false,
+    "type": "bool"
+   },
+   "customer": {
+    "required": true,
+    "type": "int"
+   },
+   "grace_days": {
+    "required": false,
+    "type": "int"
+   },
+   "order": {
+    "required": false,
+    "type": "int"
+   },
+   "reason": {
+    "required": true,
+    "type": "str"
+   },
+   "until": {
+    "required": false,
+    "type": "date"
+   }
+  },
+  "result": {
+   "keys": [
+    "block",
+    "customer",
+    "policy",
+    "reason",
+    "release",
+    "released_blocks",
+    "status",
+    "still_blocked"
+   ]
+  },
+  "writes": true
+ },
+ "finance.credit_report": {
+  "errors": [],
+  "headers": {
+   "command": "credito"
+  },
+  "params": {
+   "only_issues": {
+    "default": true,
+    "required": false,
+    "type": "bool"
+   }
+  },
+  "result": {
+   "keys": [
+    "blocked",
+    "customers"
+   ]
+  },
+  "writes": false
+ },
+ "finance.fetch_statements": {
+  "errors": [
+   "UNKNOWN_FORMAT"
+  ],
+  "headers": {
+   "exposed": "yes",
+   "role": "admin"
+  },
+  "params": {
+   "bank_account": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "failed",
+    "lines",
+    "sources"
+   ]
+  },
+  "writes": true
+ },
+ "finance.identify_receipts": {
+  "errors": [],
+  "headers": {},
+  "params": {
+   "limit": {
+    "default": 500,
+    "required": false,
+    "type": "int"
+   },
+   "receipts": {
+    "required": false,
+    "type": "list"
+   }
+  },
+  "result": {
+   "keys": [
+    "identified",
+    "more",
+    "posted",
+    "stopped"
+   ]
+  },
+  "writes": true
+ },
+ "finance.import_statement": {
+  "errors": [
+   "BANK_ACCOUNT_NOT_FOUND",
+   "EMPTY_STATEMENT",
+   "INVALID_AMOUNT",
+   "INVALID_DATE",
+   "INVALID_FILE",
+   "INVALID_FORMAT",
+   "INVALID_LINE",
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "command": "extrato",
+   "exposed": "yes"
+  },
+  "params": {
+   "bank_account": {
+    "required": true,
+    "type": "str"
+   },
+   "closing_balance": {
+    "required": false,
+    "type": "decimal"
+   },
+   "closing_date": {
+    "required": false,
+    "type": "date"
+   },
+   "content": {
+    "required": false,
+    "type": "str"
+   },
+   "csv_layout": {
+    "required": false,
+    "type": "dict"
+   },
+   "file_name": {
+    "required": false,
+    "type": "str"
+   },
+   "format": {
+    "choices": [
+     "auto",
+     "cnab240",
+     "csv",
+     "lines",
+     "ofx"
+    ],
+    "default": "auto",
+    "required": false,
+    "type": "str"
+   },
+   "lines": {
+    "required": false,
+    "type": "list"
+   },
+   "reconcile": {
+    "default": true,
+    "required": false,
+    "type": "bool"
+   }
+  },
+  "result": {
+   "keys": [
+    "closing_balance",
+    "duplicates",
+    "format",
+    "lines",
+    "receipts",
+    "reconciled",
+    "statement"
+   ]
+  },
+  "writes": true
+ },
+ "finance.indicator_overdue": {
+  "errors": [],
+  "headers": {},
+  "params": {},
+  "result": {
+   "keys": [
+    "status",
+    "text",
+    "value"
+   ]
+  },
+  "writes": false
+ },
+ "finance.inventory_opening_adjustment": {
+  "errors": [
+   "ALREADY_DONE"
+  ],
+  "headers": {
+   "exposed": "yes",
+   "role": "admin"
+  },
+  "params": {
+   "confirm": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   }
+  },
+  "result": {
+   "keys": [
+    "entry",
+    "posted",
+    "preview",
+    "reason"
+   ]
+  },
+  "writes": true
+ },
+ "finance.lookup": {
+  "errors": [],
+  "headers": {},
+  "params": {
+   "kind": {
+    "choices": [
+     "accounts",
+     "bank_accounts",
+     "cost_centers",
+     "payment_terms",
+     "rules"
+    ],
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "rows": [
+    "label",
+    "value"
+   ]
+  },
+  "writes": false
+ },
+ "finance.match_statement_line": {
+  "errors": [
+   "DIFFERENCE",
+   "INVALID_BILLS",
+   "INVALID_PARAMETER",
+   "LINE_NOT_FOUND",
+   "LINE_NOT_OPEN"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "accept_difference": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "bills": {
+    "required": false,
+    "type": "list"
+   },
+   "cost_center": {
+    "required": false,
+    "type": "str"
+   },
+   "ignore": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "line": {
+    "required": true,
+    "type": "int"
+   },
+   "post_to": {
+    "required": false,
+    "type": "str"
+   },
+   "reason": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "account",
+    "bills",
+    "details",
+    "difference",
+    "line",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "finance.offset_credits": {
+  "errors": [],
+  "headers": {
+   "command": "compensar",
+   "exposed": "yes"
+  },
+  "params": {
+   "party": {
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "offsets",
+    "total"
+   ]
+  },
+  "writes": true
+ },
+ "finance.post_entry": {
+  "errors": [
+   "ACCOUNT_NOT_POSTABLE",
+   "INVALID_LINE",
+   "INVALID_PARAMETER",
+   "UNBALANCED"
+  ],
+  "headers": {
+   "exposed": "yes",
+   "role": "developer"
+  },
+  "params": {
+   "document": {
+    "required": false,
+    "type": "str"
+   },
+   "entry_date": {
+    "required": false,
+    "type": "date"
+   },
+   "lines": {
+    "required": true,
+    "type": "list"
+   },
+   "memo": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "entry",
+    "lines"
+   ]
+  },
+  "writes": true
+ },
+ "finance.receipt_action": {
+  "errors": [
+   "BILL_NOT_OPEN",
+   "CUSTOMER_NOT_FOUND",
+   "INVALID_PARAMETER",
+   "LINE_NOT_OPEN",
+   "RECEIPT_DONE",
+   "RECEIPT_NOT_FOUND",
+   "RECEIPT_NO_CUSTOMER",
+   "RECEIPT_NO_PAYER"
+  ],
+  "headers": {},
+  "params": {
+   "action": {
+    "choices": [
+     "associate",
+     "bill",
+     "credit",
+     "retry",
+     "returned"
+    ],
+    "required": true,
+    "type": "str"
+   },
+   "bills": {
+    "required": false,
+    "type": "list"
+   },
+   "customer": {
+    "required": false,
+    "type": "int"
+   },
+   "reason": {
+    "required": false,
+    "type": "str"
+   },
+   "receipt": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "value": "o resultado da ação sobre o recebimento"
+  },
+  "writes": true
+ },
+ "finance.receipts": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "command": "recebimentos"
+  },
+  "params": {
+   "bank_account": {
+    "required": false,
+    "type": "str"
+   },
+   "end": {
+    "min": "{'field': 'start'}",
+    "required": false,
+    "type": "date"
+   },
+   "method": {
+    "choices": [
+     "boleto",
+     "card",
+     "deposit",
+     "other",
+     "pix",
+     "transfer"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "page": {
+    "default": 1,
+    "required": false,
+    "type": "int"
+   },
+   "reason": {
+    "choices": [
+     "already_paid",
+     "ambiguous",
+     "amount_differs",
+     "customer_blocked",
+     "no_bill",
+     "payer_unknown"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "start": {
+    "required": false,
+    "type": "date"
+   },
+   "view": {
+    "choices": [
+     "all",
+     "identified",
+     "posted",
+     "returned",
+     "stopped"
+    ],
+    "default": "stopped",
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "by_reason",
+    "by_status",
+    "more",
+    "shown",
+    "total"
+   ]
+  },
+  "writes": false
+ },
+ "finance.reconcile": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "auto": {
+    "default": true,
+    "required": false,
+    "type": "bool"
+   },
+   "bank_account": {
+    "required": true,
+    "type": "str"
+   },
+   "lines": {
+    "required": false,
+    "type": "list"
+   },
+   "threshold": {
+    "default": "0.9",
+    "required": false,
+    "type": "decimal"
+   },
+   "tolerance_days": {
+    "default": 3,
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "linked",
+    "payouts",
+    "pending",
+    "rules",
+    "settled",
+    "suggestions",
+    "transfers"
+   ]
+  },
+  "writes": true
+ },
+ "finance.reconcile_all": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes",
+   "role": "admin"
+  },
+  "params": {},
+  "result": {
+   "keys": [
+    "accounts",
+    "failed",
+    "offsets"
+   ]
+  },
+  "writes": true
+ },
+ "finance.reconcile_document": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "flow": {
+    "choices": [
+     "field",
+     "purchase",
+     "sales"
+    ],
+    "required": true,
+    "type": "str"
+   },
+   "key": {
+    "required": true,
+    "type": "str"
+   },
+   "tolerance_days": {
+    "default": 5,
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "open",
+    "settled",
+    "suggestions",
+    "waiting"
+   ]
+  },
+  "writes": true
+ },
+ "finance.reconciliation": {
+  "errors": [],
+  "headers": {
+   "command": "conciliar"
+  },
+  "params": {
+   "bank_account": {
+    "default": "CAIXA",
+    "required": false,
+    "type": "str"
+   },
+   "tolerance_days": {
+    "default": 3,
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "lines",
+    "open"
+   ]
+  },
+  "writes": false
+ },
+ "finance.reconciliations": {
+  "errors": [
+   "NOT_FOUND"
+  ],
+  "headers": {
+   "command": "conciliacoes",
+   "exposed": "yes"
+  },
+  "params": {
+   "key": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "bills",
+    "charges",
+    "differences",
+    "items",
+    "key",
+    "manual_entries",
+    "movements",
+    "open_lines",
+    "orders",
+    "pending_invoices",
+    "receipts",
+    "settled_without_record",
+    "shipments",
+    "total"
+   ]
+  },
+  "writes": false
+ },
+ "finance.save_allocation_rule": {
+  "errors": [
+   "COST_CENTER_INACTIVE",
+   "INVALID_TARGETS"
+  ],
+  "headers": {
+   "exposed": "yes",
+   "role": "admin"
+  },
+  "params": {
+   "account_prefix": {
+    "default": "5",
+    "required": false,
+    "type": "str"
+   },
+   "active": {
+    "default": true,
+    "required": false,
+    "type": "bool"
+   },
+   "code": {
+    "required": true,
+    "type": "str"
+   },
+   "name": {
+    "required": true,
+    "type": "str"
+   },
+   "source": {
+    "required": true,
+    "type": "str"
+   },
+   "targets": {
+    "required": true,
+    "type": "list"
+   }
+  },
+  "result": {
+   "keys": [
+    "code",
+    "targets"
+   ]
+  },
+  "writes": true
+ },
+ "finance.save_bank_account": {
+  "errors": [
+   "INVALID_ACCOUNT"
+  ],
+  "headers": {
+   "role": "admin"
+  },
+  "params": {
+   "account": {
+    "required": true,
+    "type": "str"
+   },
+   "active": {
+    "default": true,
+    "required": false,
+    "type": "bool"
+   },
+   "bank": {
+    "required": false,
+    "type": "str"
+   },
+   "branch": {
+    "required": false,
+    "type": "str"
+   },
+   "code": {
+    "required": true,
+    "type": "str"
+   },
+   "name": {
+    "required": true,
+    "type": "str"
+   },
+   "number": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "code"
+   ]
+  },
+  "writes": true
+ },
+ "finance.save_budget": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes",
+   "role": "admin"
+  },
+  "params": {
+   "account": {
+    "required": true,
+    "type": "str"
+   },
+   "amount": {
+    "required": true,
+    "type": "decimal"
+   },
+   "cost_center": {
+    "required": true,
+    "type": "str"
+   },
+   "months": {
+    "required": true,
+    "type": "list"
+   }
+  },
+  "result": {
+   "keys": [
+    "months"
+   ]
+  },
+  "writes": true
+ },
+ "finance.save_budget_plan": {
+  "errors": [
+   "CONFLICT",
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "role": "admin"
+  },
+  "params": {
+   "account": {
+    "required": false,
+    "type": "str"
+   },
+   "changes": {
+    "required": true,
+    "type": "list"
+   },
+   "cost_center": {
+    "required": false,
+    "type": "str"
+   },
+   "end": {
+    "required": true,
+    "type": "str"
+   },
+   "start": {
+    "required": true,
+    "type": "str"
+   },
+   "version": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "lines",
+    "removed",
+    "saved",
+    "version"
+   ]
+  },
+  "writes": true
+ },
+ "finance.save_cost_center": {
+  "errors": [
+   "COST_CENTER_CYCLE",
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes",
+   "role": "admin"
+  },
+  "params": {
+   "active": {
+    "default": true,
+    "required": false,
+    "type": "bool"
+   },
+   "code": {
+    "required": true,
+    "type": "str"
+   },
+   "kind": {
+    "choices": [
+     "administrative",
+     "commercial",
+     "operational",
+     "other",
+     "project"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "manager": {
+    "required": false,
+    "type": "str"
+   },
+   "name": {
+    "required": false,
+    "type": "str"
+   },
+   "parent": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "code",
+    "created"
+   ]
+  },
+  "writes": true
+ },
+ "finance.save_credit_profile": {
+  "errors": [
+   "CUSTOMER_NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "allowed_terms": {
+    "required": false,
+    "type": "list"
+   },
+   "auto_block": {
+    "required": false,
+    "type": "bool"
+   },
+   "credit_limit": {
+    "required": false,
+    "type": "decimal"
+   },
+   "customer": {
+    "required": true,
+    "type": "int"
+   },
+   "default_term": {
+    "required": false,
+    "type": "str"
+   },
+   "grace_days": {
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "available",
+    "blocked",
+    "customer",
+    "reason"
+   ]
+  },
+  "writes": true
+ },
+ "finance.save_payment_term": {
+  "errors": [
+   "INVALID_INSTALLMENTS"
+  ],
+  "headers": {
+   "command": "condicao",
+   "exposed": "yes"
+  },
+  "params": {
+   "active": {
+    "default": true,
+    "required": false,
+    "type": "bool"
+   },
+   "adjust_pct": {
+    "default": 0,
+    "required": false,
+    "type": "decimal"
+   },
+   "code": {
+    "required": true,
+    "type": "str"
+   },
+   "connector": {
+    "required": false,
+    "type": "str"
+   },
+   "down_payment_pct": {
+    "default": 0,
+    "required": false,
+    "type": "decimal"
+   },
+   "fee_pct": {
+    "default": 0,
+    "required": false,
+    "type": "decimal"
+   },
+   "installments": {
+    "default": "0",
+    "required": false,
+    "type": "str"
+   },
+   "method": {
+    "choices": [
+     "boleto",
+     "cash",
+     "credit_card",
+     "debit_card",
+     "direct_credit",
+     "pix",
+     "transfer"
+    ],
+    "required": true,
+    "type": "str"
+   },
+   "min_amount": {
+    "default": 0,
+    "required": false,
+    "type": "decimal"
+   },
+   "name": {
+    "required": true,
+    "type": "str"
+   },
+   "schedule": {
+    "required": false,
+    "type": "list"
+   }
+  },
+  "result": {
+   "keys": [
+    "code",
+    "installments"
+   ]
+  },
+  "writes": true
+ },
+ "finance.settle_charge": {
+  "errors": [
+   "CHARGE_AMBIGUOUS",
+   "CHARGE_NOT_FOUND",
+   "CHARGE_NOT_PAYABLE"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "amount": {
+    "required": false,
+    "type": "decimal"
+   },
+   "bank_account": {
+    "default": "CAIXA",
+    "required": false,
+    "type": "str"
+   },
+   "end_to_end_id": {
+    "required": false,
+    "type": "str"
+   },
+   "event_id": {
+    "required": false,
+    "type": "str"
+   },
+   "external_id": {
+    "required": true,
+    "type": "str"
+   },
+   "fee": {
+    "default": 0,
+    "required": false,
+    "type": "decimal"
+   },
+   "paid_at": {
+    "required": false,
+    "type": "datetime"
+   },
+   "paid_on": {
+    "required": false,
+    "type": "date"
+   },
+   "payer_document": {
+    "required": false,
+    "type": "str"
+   },
+   "payer_name": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "already_paid",
+    "charge",
+    "entry",
+    "receipt",
+    "settled"
+   ]
+  },
+  "writes": true
+ },
+ "finance.settlement_policy": {
+  "errors": [
+   "INVALID_VALUE"
+  ],
+  "headers": {
+   "exposed": "yes",
+   "role": "admin"
+  },
+  "params": {
+   "auto_offset": {
+    "required": false,
+    "type": "bool"
+   },
+   "tolerance": {
+    "required": false,
+    "type": "decimal"
+   }
+  },
+  "result": {
+   "keys": [
+    "auto_offset",
+    "tolerance",
+    "updated_at",
+    "updated_by"
+   ]
+  },
+  "writes": true
+ },
+ "finance.simulate_payment": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "amount": {
+    "required": true,
+    "type": "decimal"
+   },
+   "issue_date": {
+    "required": false,
+    "type": "date"
+   },
+   "term": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "installments",
+    "net",
+    "total"
+   ]
+  },
+  "writes": false
+ },
+ "finance.statement_rules": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes",
+   "role": "admin"
+  },
+  "params": {
+   "account": {
+    "required": false,
+    "type": "str"
+   },
+   "bank_account": {
+    "required": false,
+    "type": "str"
+   },
+   "cost_center": {
+    "required": false,
+    "type": "str"
+   },
+   "direction": {
+    "choices": [
+     "any",
+     "in",
+     "out"
+    ],
+    "default": "any",
+    "required": false,
+    "type": "str"
+   },
+   "memo": {
+    "required": false,
+    "type": "str"
+   },
+   "pattern": {
+    "required": false,
+    "type": "str"
+   },
+   "priority": {
+    "default": 100,
+    "required": false,
+    "type": "int"
+   },
+   "remove": {
+    "required": false,
+    "type": "int"
+   },
+   "simulate": {
+    "required": false,
+    "type": "bool"
+   }
+  },
+  "result": {
+   "keys": [
+    "lines",
+    "rules",
+    "simulated",
+    "total"
+   ]
+  },
+  "writes": true
+ },
+ "finance.statement_sources": {
+  "errors": [
+   "BANK_ACCOUNT_NOT_FOUND",
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "command": "extratos_fontes",
+   "exposed": "yes",
+   "role": "admin"
+  },
+  "params": {
+   "account_at_bank": {
+    "required": false,
+    "type": "str"
+   },
+   "active": {
+    "default": true,
+    "required": false,
+    "type": "bool"
+   },
+   "adapter": {
+    "required": false,
+    "type": "str"
+   },
+   "bank_account": {
+    "required": false,
+    "type": "str"
+   },
+   "connector": {
+    "required": false,
+    "type": "str"
+   },
+   "folder": {
+    "required": false,
+    "type": "str"
+   },
+   "kind": {
+    "choices": [
+     "api",
+     "folder"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "path": {
+    "required": false,
+    "type": "str"
+   },
+   "remove": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "since": {
+    "required": false,
+    "type": "date"
+   }
+  },
+  "result": {
+   "keys": [
+    "sources"
+   ]
+  },
+  "writes": true
+ },
+ "finance.trial_balance": {
+  "errors": [],
+  "headers": {
+   "command": "trialbalance"
+  },
+  "params": {
+   "cost_center": {
+    "required": false,
+    "type": "str"
+   },
+   "end": {
+    "min": "{'field': 'start'}",
+    "required": false,
+    "type": "date"
+   },
+   "start": {
+    "required": false,
+    "type": "date"
+   }
+  },
+  "result": {
+   "keys": [
+    "balanced",
+    "credits",
+    "debits"
+   ]
+  },
+  "writes": false
+ },
+ "finance.unmatch_statement_line": {
+  "errors": [
+   "LINE_NOT_MATCHED"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "line": {
+    "required": true,
+    "type": "int"
+   },
+   "reason": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "line",
+    "reversed",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "flows.act": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {},
+  "params": {
+   "action": {
+    "choices": [
+     "retry",
+     "run",
+     "skip"
+    ],
+    "required": true,
+    "type": "str"
+   },
+   "instance": {
+    "required": true,
+    "type": "int"
+   },
+   "reason": {
+    "required": false,
+    "type": "str"
+   },
+   "seq": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "action",
+    "instance",
+    "seq"
+   ]
+  },
+  "writes": true
+ },
+ "flows.board": {
+  "errors": [],
+  "headers": {
+   "command": "esteiras"
+  },
+  "params": {
+   "document": {
+    "required": false,
+    "type": "str"
+   },
+   "flow": {
+    "default": "sales",
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "active",
+    "failed",
+    "flow",
+    "open"
+   ]
+  },
+  "writes": false
+ },
+ "flows.configure": {
+  "errors": [
+   "INVALID_OPERATION",
+   "INVALID_PARAMETER",
+   "STEP_NOT_AUTOMATIC",
+   "STEP_NOT_FOUND",
+   "USER_NOT_FOUND"
+  ],
+  "headers": {
+   "command": "esteira_config",
+   "role": "admin"
+  },
+  "params": {
+   "action": {
+    "choices": [
+     "activate",
+     "clear_condition",
+     "condition",
+     "deactivate",
+     "include_open",
+     "mode",
+     "run_as"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "field": {
+    "required": false,
+    "type": "str"
+   },
+   "flow": {
+    "default": "sales",
+    "required": true,
+    "type": "str"
+   },
+   "mode": {
+    "choices": [
+     "auto",
+     "manual"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "op": {
+    "choices": [
+     "!=",
+     "<",
+     "<=",
+     "=",
+     ">",
+     ">="
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "step": {
+    "required": false,
+    "type": "int"
+   },
+   "user": {
+    "required": false,
+    "type": "str"
+   },
+   "value": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "active",
+    "flow",
+    "run_as",
+    "steps"
+   ]
+  },
+  "writes": true
+ },
+ "flows.guide": {
+  "errors": [
+   "NOT_FOUND"
+  ],
+  "headers": {
+   "command": "etapas",
+   "exposed": "yes"
+  },
+  "params": {
+   "document": {
+    "required": true,
+    "type": "str"
+   },
+   "flow": {
+    "default": "sales",
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "current",
+    "document",
+    "done",
+    "flow"
+   ]
+  },
+  "writes": false
+ },
+ "flows.lookup": {
+  "errors": [],
+  "headers": {},
+  "params": {
+   "flow": {
+    "required": false,
+    "type": "str"
+   },
+   "kind": {
+    "choices": [
+     "facts",
+     "flows",
+     "steps"
+    ],
+    "default": "flows",
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "value": "as opções da lista pedida (valor e rótulo)"
+  },
+  "writes": false
+ },
+ "flows.step_condition": {
+  "errors": [
+   "INVALID_OPERATION",
+   "STEP_NOT_FOUND"
+  ],
+  "headers": {
+   "role": "admin"
+  },
+  "params": {
+   "condition": {
+    "required": false,
+    "type": "condition"
+   },
+   "flow": {
+    "default": "sales",
+    "required": true,
+    "type": "str"
+   },
+   "simulate": {
+    "required": false,
+    "type": "bool"
+   },
+   "step": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "condition",
+    "flow",
+    "matches",
+    "sample",
+    "simulated",
+    "step",
+    "text"
+   ]
+  },
+  "writes": true
+ },
+ "gov.archive_search": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes",
+   "read_only": "yes"
+  },
+  "params": {
+   "cnpj": {
+    "required": false,
+    "type": "str"
+   },
+   "date_from": {
+    "required": false,
+    "type": "date"
+   },
+   "date_to": {
+    "min": "{'field': 'date_from'}",
+    "required": false,
+    "type": "date"
+   },
+   "key": {
+    "required": false,
+    "type": "str"
+   },
+   "obligation": {
+    "required": false,
+    "type": "str"
+   },
+   "status": {
+    "choices": [
+     "authorized",
+     "failed",
+     "rejected"
+    ],
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "count",
+    "items"
+   ]
+  },
+  "writes": false
+ },
+ "gov.cert_watch": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {},
+  "result": {
+   "keys": [
+    "warned"
+   ]
+  },
+  "writes": true
+ },
+ "gov.panel": {
+  "errors": [],
+  "headers": {
+   "command": "governo",
+   "exposed": "yes",
+   "read_only": "yes"
+  },
+  "params": {},
+  "result": {
+   "keys": [
+    "active_certificate",
+    "failed",
+    "waiting"
+   ]
+  },
+  "writes": false
+ },
+ "integration.generic_gateway_in": {
+  "errors": [],
+  "headers": {},
+  "params": {
+   "attempt": {
+    "required": false,
+    "type": "int"
+   },
+   "connector": {
+    "required": true,
+    "type": "dict"
+   },
+   "event": {
+    "required": true,
+    "type": "dict"
+   }
+  },
+  "result": {
+   "value": "o resultado da baixa da cobrança, ou o evento ignorado"
+  },
+  "writes": true
+ },
+ "integration.generic_gateway_out": {
+  "errors": [
+   "GATEWAY_INVALID",
+   "GATEWAY_UNAVAILABLE"
+  ],
+  "headers": {},
+  "params": {
+   "attempt": {
+    "required": false,
+    "type": "int"
+   },
+   "connector": {
+    "required": true,
+    "type": "dict"
+   },
+   "message": {
+    "required": true,
+    "type": "dict"
+   }
+  },
+  "result": {
+   "keys": [
+    "charge",
+    "external_id",
+    "failed",
+    "ignored"
+   ]
+  },
+  "writes": true
+ },
+ "integration.webhook_out": {
+  "errors": [
+   "DESTINATION_REFUSED",
+   "DESTINATION_UNAVAILABLE"
+  ],
+  "headers": {},
+  "params": {
+   "attempt": {
+    "required": false,
+    "type": "int"
+   },
+   "connector": {
+    "required": true,
+    "type": "dict"
+   },
+   "message": {
+    "required": true,
+    "type": "dict"
+   }
+  },
+  "result": {
+   "keys": [
+    "delivered",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "inventory.balance": {
+  "errors": [],
+  "headers": {
+   "command": "balance",
+   "exposed": "yes"
+  },
+  "params": {
+   "product": {
+    "required": false,
+    "type": "str"
+   },
+   "warehouse": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "rows": [
+    "balance",
+    "description",
+    "product",
+    "warehouse"
+   ]
+  },
+  "writes": false
+ },
+ "inventory.count": {
+  "errors": [
+   "INVALID_PARAMETER",
+   "INVALID_VALUE",
+   "NOT_STOCKABLE",
+   "PRODUCT_NOT_FOUND",
+   "WAREHOUSE_NOT_FOUND"
+  ],
+  "headers": {
+   "command": "contagem",
+   "exposed": "yes"
+  },
+  "params": {
+   "confirm": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "lines": {
+    "required": false,
+    "type": "list"
+   },
+   "note": {
+    "required": false,
+    "type": "str"
+   },
+   "warehouse": {
+    "default": "CENTRAL",
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "differences",
+    "document",
+    "entries",
+    "gains",
+    "items",
+    "losses",
+    "preview",
+    "warehouse"
+   ]
+  },
+  "writes": true
+ },
+ "inventory.release_quarantine": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "command": "quarentena",
+   "exposed": "yes"
+  },
+  "params": {
+   "decision": {
+    "choices": [
+     "release",
+     "scrap"
+    ],
+    "default": "release",
+    "required": false,
+    "type": "str"
+   },
+   "note": {
+    "required": false,
+    "type": "str"
+   },
+   "product": {
+    "required": false,
+    "type": "str"
+   },
+   "quantity": {
+    "required": false,
+    "type": "decimal"
+   },
+   "to_warehouse": {
+    "default": "CENTRAL",
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "decision",
+    "document",
+    "entry",
+    "items",
+    "quantity",
+    "to",
+    "value"
+   ]
+  },
+  "writes": true
+ },
+ "inventory.save_warehouse": {
+  "errors": [
+   "INVALID_CODE"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "code": {
+    "required": true,
+    "type": "str"
+   },
+   "cost_center": {
+    "required": false,
+    "type": "str"
+   },
+   "description": {
+    "required": true,
+    "type": "str"
+   },
+   "latitude": {
+    "required": false,
+    "type": "decimal"
+   },
+   "longitude": {
+    "required": false,
+    "type": "decimal"
+   }
+  },
+  "result": {
+   "keys": [
+    "code",
+    "id"
+   ]
+  },
+  "writes": true
+ },
+ "inventory.stock_in": {
+  "errors": [
+   "INVALID_PARAMETER",
+   "INVALID_VALUE",
+   "NOT_STOCKABLE",
+   "PRODUCT_NOT_FOUND",
+   "WAREHOUSE_NOT_FOUND"
+  ],
+  "headers": {
+   "command": "stockin",
+   "exposed": "yes"
+  },
+  "params": {
+   "document": {
+    "required": false,
+    "type": "str"
+   },
+   "product": {
+    "required": true,
+    "type": "str"
+   },
+   "quantity": {
+    "required": true,
+    "type": "decimal"
+   },
+   "reason": {
+    "choices": [
+     "adjustment_in",
+     "opening"
+    ],
+    "default": "adjustment_in",
+    "required": false,
+    "type": "str"
+   },
+   "unit_cost": {
+    "required": false,
+    "type": "decimal"
+   },
+   "warehouse": {
+    "default": "CENTRAL",
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "balance",
+    "entry",
+    "product",
+    "unit_cost",
+    "value",
+    "warehouse"
+   ]
+  },
+  "writes": true
+ },
+ "inventory.write_off": {
+  "errors": [
+   "INVALID_PARAMETER",
+   "NOT_STOCKABLE"
+  ],
+  "headers": {
+   "command": "baixa_estoque",
+   "exposed": "yes"
+  },
+  "params": {
+   "kind": {
+    "choices": [
+     "loss",
+     "scrap"
+    ],
+    "default": "loss",
+    "required": false,
+    "type": "str"
+   },
+   "product": {
+    "required": true,
+    "type": "str"
+   },
+   "quantity": {
+    "required": true,
+    "type": "decimal"
+   },
+   "reason": {
+    "required": true,
+    "type": "str"
+   },
+   "warehouse": {
+    "default": "CENTRAL",
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "document",
+    "entry",
+    "product",
+    "quantity",
+    "unit_cost",
+    "value"
+   ]
+  },
+  "writes": true
+ },
+ "legislation.apply_suggestion": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "proposal": {
+    "required": true,
+    "type": "int"
+   },
+   "title": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "cases",
+    "proposal",
+    "rules",
+    "tables"
+   ]
+  },
+  "writes": true
+ },
+ "legislation.collect": {
+  "errors": [
+   "NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "source": {
+    "required": false,
+    "type": "str"
+   },
+   "window_minutes": {
+    "default": 15,
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "escalated",
+    "failed",
+    "new",
+    "proposals",
+    "sources"
+   ]
+  },
+  "writes": true
+ },
+ "legislation.decide": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "approve": {
+    "required": true,
+    "type": "bool"
+   },
+   "proposal": {
+    "required": true,
+    "type": "int"
+   },
+   "reason": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "proposal",
+    "rules",
+    "status",
+    "tables",
+    "valid_from"
+   ]
+  },
+  "writes": true
+ },
+ "legislation.fill_proposal": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "changes": {
+    "required": false,
+    "type": "dict"
+   },
+   "expression": {
+    "required": false,
+    "type": "str"
+   },
+   "formula": {
+    "required": false,
+    "type": "str"
+   },
+   "key": {
+    "required": false,
+    "type": "str"
+   },
+   "proposal": {
+    "required": true,
+    "type": "int"
+   },
+   "rule": {
+    "required": false,
+    "type": "int"
+   },
+   "table": {
+    "required": false,
+    "type": "str"
+   },
+   "title": {
+    "required": false,
+    "type": "str"
+   },
+   "valid_from": {
+    "required": true,
+    "type": "date"
+   },
+   "value": {
+    "required": false,
+    "type": "decimal"
+   }
+  },
+  "result": {
+   "keys": [
+    "cases",
+    "proposal",
+    "rules",
+    "tables"
+   ]
+  },
+  "writes": true
+ },
+ "legislation.impact": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "proposal": {
+    "required": true,
+    "type": "int"
+   },
+   "weeks": {
+    "default": 26,
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "at",
+    "customers",
+    "monthly",
+    "monthly_avg",
+    "total_change",
+    "weeks"
+   ]
+  },
+  "writes": true
+ },
+ "legislation.indicator_upcoming": {
+  "errors": [],
+  "headers": {},
+  "params": {},
+  "result": {
+   "keys": [
+    "status",
+    "text",
+    "value"
+   ]
+  },
+  "writes": false
+ },
+ "legislation.lookup": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes",
+   "read_only": "yes"
+  },
+  "params": {
+   "kind": {
+    "choices": [
+     "proposals",
+     "sources"
+    ],
+    "required": true,
+    "type": "str"
+   },
+   "q": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "rows": [
+    "label",
+    "value"
+   ]
+  },
+  "writes": false
+ },
+ "legislation.new_proposal": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "excerpt": {
+    "required": false,
+    "type": "str"
+   },
+   "link": {
+    "required": false,
+    "type": "str"
+   },
+   "title": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "proposal"
+   ]
+  },
+  "writes": true
+ },
+ "legislation.overview": {
+  "errors": [],
+  "headers": {
+   "command": "legislacao",
+   "exposed": "yes",
+   "read_only": "yes"
+  },
+  "params": {
+   "discarded": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "view": {
+    "choices": [
+     "profile",
+     "proposals",
+     "publications",
+     "sources",
+     "upcoming"
+    ],
+    "default": "proposals",
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "value": "o quadro da visão pedida: propostas, a vigorar, publicações, fontes ou perfil"
+  },
+  "writes": false
+ },
+ "legislation.promote": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "publication": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "proposal"
+   ]
+  },
+  "writes": true
+ },
+ "legislation.proposal": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes",
+   "read_only": "yes"
+  },
+  "params": {
+   "proposal": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "cases",
+    "changes",
+    "impact",
+    "proposal",
+    "status"
+   ]
+  },
+  "writes": false
+ },
+ "legislation.reconcile": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "adopt": {
+    "default": true,
+    "required": false,
+    "type": "bool"
+   },
+   "comment": {
+    "required": false,
+    "type": "str"
+   },
+   "reconciliation": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "at",
+    "differences",
+    "outcome",
+    "reconciliation"
+   ]
+  },
+  "writes": true
+ },
+ "legislation.save_source": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "active": {
+    "default": true,
+    "required": false,
+    "type": "bool"
+   },
+   "adapter": {
+    "choices": [
+     "html_links",
+     "json",
+     "rss"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "adapter_config": {
+    "required": false,
+    "type": "dict"
+   },
+   "base_url": {
+    "required": false,
+    "type": "str"
+   },
+   "city": {
+    "required": false,
+    "type": "str"
+   },
+   "code": {
+    "required": true,
+    "type": "str"
+   },
+   "every_minutes": {
+    "default": 360,
+    "required": false,
+    "type": "int"
+   },
+   "name": {
+    "required": false,
+    "type": "str"
+   },
+   "path": {
+    "required": false,
+    "type": "str"
+   },
+   "scope": {
+    "choices": [
+     "city",
+     "federal",
+     "state"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "uf": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "active",
+    "connector",
+    "package",
+    "source"
+   ]
+  },
+  "writes": true
+ },
+ "legislation.submit_proposal": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "proposal": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "proposal",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "legislation.suggest": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "proposal": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "proposal",
+    "suggestion"
+   ]
+  },
+  "writes": true
+ },
+ "legislation.withdraw_proposal": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "proposal": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "proposal",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "logistics.deliver": {
+  "errors": [
+   "INVALID_PARAMETER",
+   "INVALID_STATE",
+   "SHIPMENT_NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "received_by": {
+    "required": false,
+    "type": "str"
+   },
+   "returned": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "shipment": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "shipment",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "logistics.lookup": {
+  "errors": [],
+  "headers": {},
+  "params": {
+   "kind": {
+    "choices": [
+     "carriers",
+     "orders",
+     "service_orders",
+     "services",
+     "technicians",
+     "transfers",
+     "warehouses"
+    ],
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "rows": [
+    "label",
+    "value"
+   ]
+  },
+  "writes": false
+ },
+ "logistics.register_return": {
+  "errors": [
+   "CUSTOMER_NOT_FOUND",
+   "INVALID_VALUE",
+   "ORDER_NOT_FOUND"
+  ],
+  "headers": {
+   "command": "devolucao",
+   "exposed": "yes"
+  },
+  "params": {
+   "customer": {
+    "required": true,
+    "type": "int"
+   },
+   "items": {
+    "required": true,
+    "type": "list"
+   },
+   "order": {
+    "required": false,
+    "type": "int"
+   },
+   "quarantine": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "reason": {
+    "required": true,
+    "type": "str"
+   },
+   "warehouse": {
+    "default": "CENTRAL",
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "credit",
+    "credit_bill",
+    "return",
+    "taxes",
+    "total",
+    "warehouse"
+   ]
+  },
+  "writes": true
+ },
+ "logistics.save_carrier": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "active": {
+    "default": true,
+    "required": false,
+    "type": "bool"
+   },
+   "default": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "name": {
+    "required": true,
+    "type": "str"
+   },
+   "rates": {
+    "required": false,
+    "type": "list"
+   },
+   "tax_id": {
+    "required": false,
+    "type": "str"
+   },
+   "tracking_url": {
+    "required": false,
+    "type": "str"
+   },
+   "transport_mode": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "default",
+    "id"
+   ]
+  },
+  "writes": true
+ },
+ "logistics.ship": {
+  "errors": [
+   "CARRIER_WITHOUT_SUPPLIER",
+   "INVALID_PARAMETER",
+   "LINE_NOT_FOUND",
+   "NOTHING_TO_SHIP",
+   "ORDER_CANCELLED",
+   "ORDER_NOT_FOUND",
+   "PRICE_APPROVAL"
+  ],
+  "headers": {
+   "command": "expedir",
+   "exposed": "yes"
+  },
+  "params": {
+   "carrier": {
+    "required": false,
+    "type": "int"
+   },
+   "expected_date": {
+    "required": false,
+    "type": "date"
+   },
+   "freight_charged": {
+    "required": false,
+    "type": "decimal"
+   },
+   "freight_cost": {
+    "required": false,
+    "type": "decimal"
+   },
+   "lines": {
+    "required": false,
+    "type": "list"
+   },
+   "order": {
+    "required": true,
+    "type": "int"
+   },
+   "packages": {
+    "default": 1,
+    "required": false,
+    "type": "int"
+   },
+   "stage": {
+    "choices": [
+     "packed",
+     "picking",
+     "shipped"
+    ],
+    "default": "shipped",
+    "required": false,
+    "type": "str"
+   },
+   "tracking": {
+    "required": false,
+    "type": "str"
+   },
+   "weight_kg": {
+    "required": false,
+    "type": "decimal"
+   }
+  },
+  "result": {
+   "keys": [
+    "freight_cost",
+    "order",
+    "order_state",
+    "shipment",
+    "shipped_on",
+    "status",
+    "stock_moved",
+    "waiting"
+   ]
+  },
+  "writes": true
+ },
+ "logistics.shipping_workbench": {
+  "errors": [],
+  "headers": {
+   "command": "expedicao"
+  },
+  "params": {},
+  "result": {
+   "keys": [
+    "counts"
+   ]
+  },
+  "writes": false
+ },
+ "logistics.transfer": {
+  "errors": [
+   "INVALID_ITEMS",
+   "INVALID_PARAMETER",
+   "INVALID_STATE",
+   "INVALID_VALUE",
+   "INVALID_WAREHOUSE",
+   "TRANSFER_NOT_FOUND"
+  ],
+  "headers": {
+   "command": "transferir",
+   "exposed": "yes"
+  },
+  "params": {
+   "action": {
+    "choices": [
+     "create",
+     "dispatch",
+     "receive",
+     "ship"
+    ],
+    "default": "ship",
+    "required": false,
+    "type": "str"
+   },
+   "from_wh": {
+    "required": false,
+    "type": "str"
+   },
+   "items": {
+    "required": false,
+    "type": "list"
+   },
+   "notes": {
+    "required": false,
+    "type": "str"
+   },
+   "number": {
+    "required": false,
+    "type": "int"
+   },
+   "received": {
+    "required": false,
+    "type": "list"
+   },
+   "to_wh": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "divergences",
+    "number",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "master.delete": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "entity": {
+    "required": true,
+    "type": "str"
+   },
+   "key": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "deleted",
+    "key"
+   ]
+  },
+  "writes": true
+ },
+ "master.describe": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "entity": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "entities",
+    "groups",
+    "routes"
+   ]
+  },
+  "writes": false
+ },
+ "master.duplicates": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "entity": {
+    "required": true,
+    "type": "str"
+   },
+   "key": {
+    "required": false,
+    "type": "str"
+   },
+   "values": {
+    "required": false,
+    "type": "dict"
+   }
+  },
+  "result": {
+   "keys": [
+    "candidates"
+   ]
+  },
+  "writes": false
+ },
+ "master.export": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "active": {
+    "choices": [
+     "all",
+     "false",
+     "true"
+    ],
+    "default": "true",
+    "required": false,
+    "type": "str"
+   },
+   "entity": {
+    "required": true,
+    "type": "str"
+   },
+   "q": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "content",
+    "filename",
+    "rows"
+   ]
+  },
+  "writes": false
+ },
+ "master.get": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "entity": {
+    "required": true,
+    "type": "str"
+   },
+   "key": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "active",
+    "entity",
+    "id",
+    "key",
+    "pending",
+    "tabs",
+    "title",
+    "titles",
+    "values",
+    "version"
+   ]
+  },
+  "writes": false
+ },
+ "master.history": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "entity": {
+    "required": true,
+    "type": "str"
+   },
+   "key": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "changes",
+    "entity",
+    "key",
+    "watch_key"
+   ]
+  },
+  "writes": false
+ },
+ "master.import": {
+  "errors": [
+   "INVALID_PARAMETER",
+   "TOO_LARGE"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "confirm": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "content": {
+    "required": true,
+    "type": "str"
+   },
+   "entity": {
+    "required": true,
+    "type": "str"
+   },
+   "mapping": {
+    "required": false,
+    "type": "dict"
+   }
+  },
+  "result": {
+   "keys": [
+    "columns",
+    "confirmed",
+    "entity",
+    "error",
+    "errors",
+    "new",
+    "same",
+    "update"
+   ]
+  },
+  "writes": true
+ },
+ "master.lookup": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "by": {
+    "choices": [
+     "id",
+     "key"
+    ],
+    "default": "key",
+    "required": false,
+    "type": "str"
+   },
+   "entity": {
+    "required": true,
+    "type": "str"
+   },
+   "field": {
+    "required": false,
+    "type": "str"
+   },
+   "of": {
+    "required": false,
+    "type": "str"
+   },
+   "q": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "rows": [
+    "label",
+    "value"
+   ]
+  },
+  "writes": false
+ },
+ "master.merge": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes",
+   "role": "admin"
+  },
+  "params": {
+   "drop": {
+    "required": true,
+    "type": "str"
+   },
+   "entity": {
+    "required": true,
+    "type": "str"
+   },
+   "keep": {
+    "required": true,
+    "type": "str"
+   },
+   "reason": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "dropped",
+    "kept",
+    "moved"
+   ]
+  },
+  "writes": true
+ },
+ "master.quality": {
+  "errors": [],
+  "headers": {
+   "command": "qualidade_cadastros",
+   "exposed": "yes"
+  },
+  "params": {
+   "entity": {
+    "required": false,
+    "type": "str"
+   },
+   "indicator": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "entities",
+    "entity",
+    "indicator",
+    "pending",
+    "rows"
+   ]
+  },
+  "writes": false
+ },
+ "master.requests": {
+  "errors": [
+   "FORBIDDEN",
+   "INVALID_PARAMETER",
+   "NOT_FOUND",
+   "SELF_APPROVAL"
+  ],
+  "headers": {
+   "command": "aprovar_cadastros",
+   "exposed": "yes"
+  },
+  "params": {
+   "decision": {
+    "choices": [
+     "approve",
+     "cancel",
+     "reject"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "id": {
+    "required": false,
+    "type": "int"
+   },
+   "reason": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "id",
+    "pending",
+    "record",
+    "rows",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "master.save": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "confirm_duplicate": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "entity": {
+    "required": true,
+    "type": "str"
+   },
+   "key": {
+    "required": false,
+    "type": "str"
+   },
+   "reason": {
+    "required": false,
+    "type": "str"
+   },
+   "tabs": {
+    "required": false,
+    "type": "dict"
+   },
+   "values": {
+    "required": false,
+    "type": "dict"
+   },
+   "version": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "active",
+    "entity",
+    "id",
+    "key",
+    "message",
+    "pending",
+    "tabs",
+    "title",
+    "titles",
+    "values",
+    "version"
+   ]
+  },
+  "writes": true
+ },
+ "master.search": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "active": {
+    "choices": [
+     "all",
+     "false",
+     "true"
+    ],
+    "default": "true",
+    "required": false,
+    "type": "str"
+   },
+   "entity": {
+    "required": true,
+    "type": "str"
+   },
+   "filters": {
+    "required": false,
+    "type": "dict"
+   },
+   "limit": {
+    "default": 50,
+    "required": false,
+    "type": "int"
+   },
+   "offset": {
+    "default": 0,
+    "required": false,
+    "type": "int"
+   },
+   "q": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "columns",
+    "entity",
+    "limit",
+    "offset",
+    "rows",
+    "total"
+   ]
+  },
+  "writes": false
+ },
+ "master.set_active": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "active": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "entity": {
+    "required": true,
+    "type": "str"
+   },
+   "keys": {
+    "required": true,
+    "type": "list"
+   }
+  },
+  "result": {
+   "keys": [
+    "changed"
+   ]
+  },
+  "writes": true
+ },
+ "master.settings": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes",
+   "role": "admin"
+  },
+  "params": {
+   "approval": {
+    "required": false,
+    "type": "bool"
+   },
+   "entity": {
+    "required": false,
+    "type": "str"
+   },
+   "field": {
+    "required": false,
+    "type": "dict"
+   }
+  },
+  "result": {
+   "keys": [
+    "custom_fields",
+    "documents",
+    "policies"
+   ]
+  },
+  "writes": true
+ },
+ "master.usage": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "entity": {
+    "required": true,
+    "type": "str"
+   },
+   "key": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "entity",
+    "key",
+    "used"
+   ]
+  },
+  "writes": false
+ },
+ "pricing.adjust": {
+  "errors": [
+   "INVALID_PARAMETER",
+   "NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "accept_changes": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "item_group": {
+    "required": false,
+    "type": "str"
+   },
+   "items": {
+    "required": false,
+    "type": "list"
+   },
+   "pct": {
+    "required": true,
+    "type": "decimal"
+   },
+   "price_list": {
+    "required": false,
+    "type": "str"
+   },
+   "reason": {
+    "required": true,
+    "type": "str"
+   },
+   "round_to": {
+    "default": "0.01",
+    "required": false,
+    "type": "decimal"
+   },
+   "valid_from": {
+    "required": true,
+    "type": "date"
+   }
+  },
+  "result": {
+   "keys": [
+    "batch",
+    "cases",
+    "four_eyes",
+    "items",
+    "rules",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "pricing.approve_batch": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "approve": {
+    "default": true,
+    "required": false,
+    "type": "bool"
+   },
+   "batch": {
+    "required": true,
+    "type": "str"
+   },
+   "reason": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "batch",
+    "rules",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "pricing.calculate": {
+  "errors": [],
+  "headers": {
+   "command": "preco",
+   "exposed": "yes",
+   "read_only": "yes"
+  },
+  "params": {
+   "channel": {
+    "required": false,
+    "type": "str"
+   },
+   "customer": {
+    "required": true,
+    "type": "int"
+   },
+   "date": {
+    "required": false,
+    "type": "date"
+   },
+   "items": {
+    "required": true,
+    "type": "list"
+   },
+   "payment_term": {
+    "required": false,
+    "type": "str"
+   },
+   "price_list": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "data_version",
+    "date",
+    "informed",
+    "lines",
+    "scheme",
+    "subtotal"
+   ]
+  },
+  "writes": true
+ },
+ "pricing.delete_test_case": {
+  "errors": [
+   "FORBIDDEN",
+   "NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "id": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "name",
+    "removed"
+   ]
+  },
+  "writes": true
+ },
+ "pricing.explain": {
+  "errors": [],
+  "headers": {
+   "command": "qualpreco",
+   "exposed": "yes",
+   "read_only": "yes"
+  },
+  "params": {
+   "channel": {
+    "required": false,
+    "type": "str"
+   },
+   "customer": {
+    "required": true,
+    "type": "int"
+   },
+   "date": {
+    "required": false,
+    "type": "date"
+   },
+   "items": {
+    "required": true,
+    "type": "list"
+   },
+   "payment_term": {
+    "required": false,
+    "type": "str"
+   },
+   "price_list": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "date",
+    "lines",
+    "scheme"
+   ]
+  },
+  "writes": true
+ },
+ "pricing.import_prices": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "accept_changes": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "content": {
+    "required": true,
+    "type": "str"
+   },
+   "price_list": {
+    "required": false,
+    "type": "str"
+   },
+   "reason": {
+    "required": true,
+    "type": "str"
+   },
+   "valid_from": {
+    "required": true,
+    "type": "date"
+   }
+  },
+  "result": {
+   "keys": [
+    "batch",
+    "cases",
+    "four_eyes",
+    "items",
+    "rules",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "pricing.price_list": {
+  "errors": [],
+  "headers": {
+   "command": "tabelapreco",
+   "exposed": "yes",
+   "read_only": "yes"
+  },
+  "params": {
+   "date": {
+    "required": false,
+    "type": "date"
+   },
+   "item_group": {
+    "required": false,
+    "type": "str"
+   },
+   "price_list": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "csv",
+    "items",
+    "pending"
+   ]
+  },
+  "writes": false
+ },
+ "pricing.run_tests": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes",
+   "read_only": "yes"
+  },
+  "params": {},
+  "result": {
+   "keys": [
+    "cases",
+    "failed"
+   ]
+  },
+  "writes": false
+ },
+ "pricing.save_rule": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "accept_changes": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "brackets": {
+    "required": false,
+    "type": "list"
+   },
+   "channel": {
+    "required": false,
+    "type": "str"
+   },
+   "component": {
+    "choices": [
+     "customer_discount",
+     "freight",
+     "item_discount",
+     "list_price",
+     "quantity_discount"
+    ],
+    "required": true,
+    "type": "str"
+   },
+   "customer": {
+    "required": false,
+    "type": "int"
+   },
+   "customer_group": {
+    "required": false,
+    "type": "str"
+   },
+   "formula": {
+    "required": false,
+    "type": "str"
+   },
+   "item": {
+    "required": false,
+    "type": "str"
+   },
+   "item_group": {
+    "required": false,
+    "type": "str"
+   },
+   "max_qty": {
+    "required": false,
+    "type": "decimal"
+   },
+   "min_qty": {
+    "required": false,
+    "type": "decimal"
+   },
+   "name": {
+    "required": true,
+    "type": "str"
+   },
+   "price_list": {
+    "required": false,
+    "type": "str"
+   },
+   "reason": {
+    "required": true,
+    "type": "str"
+   },
+   "region": {
+    "required": false,
+    "type": "str"
+   },
+   "valid_from": {
+    "required": true,
+    "type": "date"
+   },
+   "valid_to": {
+    "required": false,
+    "type": "date"
+   },
+   "value": {
+    "required": false,
+    "type": "decimal"
+   }
+  },
+  "result": {
+   "keys": [
+    "batch",
+    "cases",
+    "four_eyes",
+    "rules",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "pricing.save_test_case": {
+  "errors": [
+   "FORBIDDEN"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "customer": {
+    "required": true,
+    "type": "int"
+   },
+   "date": {
+    "required": false,
+    "type": "date"
+   },
+   "expected_total": {
+    "required": false,
+    "type": "decimal"
+   },
+   "items": {
+    "required": true,
+    "type": "list"
+   },
+   "name": {
+    "required": true,
+    "type": "str"
+   },
+   "payment_term": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "calculated",
+    "expected",
+    "id"
+   ]
+  },
+  "writes": true
+ },
+ "production.approve_suggestions": {
+  "errors": [
+   "NOTHING_TO_APPROVE"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "ids": {
+    "required": false,
+    "type": "list"
+   },
+   "scenario": {
+    "default": "principal",
+    "required": false,
+    "type": "str"
+   },
+   "warehouse": {
+    "default": "CENTRAL",
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "orders",
+    "requests"
+   ]
+  },
+  "writes": true
+ },
+ "production.cancel_order": {
+  "errors": [
+   "ORDER_IN_USE"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "order": {
+    "required": true,
+    "type": "int"
+   },
+   "reason": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "order",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "production.capacity_load": {
+  "errors": [],
+  "headers": {
+   "command": "carga",
+   "exposed": "yes"
+  },
+  "params": {
+   "resource": {
+    "required": false,
+    "type": "str"
+   },
+   "weeks": {
+    "default": 8,
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "load",
+    "moves"
+   ]
+  },
+  "writes": false
+ },
+ "production.close_order": {
+  "errors": [
+   "INVALID_STATE"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "order": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "actual_cost",
+    "components",
+    "hours_cost",
+    "order",
+    "std_cost",
+    "unit_cost",
+    "variance"
+   ]
+  },
+  "writes": true
+ },
+ "production.create_order": {
+  "errors": [
+   "INVALID_DATE",
+   "INVALID_VALUE",
+   "PROJECT_NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "due_date": {
+    "required": true,
+    "type": "date"
+   },
+   "priority": {
+    "default": 5,
+    "required": false,
+    "type": "int"
+   },
+   "product": {
+    "required": true,
+    "type": "str"
+   },
+   "project": {
+    "required": false,
+    "type": "str"
+   },
+   "quantity": {
+    "required": true,
+    "type": "decimal"
+   },
+   "start_date": {
+    "required": false,
+    "type": "date"
+   },
+   "suggestion": {
+    "required": false,
+    "type": "int"
+   },
+   "warehouse": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "components",
+    "operations",
+    "order",
+    "start_date",
+    "std_cost"
+   ]
+  },
+  "writes": true
+ },
+ "production.deliver": {
+  "errors": [
+   "INVALID_STATE",
+   "INVALID_VALUE"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "complete": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "good_qty": {
+    "required": true,
+    "type": "decimal"
+   },
+   "order": {
+    "required": true,
+    "type": "int"
+   },
+   "scrap_qty": {
+    "default": 0,
+    "required": false,
+    "type": "decimal"
+   }
+  },
+  "result": {
+   "keys": [
+    "good_qty",
+    "order",
+    "scrap_qty",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "production.forecast_plan": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "product": {
+    "required": false,
+    "type": "str"
+   },
+   "start": {
+    "required": false,
+    "type": "date"
+   },
+   "weeks": {
+    "default": 12,
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "items",
+    "weeks"
+   ]
+  },
+  "writes": false
+ },
+ "production.issue_components": {
+  "errors": [
+   "INSUFFICIENT_STOCK",
+   "INVALID_STATE",
+   "LINE_NOT_FOUND",
+   "NOTHING_TO_ISSUE"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "lines": {
+    "required": false,
+    "type": "list"
+   },
+   "order": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "lines",
+    "order",
+    "value"
+   ]
+  },
+  "writes": true
+ },
+ "production.lookup": {
+  "errors": [],
+  "headers": {},
+  "params": {
+   "kind": {
+    "choices": [
+     "made",
+     "orders",
+     "products",
+     "resources",
+     "warehouses"
+    ],
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "rows": [
+    "label",
+    "value"
+   ]
+  },
+  "writes": false
+ },
+ "production.plan": {
+  "errors": [],
+  "headers": {
+   "command": "mrp",
+   "exposed": "yes"
+  },
+  "params": {
+   "horizon_weeks": {
+    "default": 12,
+    "required": false,
+    "type": "int"
+   },
+   "scenario": {
+    "default": "principal",
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "run",
+    "suggestions"
+   ]
+  },
+  "writes": true
+ },
+ "production.release_order": {
+  "errors": [
+   "INVALID_STATE"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "order": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "order",
+    "shortages",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "production.report_operation": {
+  "errors": [
+   "INVALID_STATE",
+   "INVALID_VALUE",
+   "OPERATION_NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "good_qty": {
+    "default": 0,
+    "required": false,
+    "type": "decimal"
+   },
+   "hours": {
+    "required": true,
+    "type": "decimal"
+   },
+   "order": {
+    "required": true,
+    "type": "int"
+   },
+   "scrap_qty": {
+    "default": 0,
+    "required": false,
+    "type": "decimal"
+   },
+   "seq": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "cost",
+    "order",
+    "seq"
+   ]
+  },
+  "writes": true
+ },
+ "production.save_forecast": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "product": {
+    "required": true,
+    "type": "str"
+   },
+   "weeks": {
+    "required": true,
+    "type": "list"
+   }
+  },
+  "result": {
+   "keys": [
+    "product",
+    "weeks"
+   ]
+  },
+  "writes": true
+ },
+ "production.save_forecast_plan": {
+  "errors": [
+   "CONFLICT",
+   "INVALID_PARAMETER"
+  ],
+  "headers": {},
+  "params": {
+   "changes": {
+    "required": true,
+    "type": "list"
+   },
+   "product": {
+    "required": false,
+    "type": "str"
+   },
+   "start": {
+    "required": true,
+    "type": "date"
+   },
+   "version": {
+    "required": false,
+    "type": "str"
+   },
+   "weeks": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "removed",
+    "saved",
+    "version"
+   ]
+  },
+  "writes": true
+ },
+ "production.save_item_plan": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "lead_time_days": {
+    "default": 0,
+    "required": false,
+    "type": "int"
+   },
+   "lot_min": {
+    "default": 0,
+    "required": false,
+    "type": "decimal"
+   },
+   "lot_multiple": {
+    "default": 0,
+    "required": false,
+    "type": "decimal"
+   },
+   "make_or_buy": {
+    "choices": [
+     "buy",
+     "make"
+    ],
+    "default": "buy",
+    "required": false,
+    "type": "str"
+   },
+   "product": {
+    "required": true,
+    "type": "str"
+   },
+   "safety_stock": {
+    "default": 0,
+    "required": false,
+    "type": "decimal"
+   },
+   "standard_cost": {
+    "required": false,
+    "type": "decimal"
+   },
+   "warehouse": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "product"
+   ]
+  },
+  "writes": true
+ },
+ "production.save_resource": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "active": {
+    "default": true,
+    "required": false,
+    "type": "bool"
+   },
+   "code": {
+    "required": true,
+    "type": "str"
+   },
+   "cost_per_hour": {
+    "default": 0,
+    "required": false,
+    "type": "decimal"
+   },
+   "daily_hours": {
+    "default": 8,
+    "required": false,
+    "type": "decimal"
+   },
+   "efficiency_pct": {
+    "default": 100,
+    "required": false,
+    "type": "decimal"
+   },
+   "exceptions": {
+    "required": false,
+    "type": "list"
+   },
+   "fuel": {
+    "required": false,
+    "type": "str"
+   },
+   "fuel_l_per_h": {
+    "required": false,
+    "type": "decimal"
+   },
+   "kind": {
+    "choices": [
+     "bench",
+     "line",
+     "machine",
+     "people"
+    ],
+    "default": "bench",
+    "required": false,
+    "type": "str"
+   },
+   "name": {
+    "required": true,
+    "type": "str"
+   },
+   "power_kw": {
+    "required": false,
+    "type": "decimal"
+   },
+   "profile": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "code"
+   ]
+  },
+  "writes": true
+ },
+ "production.save_routing": {
+  "errors": [
+   "INVALID_OPERATIONS",
+   "RESOURCE_NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "operations": {
+    "required": true,
+    "type": "list"
+   },
+   "product": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "operations",
+    "product",
+    "version"
+   ]
+  },
+  "writes": true
+ },
+ "production.save_structure": {
+  "errors": [
+   "INVALID_LINES",
+   "STRUCTURE_CYCLE"
+  ],
+  "headers": {
+   "command": "estrutura",
+   "exposed": "yes"
+  },
+  "params": {
+   "lines": {
+    "required": true,
+    "type": "list"
+   },
+   "notes": {
+    "required": false,
+    "type": "str"
+   },
+   "product": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "lines",
+    "product",
+    "version"
+   ]
+  },
+  "writes": true
+ },
+ "production.service_capacity": {
+  "errors": [],
+  "headers": {
+   "command": "capacidade",
+   "exposed": "yes"
+  },
+  "params": {
+   "start": {
+    "required": false,
+    "type": "date"
+   },
+   "weeks": {
+    "default": 4,
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "overloaded"
+   ]
+  },
+  "writes": false
+ },
+ "production.workbench": {
+  "errors": [],
+  "headers": {
+   "command": "producao"
+  },
+  "params": {},
+  "result": {
+   "keys": [
+    "counts"
+   ]
+  },
+  "writes": false
+ },
+ "projects.allocate": {
+  "errors": [
+   "ALLOCATION_NOT_FOUND",
+   "EMPLOYEE_NOT_FOUND",
+   "INVALID_PARAMETER",
+   "PROFILE_NOT_FOUND"
+  ],
+  "headers": {
+   "command": "alocar",
+   "exposed": "yes"
+  },
+  "params": {
+   "activity": {
+    "required": true,
+    "type": "str"
+   },
+   "distribute": {
+    "required": false,
+    "type": "bool"
+   },
+   "employee": {
+    "required": false,
+    "type": "int"
+   },
+   "hours": {
+    "required": false,
+    "type": "decimal"
+   },
+   "profile": {
+    "required": false,
+    "type": "str"
+   },
+   "project": {
+    "required": true,
+    "type": "str"
+   },
+   "replace_profile": {
+    "required": false,
+    "type": "str"
+   },
+   "week": {
+    "required": false,
+    "type": "date"
+   }
+  },
+  "result": {
+   "keys": [
+    "activity",
+    "allocations",
+    "overallocation"
+   ]
+  },
+  "writes": true
+ },
+ "projects.allocation_board": {
+  "errors": [
+   "FORBIDDEN"
+  ],
+  "headers": {
+   "command": "alocacao"
+  },
+  "params": {
+   "profile": {
+    "required": false,
+    "type": "str"
+   },
+   "project": {
+    "required": false,
+    "type": "str"
+   },
+   "start": {
+    "required": false,
+    "type": "date"
+   },
+   "weeks": {
+    "default": 8,
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "overallocation",
+    "profile_demand",
+    "weeks"
+   ]
+  },
+  "writes": false
+ },
+ "projects.allocation_plan": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "project": {
+    "required": true,
+    "type": "str"
+   },
+   "start": {
+    "required": false,
+    "type": "date"
+   },
+   "weeks": {
+    "default": 8,
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "rows",
+    "version",
+    "weeks"
+   ]
+  },
+  "writes": false
+ },
+ "projects.apply_template": {
+  "errors": [
+   "TEMPLATE_NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "project": {
+    "required": true,
+    "type": "str"
+   },
+   "template": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "created",
+    "project"
+   ]
+  },
+  "writes": true
+ },
+ "projects.appropriate_labor": {
+  "errors": [
+   "CONCURRENT_RUN"
+  ],
+  "headers": {
+   "exposed": "yes",
+   "role": "admin"
+  },
+  "params": {
+   "execute": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "month": {
+    "required": true,
+    "type": "date"
+   }
+  },
+  "result": {
+   "keys": [
+    "month",
+    "preview",
+    "projects",
+    "total"
+   ]
+  },
+  "writes": true
+ },
+ "projects.approve_plan": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "low_margin_justification": {
+    "required": false,
+    "type": "str"
+   },
+   "project": {
+    "required": true,
+    "type": "str"
+   },
+   "reason": {
+    "default": "",
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "baseline",
+    "finish",
+    "project",
+    "projected_margin_pct",
+    "projected_profit",
+    "total_hours"
+   ]
+  },
+  "writes": true
+ },
+ "projects.approve_time": {
+  "errors": [
+   "REASON_REQUIRED"
+  ],
+  "headers": {
+   "command": "approve",
+   "exposed": "yes"
+  },
+  "params": {
+   "ids": {
+    "required": false,
+    "type": "list"
+   },
+   "project": {
+    "required": true,
+    "type": "str"
+   },
+   "reason": {
+    "required": false,
+    "type": "str"
+   },
+   "reject": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "through": {
+    "required": false,
+    "type": "date"
+   }
+  },
+  "result": {
+   "keys": [
+    "approved",
+    "hours",
+    "rejected"
+   ]
+  },
+  "writes": true
+ },
+ "projects.baselines": {
+  "errors": [],
+  "headers": {},
+  "params": {
+   "a": {
+    "required": false,
+    "type": "int"
+   },
+   "b": {
+    "required": false,
+    "type": "int"
+   },
+   "project": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "a",
+    "b",
+    "baselines",
+    "differences"
+   ]
+  },
+  "writes": false
+ },
+ "projects.cancel_invoice": {
+  "errors": [
+   "BILL_SETTLED",
+   "INVOICE_CANCELLED",
+   "INVOICE_NOT_FOUND",
+   "REASON_REQUIRED"
+  ],
+  "headers": {
+   "command": "cancelinvoice",
+   "exposed": "yes"
+  },
+  "params": {
+   "number": {
+    "required": true,
+    "type": "int"
+   },
+   "reason": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "number",
+    "reversal_entry",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "projects.client_approvals": {
+  "errors": [
+   "CHANGE_NOT_FOUND",
+   "FORBIDDEN",
+   "INVALID_PARAMETER",
+   "INVALID_STATE",
+   "PROJECT_NOT_FOUND",
+   "TASK_NOT_FOUND"
+  ],
+  "headers": {
+   "command": "aprovacoes",
+   "portal": "yes"
+  },
+  "params": {
+   "action": {
+    "choices": [
+     "accept_deliverable",
+     "approve_change",
+     "list",
+     "reject_change",
+     "reject_deliverable"
+    ],
+    "default": "list",
+    "required": false,
+    "type": "str"
+   },
+   "activity": {
+    "required": false,
+    "type": "str"
+   },
+   "comment": {
+    "required": false,
+    "type": "str"
+   },
+   "customer": {
+    "required": false,
+    "type": "int"
+   },
+   "number": {
+    "required": false,
+    "type": "int"
+   },
+   "project": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "activity",
+    "changes",
+    "decision",
+    "deliverables",
+    "milestones_completed",
+    "number",
+    "project",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "projects.complete_milestone": {
+  "errors": [
+   "MILESTONE_LOCKED",
+   "MILESTONE_NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "completed_on": {
+    "required": false,
+    "type": "date"
+   },
+   "id": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "id",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "projects.dashboard": {
+  "errors": [],
+  "headers": {
+   "command": "projects"
+  },
+  "params": {
+   "project": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "value": "o painel dos projetos"
+  },
+  "writes": false
+ },
+ "projects.delete_time_entry": {
+  "errors": [
+   "ENTRY_LOCKED",
+   "ENTRY_NOT_FOUND",
+   "FORBIDDEN"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "id": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "deleted",
+    "id"
+   ]
+  },
+  "writes": true
+ },
+ "projects.invoice_all": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes",
+   "role": "admin"
+  },
+  "params": {
+   "through": {
+    "required": false,
+    "type": "date"
+   }
+  },
+  "result": {
+   "keys": [
+    "failed",
+    "invoiced",
+    "through"
+   ]
+  },
+  "writes": true
+ },
+ "projects.invoice_project": {
+  "errors": [
+   "NET_NOT_POSITIVE",
+   "NOTHING_TO_INVOICE"
+  ],
+  "headers": {
+   "command": "invoiceproject",
+   "exposed": "yes"
+  },
+  "params": {
+   "payment_days": {
+    "default": 30,
+    "required": false,
+    "type": "int"
+   },
+   "project": {
+    "required": true,
+    "type": "str"
+   },
+   "through": {
+    "required": false,
+    "type": "date"
+   }
+  },
+  "result": {
+   "keys": [
+    "bill",
+    "company_fields",
+    "entry",
+    "lines",
+    "net_amount",
+    "number",
+    "pdf",
+    "service_tax",
+    "tax_calculation",
+    "taxes",
+    "total",
+    "withheld"
+   ]
+  },
+  "writes": true
+ },
+ "projects.log_time": {
+  "errors": [
+   "DAILY_LIMIT",
+   "EMPLOYEE_NOT_LINKED",
+   "ENTRY_LOCKED",
+   "FORBIDDEN",
+   "INVALID_DATE",
+   "INVALID_DESCRIPTION",
+   "INVALID_HOURS",
+   "NOT_A_MEMBER",
+   "TASK_NOT_FOUND"
+  ],
+  "headers": {
+   "command": "logtime",
+   "exposed": "yes"
+  },
+  "params": {
+   "description": {
+    "required": true,
+    "type": "str"
+   },
+   "employee": {
+    "required": false,
+    "type": "int"
+   },
+   "entry_date": {
+    "required": false,
+    "type": "date"
+   },
+   "hours": {
+    "required": true,
+    "type": "decimal"
+   },
+   "id": {
+    "required": false,
+    "type": "int"
+   },
+   "project": {
+    "required": true,
+    "type": "str"
+   },
+   "task": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "id",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "projects.lookup": {
+  "errors": [],
+  "headers": {},
+  "params": {
+   "kind": {
+    "choices": [
+     "activities",
+     "employees",
+     "phases",
+     "profiles",
+     "projects",
+     "templates"
+    ],
+    "required": true,
+    "type": "str"
+   },
+   "project": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "rows": [
+    "label",
+    "value"
+   ]
+  },
+  "writes": false
+ },
+ "projects.my_projects": {
+  "errors": [
+   "FORBIDDEN",
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "command": "meusprojetos",
+   "portal": "yes"
+  },
+  "params": {
+   "customer": {
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "projects",
+    "reports"
+   ]
+  },
+  "writes": false
+ },
+ "projects.my_week": {
+  "errors": [
+   "EMPLOYEE_NOT_LINKED"
+  ],
+  "headers": {
+   "command": "semana"
+  },
+  "params": {
+   "week": {
+    "required": false,
+    "type": "date"
+   }
+  },
+  "result": {
+   "keys": [
+    "activities",
+    "allocated",
+    "capacity",
+    "logged",
+    "week"
+   ]
+  },
+  "writes": false
+ },
+ "projects.portfolio": {
+  "errors": [],
+  "headers": {
+   "command": "portfolio"
+  },
+  "params": {
+   "status": {
+    "choices": [
+     "active",
+     "all",
+     "proposal"
+    ],
+    "default": "active",
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "value": "a carteira de projetos"
+  },
+  "writes": false
+ },
+ "projects.post_expense": {
+  "errors": [
+   "INSUFFICIENT_STOCK",
+   "INVALID_KIND",
+   "INVALID_VALUE",
+   "PRODUCT_NOT_FOUND",
+   "PROJECT_INACTIVE",
+   "WAREHOUSE_NOT_FOUND"
+  ],
+  "headers": {
+   "command": "expense",
+   "exposed": "yes"
+  },
+  "params": {
+   "description": {
+    "required": true,
+    "type": "str"
+   },
+   "expense_date": {
+    "required": false,
+    "type": "date"
+   },
+   "kind": {
+    "choices": [
+     "component",
+     "other",
+     "pcb",
+     "subcontract",
+     "supplies",
+     "travel"
+    ],
+    "required": true,
+    "type": "str"
+   },
+   "markup_pct": {
+    "default": 0,
+    "required": false,
+    "type": "decimal"
+   },
+   "product": {
+    "required": false,
+    "type": "str"
+   },
+   "project": {
+    "required": true,
+    "type": "str"
+   },
+   "quantity": {
+    "default": 1,
+    "required": false,
+    "type": "decimal"
+   },
+   "rebillable": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "supplier": {
+    "required": false,
+    "type": "int"
+   },
+   "unit_cost": {
+    "required": false,
+    "type": "decimal"
+   },
+   "warehouse": {
+    "default": "LAB",
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "bill",
+    "id",
+    "stock_movement"
+   ]
+  },
+  "writes": true
+ },
+ "projects.projection": {
+  "errors": [],
+  "headers": {
+   "command": "viabilidade",
+   "exposed": "yes"
+  },
+  "params": {
+   "cost_pct": {
+    "required": false,
+    "type": "decimal"
+   },
+   "delay_weeks": {
+    "required": false,
+    "type": "int"
+   },
+   "hours_pct": {
+    "required": false,
+    "type": "decimal"
+   },
+   "project": {
+    "required": true,
+    "type": "str"
+   },
+   "rate_pct": {
+    "required": false,
+    "type": "decimal"
+   }
+  },
+  "result": {
+   "keys": [
+    "base",
+    "scenarios"
+   ]
+  },
+  "writes": false
+ },
+ "projects.save_activity": {
+  "errors": [
+   "EMPLOYEE_NOT_FOUND",
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "acceptance_criteria": {
+    "required": false,
+    "type": "str"
+   },
+   "active": {
+    "required": false,
+    "type": "bool"
+   },
+   "billable": {
+    "required": false,
+    "type": "bool"
+   },
+   "client_visible": {
+    "required": false,
+    "type": "bool"
+   },
+   "code": {
+    "required": true,
+    "type": "str"
+   },
+   "deliverable": {
+    "required": false,
+    "type": "str"
+   },
+   "duration_days": {
+    "required": false,
+    "type": "int"
+   },
+   "kind": {
+    "choices": [
+     "activity",
+     "phase"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "name": {
+    "required": false,
+    "type": "str"
+   },
+   "owner": {
+    "required": false,
+    "type": "int"
+   },
+   "phase": {
+    "required": false,
+    "type": "str"
+   },
+   "planned_finish": {
+    "required": false,
+    "type": "date"
+   },
+   "planned_hours": {
+    "required": false,
+    "type": "decimal"
+   },
+   "planned_start": {
+    "required": false,
+    "type": "date"
+   },
+   "predecessors": {
+    "default": null,
+    "required": false,
+    "type": "list"
+   },
+   "profile": {
+    "required": false,
+    "type": "str"
+   },
+   "project": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "code",
+    "created",
+    "id",
+    "project"
+   ]
+  },
+  "writes": true
+ },
+ "projects.save_allocation_plan": {
+  "errors": [
+   "CONFLICT",
+   "INVALID_PARAMETER"
+  ],
+  "headers": {},
+  "params": {
+   "changes": {
+    "required": true,
+    "type": "list"
+   },
+   "project": {
+    "required": true,
+    "type": "str"
+   },
+   "start": {
+    "required": true,
+    "type": "date"
+   },
+   "version": {
+    "required": false,
+    "type": "str"
+   },
+   "weeks": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "saved",
+    "version"
+   ]
+  },
+  "writes": true
+ },
+ "projects.save_availability": {
+  "errors": [
+   "EMPLOYEE_NOT_FOUND",
+   "EMPLOYEE_NOT_LINKED",
+   "FORBIDDEN",
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "absence_from": {
+    "required": false,
+    "type": "date"
+   },
+   "absence_to": {
+    "required": false,
+    "type": "date"
+   },
+   "employee": {
+    "required": false,
+    "type": "int"
+   },
+   "kind": {
+    "choices": [
+     "leave",
+     "other",
+     "training",
+     "vacation"
+    ],
+    "default": "vacation",
+    "required": false,
+    "type": "str"
+   },
+   "remove_absence": {
+    "required": false,
+    "type": "int"
+   },
+   "weekly_hours": {
+    "required": false,
+    "type": "decimal"
+   }
+  },
+  "result": {
+   "keys": [
+    "absences",
+    "employee"
+   ]
+  },
+  "writes": true
+ },
+ "projects.save_employee": {
+  "errors": [
+   "EMPLOYEE_NOT_FOUND",
+   "PROFILE_NOT_FOUND"
+  ],
+  "headers": {
+   "command": "employee",
+   "exposed": "yes"
+  },
+  "params": {
+   "active": {
+    "default": true,
+    "required": false,
+    "type": "bool"
+   },
+   "hourly_cost": {
+    "default": 0,
+    "required": false,
+    "type": "decimal"
+   },
+   "id": {
+    "required": false,
+    "type": "int"
+   },
+   "name": {
+    "required": true,
+    "type": "str"
+   },
+   "profile": {
+    "required": true,
+    "type": "str"
+   },
+   "tax_id": {
+    "required": false,
+    "type": "str"
+   },
+   "username": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "created",
+    "id"
+   ]
+  },
+  "writes": true
+ },
+ "projects.save_milestone": {
+  "errors": [
+   "INVALID_VALUE",
+   "MILESTONE_LOCKED",
+   "TASK_NOT_FOUND"
+  ],
+  "headers": {
+   "command": "milestone",
+   "exposed": "yes"
+  },
+  "params": {
+   "activity": {
+    "required": false,
+    "type": "str"
+   },
+   "amount": {
+    "required": true,
+    "type": "decimal"
+   },
+   "description": {
+    "required": true,
+    "type": "str"
+   },
+   "due_date": {
+    "required": false,
+    "type": "date"
+   },
+   "id": {
+    "required": false,
+    "type": "int"
+   },
+   "project": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "id"
+   ]
+  },
+  "writes": true
+ },
+ "projects.save_planned_expense": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "amount": {
+    "required": false,
+    "type": "decimal"
+   },
+   "description": {
+    "required": false,
+    "type": "str"
+   },
+   "expected_date": {
+    "required": false,
+    "type": "date"
+   },
+   "id": {
+    "required": false,
+    "type": "int"
+   },
+   "kind": {
+    "choices": [
+     "component",
+     "other",
+     "pcb",
+     "software",
+     "subcontract",
+     "supplies",
+     "travel"
+    ],
+    "default": "other",
+    "required": false,
+    "type": "str"
+   },
+   "markup_pct": {
+    "default": 0,
+    "required": false,
+    "type": "decimal"
+   },
+   "monthly": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "project": {
+    "required": true,
+    "type": "str"
+   },
+   "rebillable": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "remove": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   }
+  },
+  "result": {
+   "keys": [
+    "id",
+    "removed"
+   ]
+  },
+  "writes": true
+ },
+ "projects.save_policy": {
+  "errors": [
+   "INVALID_PARAMETER",
+   "PROFILE_NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "min_margin_pct": {
+    "required": false,
+    "type": "decimal"
+   },
+   "optimistic_cost_pct": {
+    "required": false,
+    "type": "decimal"
+   },
+   "optimistic_delay_weeks": {
+    "required": false,
+    "type": "int"
+   },
+   "optimistic_hours_pct": {
+    "required": false,
+    "type": "decimal"
+   },
+   "optimistic_rate_pct": {
+    "required": false,
+    "type": "decimal"
+   },
+   "overhead_pct": {
+    "required": false,
+    "type": "decimal"
+   },
+   "pessimistic_cost_pct": {
+    "required": false,
+    "type": "decimal"
+   },
+   "pessimistic_delay_weeks": {
+    "required": false,
+    "type": "int"
+   },
+   "pessimistic_hours_pct": {
+    "required": false,
+    "type": "decimal"
+   },
+   "pessimistic_rate_pct": {
+    "required": false,
+    "type": "decimal"
+   },
+   "profile_costs": {
+    "required": false,
+    "type": "dict"
+   },
+   "target_margin_pct": {
+    "required": false,
+    "type": "decimal"
+   }
+  },
+  "result": {
+   "keys": [
+    "min_margin_pct",
+    "optimistic_cost_pct",
+    "optimistic_delay_weeks",
+    "optimistic_hours_pct",
+    "optimistic_rate_pct",
+    "overhead_pct",
+    "pessimistic_cost_pct",
+    "pessimistic_delay_weeks",
+    "pessimistic_hours_pct",
+    "pessimistic_rate_pct",
+    "target_margin_pct"
+   ]
+  },
+  "writes": true
+ },
+ "projects.save_profile": {
+  "errors": [
+   "INVALID_VALUE"
+  ],
+  "headers": {
+   "command": "profile",
+   "exposed": "yes"
+  },
+  "params": {
+   "active": {
+    "default": true,
+    "required": false,
+    "type": "bool"
+   },
+   "code": {
+    "required": true,
+    "type": "str"
+   },
+   "description": {
+    "required": true,
+    "type": "str"
+   },
+   "hourly_rate": {
+    "required": true,
+    "type": "decimal"
+   }
+  },
+  "result": {
+   "keys": [
+    "code"
+   ]
+  },
+  "writes": true
+ },
+ "projects.save_project": {
+  "errors": [
+   "EMPLOYEE_NOT_FOUND",
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "command": "project",
+   "exposed": "yes"
+  },
+  "params": {
+   "billing": {
+    "choices": [
+     "fixed",
+     "hourly",
+     "mixed"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "budget_amount": {
+    "required": false,
+    "type": "decimal"
+   },
+   "budget_hours": {
+    "required": false,
+    "type": "decimal"
+   },
+   "code": {
+    "required": true,
+    "type": "str"
+   },
+   "cost_center": {
+    "required": false,
+    "type": "str"
+   },
+   "customer": {
+    "required": false,
+    "type": "int"
+   },
+   "description": {
+    "required": false,
+    "type": "str"
+   },
+   "due_date": {
+    "required": false,
+    "type": "date"
+   },
+   "manager": {
+    "required": false,
+    "type": "str"
+   },
+   "name": {
+    "required": false,
+    "type": "str"
+   },
+   "rates": {
+    "default": "{}",
+    "required": false,
+    "type": "dict"
+   },
+   "service_tax_rate": {
+    "required": false,
+    "type": "decimal"
+   },
+   "service_tax_withheld": {
+    "required": false,
+    "type": "bool"
+   },
+   "start_date": {
+    "required": false,
+    "type": "date"
+   },
+   "status": {
+    "choices": [
+     "active",
+     "closed",
+     "proposal",
+     "suspended"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "tasks": {
+    "default": [],
+    "required": false,
+    "type": "list"
+   },
+   "team": {
+    "default": [],
+    "required": false,
+    "type": "list"
+   }
+  },
+  "result": {
+   "keys": [
+    "code",
+    "created",
+    "id"
+   ]
+  },
+  "writes": true
+ },
+ "projects.save_risk": {
+  "errors": [
+   "FORBIDDEN",
+   "INVALID_PARAMETER",
+   "RISK_NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "action_plan": {
+    "required": false,
+    "type": "str"
+   },
+   "client_visible": {
+    "required": false,
+    "type": "bool"
+   },
+   "due_date": {
+    "required": false,
+    "type": "date"
+   },
+   "id": {
+    "required": false,
+    "type": "int"
+   },
+   "impact": {
+    "required": false,
+    "type": "int"
+   },
+   "kind": {
+    "choices": [
+     "issue",
+     "risk"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "owner": {
+    "required": false,
+    "type": "str"
+   },
+   "probability": {
+    "required": false,
+    "type": "int"
+   },
+   "project": {
+    "required": true,
+    "type": "str"
+   },
+   "status": {
+    "choices": [
+     "closed",
+     "mitigating",
+     "open"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "title": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "id"
+   ]
+  },
+  "writes": true
+ },
+ "projects.save_scenario": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "cost_pct": {
+    "default": 0,
+    "required": false,
+    "type": "decimal"
+   },
+   "delay_weeks": {
+    "default": 0,
+    "required": false,
+    "type": "int"
+   },
+   "hours_pct": {
+    "default": 0,
+    "required": false,
+    "type": "decimal"
+   },
+   "kind": {
+    "choices": [
+     "custom",
+     "optimistic",
+     "pessimistic"
+    ],
+    "default": "custom",
+    "required": false,
+    "type": "str"
+   },
+   "name": {
+    "required": false,
+    "type": "str"
+   },
+   "notes": {
+    "default": "",
+    "required": false,
+    "type": "str"
+   },
+   "project": {
+    "required": true,
+    "type": "str"
+   },
+   "rate_pct": {
+    "default": 0,
+    "required": false,
+    "type": "decimal"
+   },
+   "remove": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   }
+  },
+  "result": {
+   "keys": [
+    "kind",
+    "name",
+    "project",
+    "removed"
+   ]
+  },
+  "writes": true
+ },
+ "projects.save_template": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "code": {
+    "required": true,
+    "type": "str"
+   },
+   "description": {
+    "default": "",
+    "required": false,
+    "type": "str"
+   },
+   "items": {
+    "required": true,
+    "type": "list"
+   },
+   "name": {
+    "required": true,
+    "type": "str"
+   },
+   "service_kind": {
+    "default": "",
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "code",
+    "items"
+   ]
+  },
+  "writes": true
+ },
+ "projects.scope_change": {
+  "errors": [
+   "CHANGE_NOT_FOUND",
+   "INVALID_PARAMETER",
+   "INVALID_STATE"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "action": {
+    "choices": [
+     "approve_customer",
+     "approve_internal",
+     "estimate",
+     "reject",
+     "request"
+    ],
+    "required": true,
+    "type": "str"
+   },
+   "customer_approver": {
+    "required": false,
+    "type": "str"
+   },
+   "description": {
+    "required": false,
+    "type": "str"
+   },
+   "est_amount": {
+    "required": false,
+    "type": "decimal"
+   },
+   "est_days": {
+    "required": false,
+    "type": "int"
+   },
+   "est_hours": {
+    "required": false,
+    "type": "decimal"
+   },
+   "number": {
+    "required": false,
+    "type": "int"
+   },
+   "project": {
+    "required": true,
+    "type": "str"
+   },
+   "reason": {
+    "required": false,
+    "type": "str"
+   },
+   "title": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "baseline",
+    "milestone_id",
+    "number",
+    "project",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "projects.status_report": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "client_visible": {
+    "default": true,
+    "required": false,
+    "type": "bool"
+   },
+   "days": {
+    "default": 7,
+    "required": false,
+    "type": "int"
+   },
+   "project": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "value": "o relatório do projeto informado, ou a lista dos relatórios dos projetos"
+  },
+  "writes": true
+ },
+ "projects.time_report": {
+  "errors": [],
+  "headers": {
+   "command": "timereport",
+   "exposed": "yes"
+  },
+  "params": {
+   "approved_only": {
+    "default": true,
+    "required": false,
+    "type": "bool"
+   },
+   "end": {
+    "min": "{'field': 'start'}",
+    "required": false,
+    "type": "date"
+   },
+   "project": {
+    "required": true,
+    "type": "str"
+   },
+   "start": {
+    "required": false,
+    "type": "date"
+   }
+  },
+  "result": {
+   "keys": [
+    "end",
+    "entries",
+    "project",
+    "start",
+    "total_hours"
+   ]
+  },
+  "writes": false
+ },
+ "projects.update_progress": {
+  "errors": [
+   "FORBIDDEN",
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "activity": {
+    "required": true,
+    "type": "str"
+   },
+   "note": {
+    "required": false,
+    "type": "str"
+   },
+   "percent": {
+    "required": false,
+    "type": "decimal"
+   },
+   "project": {
+    "required": true,
+    "type": "str"
+   },
+   "status": {
+    "choices": [
+     "blocked",
+     "doing",
+     "done",
+     "review",
+     "todo"
+    ],
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "activity",
+    "percent",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "projects.workspace": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "command": "proj"
+  },
+  "params": {
+   "activity": {
+    "required": false,
+    "type": "str"
+   },
+   "project": {
+    "required": true,
+    "type": "str"
+   },
+   "view": {
+    "choices": [
+     "activity",
+     "allocation",
+     "billing",
+     "board",
+     "changes",
+     "gantt",
+     "overview",
+     "progress",
+     "reports",
+     "risks",
+     "structure",
+     "viability"
+    ],
+    "default": "overview",
+    "required": false,
+    "type": "str"
+   },
+   "weeks": {
+    "default": 6,
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "data",
+    "project",
+    "view"
+   ]
+  },
+  "writes": false
+ },
+ "sales.approve_price": {
+  "errors": [
+   "FORBIDDEN",
+   "FOUR_EYES",
+   "INVALID_PARAMETER",
+   "NOTHING_TO_APPROVE",
+   "ORDER_NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "approve": {
+    "default": true,
+    "required": false,
+    "type": "bool"
+   },
+   "number": {
+    "required": true,
+    "type": "int"
+   },
+   "reason": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "number",
+    "price_approval"
+   ]
+  },
+  "writes": true
+ },
+ "sales.cancel_invoice": {
+  "errors": [
+   "BILL_NOT_OPEN",
+   "CHARGE_PAID",
+   "INVALID_PARAMETER",
+   "INVALID_STATE",
+   "ORDER_NOT_FOUND"
+  ],
+  "headers": {
+   "command": "cancelar_fatura",
+   "exposed": "yes"
+  },
+  "params": {
+   "number": {
+    "required": true,
+    "type": "int"
+   },
+   "reason": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "bills_cancelled",
+    "order",
+    "stock_returned"
+   ]
+  },
+  "writes": true
+ },
+ "sales.cancel_order": {
+  "errors": [
+   "ORDER_NOT_FOUND",
+   "ORDER_NOT_OPEN"
+  ],
+  "headers": {
+   "command": "cancel",
+   "exposed": "yes"
+  },
+  "params": {
+   "number": {
+    "required": true,
+    "type": "int"
+   },
+   "simulate": {
+    "required": false,
+    "type": "bool"
+   }
+  },
+  "result": {
+   "keys": [
+    "effect",
+    "number",
+    "simulated",
+    "status",
+    "supply_cancelled",
+    "supply_kept"
+   ]
+  },
+  "writes": true
+ },
+ "sales.create_order": {
+  "errors": [
+   "CUSTOMER_NOT_FOUND",
+   "INSUFFICIENT_STOCK",
+   "INVALID_ITEMS",
+   "INVALID_VALUE",
+   "PRODUCT_NOT_FOUND",
+   "WAREHOUSE_NOT_FOUND"
+  ],
+  "headers": {
+   "command": "order",
+   "exposed": "yes"
+  },
+  "params": {
+   "cost_center": {
+    "required": false,
+    "type": "str"
+   },
+   "customer": {
+    "required": true,
+    "type": "int"
+   },
+   "fulfill": {
+    "choices": [
+     "refuse",
+     "transfer",
+     "warn"
+    ],
+    "default": "warn",
+    "required": false,
+    "type": "str"
+   },
+   "items": {
+    "required": true,
+    "type": "list"
+   },
+   "mode": {
+    "choices": [
+     "accept",
+     "by_item",
+     "hold",
+     "produce",
+     "purchase",
+     "refuse"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "notes": {
+    "required": false,
+    "type": "str"
+   },
+   "payment_term": {
+    "required": false,
+    "type": "str"
+   },
+   "simulate": {
+    "required": false,
+    "type": "bool"
+   },
+   "warehouse": {
+    "default": "CENTRAL",
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "company_fields",
+    "fulfillment",
+    "items",
+    "lines",
+    "number",
+    "payment_term",
+    "pricing",
+    "shortages",
+    "simulated",
+    "supply",
+    "total",
+    "transfers"
+   ]
+  },
+  "writes": true
+ },
+ "sales.fulfillment_policy": {
+  "errors": [
+   "INVALID_PARAMETER",
+   "NOT_FOUND",
+   "PRODUCT_NOT_FOUND"
+  ],
+  "headers": {
+   "role": "admin"
+  },
+  "params": {
+   "action": {
+    "choices": [
+     "policy",
+     "remove",
+     "rule",
+     "test"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "allowed_modes": {
+    "required": false,
+    "type": "list"
+   },
+   "auto_order_max": {
+    "required": false,
+    "type": "decimal"
+   },
+   "confirm_cancel": {
+    "required": false,
+    "type": "bool"
+   },
+   "customer": {
+    "required": false,
+    "type": "int"
+   },
+   "item_group": {
+    "required": false,
+    "type": "str"
+   },
+   "mode": {
+    "choices": [
+     "accept",
+     "by_item",
+     "hold",
+     "produce",
+     "purchase",
+     "refuse"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "note": {
+    "required": false,
+    "type": "str"
+   },
+   "product": {
+    "required": false,
+    "type": "str"
+   },
+   "rule": {
+    "required": false,
+    "type": "int"
+   },
+   "transfer_first": {
+    "required": false,
+    "type": "bool"
+   }
+  },
+  "result": {
+   "keys": [
+    "mode",
+    "policy",
+    "rules",
+    "source",
+    "transfer_first"
+   ]
+  },
+  "writes": true
+ },
+ "sales.indicator_shortages": {
+  "errors": [],
+  "headers": {},
+  "params": {},
+  "result": {
+   "keys": [
+    "status",
+    "text",
+    "value"
+   ]
+  },
+  "writes": false
+ },
+ "sales.invoice_order": {
+  "errors": [
+   "EMPTY_ORDER",
+   "INSUFFICIENT_STOCK",
+   "NET_NOT_POSITIVE",
+   "ORDER_HELD",
+   "ORDER_NOT_FOUND",
+   "ORDER_NOT_OPEN",
+   "PRICE_APPROVAL"
+  ],
+  "headers": {
+   "command": "invoice",
+   "exposed": "yes"
+  },
+  "params": {
+   "number": {
+    "required": true,
+    "type": "int"
+   },
+   "payment_days": {
+    "default": 30,
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "bill",
+    "bills",
+    "charged",
+    "charges",
+    "due_date",
+    "entry",
+    "freight",
+    "installments",
+    "number",
+    "pdf",
+    "receivable",
+    "taxes",
+    "total",
+    "withheld"
+   ]
+  },
+  "writes": true
+ },
+ "sales.lookup": {
+  "errors": [],
+  "headers": {},
+  "params": {
+   "customer": {
+    "required": false,
+    "type": "int"
+   },
+   "from_wh": {
+    "required": false,
+    "type": "str"
+   },
+   "kind": {
+    "choices": [
+     "customer_defaults",
+     "customers",
+     "invoiced",
+     "order_lines",
+     "orders",
+     "origins",
+     "products",
+     "warehouses"
+    ],
+    "required": true,
+    "type": "str"
+   },
+   "order": {
+    "required": false,
+    "type": "int"
+   },
+   "warehouse": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "value": "as opções da lista pedida (valor e rótulo), ou os padrões do cliente"
+  },
+  "writes": false
+ },
+ "sales.release_held": {
+  "errors": [],
+  "headers": {
+   "role": "admin"
+  },
+  "params": {
+   "orders": {
+    "required": false,
+    "type": "list"
+   }
+  },
+  "result": {
+   "keys": [
+    "released"
+   ]
+  },
+  "writes": true
+ },
+ "sales.reopen_order": {
+  "errors": [
+   "ORDER_NOT_CANCELLED",
+   "ORDER_NOT_FOUND"
+  ],
+  "headers": {},
+  "params": {
+   "number": {
+    "required": true,
+    "type": "int"
+   },
+   "requests": {
+    "default": [],
+    "required": false,
+    "type": "list"
+   },
+   "work_orders": {
+    "default": [],
+    "required": false,
+    "type": "list"
+   }
+  },
+  "result": {
+   "keys": [
+    "kept",
+    "number",
+    "restored",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "sales.shortages": {
+  "errors": [],
+  "headers": {},
+  "params": {
+   "situation": {
+    "choices": [
+     "held",
+     "short",
+     "supply"
+    ],
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "late",
+    "orders"
+   ]
+  },
+  "writes": false
+ },
+ "sales.supply_order": {
+  "errors": [
+   "INVALID_PARAMETER",
+   "INVALID_STATE",
+   "NOTHING_TO_SUPPLY",
+   "ORDER_NOT_FOUND"
+  ],
+  "headers": {},
+  "params": {
+   "kind": {
+    "choices": [
+     "produce",
+     "purchase"
+    ],
+    "default": "purchase",
+    "required": true,
+    "type": "str"
+   },
+   "number": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "kind",
+    "number",
+    "supply"
+   ]
+  },
+  "writes": true
+ },
+ "scenario.add_shock": {
+  "errors": [
+   "SCENARIO_NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "currency": {
+    "required": false,
+    "type": "str"
+   },
+   "customer": {
+    "required": false,
+    "type": "int"
+   },
+   "days": {
+    "required": false,
+    "type": "int"
+   },
+   "from": {
+    "required": false,
+    "type": "date"
+   },
+   "group": {
+    "required": false,
+    "type": "str"
+   },
+   "id": {
+    "required": true,
+    "type": "int"
+   },
+   "item": {
+    "required": false,
+    "type": "str"
+   },
+   "kind": {
+    "required": true,
+    "type": "str"
+   },
+   "name": {
+    "required": false,
+    "type": "str"
+   },
+   "pct": {
+    "required": false,
+    "type": "decimal"
+   },
+   "resource": {
+    "required": false,
+    "type": "str"
+   },
+   "rule": {
+    "required": false,
+    "type": "int"
+   },
+   "side": {
+    "required": false,
+    "type": "str"
+   },
+   "supplier": {
+    "required": false,
+    "type": "int"
+   },
+   "until": {
+    "required": false,
+    "type": "date"
+   },
+   "value": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "id",
+    "shocks"
+   ]
+  },
+  "writes": true
+ },
+ "scenario.ask": {
+  "errors": [
+   "SCENARIO_SHOCK"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "question": {
+    "required": true,
+    "type": "str"
+   },
+   "shocks": {
+    "required": true,
+    "type": "list"
+   }
+  },
+  "result": {
+   "keys": [
+    "deliveries_late",
+    "effects",
+    "id",
+    "lowest",
+    "margin",
+    "name",
+    "next",
+    "premises"
+   ]
+  },
+  "writes": true
+ },
+ "scenario.drop_shock": {
+  "errors": [
+   "SCENARIO_NOT_FOUND",
+   "SCENARIO_SHOCK"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "id": {
+    "required": true,
+    "type": "int"
+   },
+   "index": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "id",
+    "shocks"
+   ]
+  },
+  "writes": true
+ },
+ "scenario.project": {
+  "errors": [],
+  "headers": {
+   "command": "projecao",
+   "exposed": "yes",
+   "read_only": "yes"
+  },
+  "params": {
+   "horizon_weeks": {
+    "default": 26,
+    "required": false,
+    "type": "int"
+   },
+   "scenarios": {
+    "required": false,
+    "type": "list"
+   },
+   "shocks": {
+    "required": false,
+    "type": "list"
+   }
+  },
+  "result": {
+   "value": "a projeção da base (caixa, entregas, margem) e, com cenário, o cenário e a comparação"
+  },
+  "writes": false
+ },
+ "scenario.remove": {
+  "errors": [
+   "SCENARIO_NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "id": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "name",
+    "removed"
+   ]
+  },
+  "writes": true
+ },
+ "scenario.save": {
+  "errors": [
+   "SCENARIO_GROUP",
+   "SCENARIO_NAME",
+   "SCENARIO_NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "description": {
+    "required": false,
+    "type": "str"
+   },
+   "group": {
+    "required": false,
+    "type": "str"
+   },
+   "id": {
+    "required": false,
+    "type": "int"
+   },
+   "name": {
+    "required": true,
+    "type": "str"
+   },
+   "shocks": {
+    "required": false,
+    "type": "list"
+   }
+  },
+  "result": {
+   "keys": [
+    "group",
+    "id",
+    "name",
+    "shocks",
+    "version"
+   ]
+  },
+  "writes": true
+ },
+ "scenario.watch": {
+  "errors": [
+   "SCENARIO_NOT_FOUND",
+   "SCENARIO_WATCH_CASH"
+  ],
+  "headers": {},
+  "params": {
+   "id": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "value": "a situação do cenário vigiado e o aviso dado"
+  },
+  "writes": true
+ },
+ "scenario.watch_set": {
+  "errors": [
+   "SCENARIO_NOT_FOUND",
+   "SCENARIO_WATCH_CASH"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "cron": {
+    "choices": [
+     "",
+     "0 7 * * *",
+     "0 7 * * 1"
+    ],
+    "default": "0 7 * * *",
+    "required": false,
+    "type": "str"
+   },
+   "id": {
+    "required": true,
+    "type": "int"
+   },
+   "limit": {
+    "default": 0,
+    "required": false,
+    "type": "decimal"
+   }
+  },
+  "result": {
+   "keys": [
+    "cron",
+    "id",
+    "job",
+    "limit"
+   ]
+  },
+  "writes": true
+ },
+ "scenario.workbench": {
+  "errors": [],
+  "headers": {
+   "command": "cenarios",
+   "exposed": "yes",
+   "read_only": "yes"
+  },
+  "params": {
+   "horizon_weeks": {
+    "default": 26,
+    "required": false,
+    "type": "int"
+   },
+   "scenarios": {
+    "required": false,
+    "type": "list"
+   },
+   "view": {
+    "choices": [
+     "compare",
+     "kinds",
+     "list"
+    ],
+    "default": "list",
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "compare",
+    "kinds",
+    "names",
+    "scenarios",
+    "shocks"
+   ]
+  },
+  "writes": false
+ },
+ "simulation.oracles": {
+  "errors": [],
+  "headers": {},
+  "params": {
+   "last_entry": {
+    "required": false,
+    "type": "int"
+   },
+   "reconciliations": {
+    "required": false,
+    "type": "dict"
+   },
+   "since": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "findings"
+   ]
+  },
+  "writes": false
+ },
+ "simulation.probe": {
+  "errors": [
+   "UNKNOWN_PROBE"
+  ],
+  "headers": {},
+  "params": {
+   "probe": {
+    "required": true,
+    "type": "dict"
+   }
+  },
+  "result": {
+   "keys": [
+    "case",
+    "failed",
+    "ok",
+    "steps",
+    "tasks"
+   ]
+  },
+  "writes": false
+ },
+ "simulation.scenario": {
+  "errors": [
+   "UNKNOWN_SCENARIO"
+  ],
+  "headers": {},
+  "params": {
+   "state": {
+    "required": true,
+    "type": "dict"
+   }
+  },
+  "result": {
+   "value": "o próximo passo do cenário (spec 067)"
+  },
+  "writes": false
+ },
+ "simulation.start": {
+  "errors": [],
+  "headers": {
+   "role": "admin"
+  },
+  "params": {
+   "days": {
+    "default": 1,
+    "required": false,
+    "type": "int"
+   },
+   "flows": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "per_day": {
+    "default": 6,
+    "required": false,
+    "type": "int"
+   },
+   "seed": {
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "value": "a simulação iniciada"
+  },
+  "writes": true
+ },
+ "supplier.cert_watch": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {},
+  "result": {
+   "keys": [
+    "closed_orders",
+    "order_tasks",
+    "warned"
+   ]
+  },
+  "writes": true
+ },
+ "supplier.certifications": {
+  "errors": [],
+  "headers": {
+   "command": "certificacoes",
+   "exposed": "yes",
+   "read_only": "yes"
+  },
+  "params": {
+   "supplier": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "blocked",
+    "certifications",
+    "hits",
+    "missing",
+    "supplier"
+   ]
+  },
+  "writes": false
+ },
+ "supplier.decide_exception": {
+  "errors": [
+   "FOUR_EYES",
+   "INVALID_PARAMETER",
+   "INVALID_STATE",
+   "NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "decision": {
+    "choices": [
+     "approve",
+     "reject",
+     "revoke"
+    ],
+    "required": true,
+    "type": "str"
+   },
+   "exception": {
+    "required": true,
+    "type": "int"
+   },
+   "note": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "closed_orders",
+    "exception",
+    "order_tasks",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "supplier.exceptions": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes",
+   "read_only": "yes"
+  },
+  "params": {
+   "exception": {
+    "required": false,
+    "type": "int"
+   },
+   "supplier": {
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "exceptions"
+   ]
+  },
+  "writes": false
+ },
+ "supplier.list_check": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "source": {
+    "required": false,
+    "type": "str"
+   },
+   "supplier": {
+    "required": false,
+    "type": "int"
+   },
+   "window_minutes": {
+    "default": 15,
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "failed",
+    "hits",
+    "lists",
+    "order_tasks"
+   ]
+  },
+  "writes": true
+ },
+ "supplier.list_hits": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes",
+   "read_only": "yes"
+  },
+  "params": {
+   "all": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "hit": {
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "hits"
+   ]
+  },
+  "writes": false
+ },
+ "supplier.lookup": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes",
+   "read_only": "yes"
+  },
+  "params": {
+   "kind": {
+    "choices": [
+     "cert_types",
+     "certifications",
+     "exceptions",
+     "hits",
+     "sources",
+     "suppliers"
+    ],
+    "required": true,
+    "type": "str"
+   },
+   "q": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "rows": [
+    "label",
+    "value"
+   ]
+  },
+  "writes": false
+ },
+ "supplier.my_certifications": {
+  "errors": [
+   "FORBIDDEN",
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "command": "minhas_certificacoes",
+   "exposed": "yes",
+   "portal": "yes",
+   "read_only": "yes"
+  },
+  "params": {
+   "supplier": {
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "certifications",
+    "folder",
+    "required",
+    "supplier"
+   ]
+  },
+  "writes": false
+ },
+ "supplier.overview": {
+  "errors": [],
+  "headers": {
+   "command": "certificados",
+   "exposed": "yes",
+   "read_only": "yes"
+  },
+  "params": {
+   "days": {
+    "default": 60,
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "counts",
+    "suppliers"
+   ]
+  },
+  "writes": false
+ },
+ "supplier.request_exception": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "cert_type": {
+    "required": false,
+    "type": "str"
+   },
+   "days": {
+    "default": 15,
+    "required": false,
+    "type": "int"
+   },
+   "product": {
+    "required": false,
+    "type": "str"
+   },
+   "reason": {
+    "required": true,
+    "type": "str"
+   },
+   "supplier": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "exception",
+    "status",
+    "task",
+    "valid_until"
+   ]
+  },
+  "writes": true
+ },
+ "supplier.requirements": {
+  "errors": [],
+  "headers": {
+   "command": "exigencias",
+   "exposed": "yes",
+   "read_only": "yes"
+  },
+  "params": {},
+  "result": {
+   "keys": [
+    "requirements"
+   ]
+  },
+  "writes": false
+ },
+ "supplier.review_certification": {
+  "errors": [
+   "INVALID_PARAMETER",
+   "INVALID_STATE"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "approve": {
+    "required": true,
+    "type": "bool"
+   },
+   "certification": {
+    "required": true,
+    "type": "int"
+   },
+   "note": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "certification",
+    "closed_orders",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "supplier.review_hit": {
+  "errors": [
+   "INVALID_PARAMETER",
+   "INVALID_STATE"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "decision": {
+    "choices": [
+     "clear",
+     "confirm"
+    ],
+    "required": true,
+    "type": "str"
+   },
+   "hit": {
+    "required": true,
+    "type": "int"
+   },
+   "reason": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "closed_orders",
+    "hit",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "supplier.revoke_certification": {
+  "errors": [
+   "INVALID_PARAMETER",
+   "INVALID_STATE"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "certification": {
+    "required": true,
+    "type": "int"
+   },
+   "reason": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "certification",
+    "order_tasks",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "supplier.save_certification": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "cert_type": {
+    "required": true,
+    "type": "str"
+   },
+   "declared_kg_co2e": {
+    "required": false,
+    "type": "decimal"
+   },
+   "declared_per": {
+    "choices": [
+     "brl",
+     "kg",
+     "unit"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "file": {
+    "required": false,
+    "type": "int"
+   },
+   "issued_on": {
+    "required": false,
+    "type": "date"
+   },
+   "issuer": {
+    "required": false,
+    "type": "str"
+   },
+   "number": {
+    "required": false,
+    "type": "str"
+   },
+   "product": {
+    "required": false,
+    "type": "str"
+   },
+   "supplier": {
+    "required": true,
+    "type": "int"
+   },
+   "valid_until": {
+    "required": true,
+    "type": "date"
+   }
+  },
+  "result": {
+   "keys": [
+    "certification",
+    "closed_orders"
+   ]
+  },
+  "writes": true
+ },
+ "supplier.save_list_source": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "active": {
+    "default": true,
+    "required": false,
+    "type": "bool"
+   },
+   "base_url": {
+    "required": false,
+    "type": "str"
+   },
+   "code": {
+    "required": true,
+    "type": "str"
+   },
+   "config": {
+    "required": false,
+    "type": "dict"
+   },
+   "every_minutes": {
+    "default": 1440,
+    "required": false,
+    "type": "int"
+   },
+   "mode": {
+    "choices": [
+     "bulk",
+     "per_tax_id"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "name": {
+    "required": false,
+    "type": "str"
+   },
+   "path": {
+    "required": false,
+    "type": "str"
+   },
+   "per_run": {
+    "default": 50,
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "active",
+    "connector",
+    "package",
+    "source"
+   ]
+  },
+  "writes": true
+ },
+ "supplier.save_requirement": {
+  "errors": [
+   "ALREADY_EXISTS",
+   "INVALID_PARAMETER",
+   "NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "active": {
+    "default": true,
+    "required": false,
+    "type": "bool"
+   },
+   "cert_type": {
+    "required": true,
+    "type": "str"
+   },
+   "id": {
+    "required": false,
+    "type": "int"
+   },
+   "reason": {
+    "required": true,
+    "type": "str"
+   },
+   "scope": {
+    "choices": [
+     "all",
+     "item_group",
+     "product",
+     "supplier_group"
+    ],
+    "required": true,
+    "type": "str"
+   },
+   "scope_value": {
+    "required": false,
+    "type": "str"
+   },
+   "stage": {
+    "choices": [
+     "both",
+     "purchase",
+     "receipt"
+    ],
+    "default": "both",
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "closed_orders",
+    "order_tasks",
+    "requirement"
+   ]
+  },
+  "writes": true
+ },
+ "supplier.submit_certification": {
+  "errors": [
+   "ALREADY_EXISTS",
+   "FORBIDDEN",
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes",
+   "portal": "yes"
+  },
+  "params": {
+   "cert_type": {
+    "required": true,
+    "type": "str"
+   },
+   "declared_kg_co2e": {
+    "required": false,
+    "type": "decimal"
+   },
+   "declared_per": {
+    "choices": [
+     "brl",
+     "kg",
+     "unit"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "file": {
+    "required": true,
+    "type": "int"
+   },
+   "issued_on": {
+    "required": false,
+    "type": "date"
+   },
+   "issuer": {
+    "required": false,
+    "type": "str"
+   },
+   "number": {
+    "required": false,
+    "type": "str"
+   },
+   "product": {
+    "required": false,
+    "type": "str"
+   },
+   "supplier": {
+    "required": false,
+    "type": "int"
+   },
+   "valid_until": {
+    "required": true,
+    "type": "date"
+   }
+  },
+  "result": {
+   "keys": [
+    "certification",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "supply.approve_request": {
+  "errors": [
+   "ABOVE_APPROVAL_LIMIT",
+   "INVALID_PARAMETER",
+   "INVALID_STATE",
+   "NO_APPROVAL_LIMIT",
+   "REQUEST_NOT_FOUND",
+   "SELF_APPROVAL"
+  ],
+  "headers": {
+   "command": "aprovar",
+   "exposed": "yes"
+  },
+  "params": {
+   "decision": {
+    "choices": [
+     "approve",
+     "reject"
+    ],
+    "default": "approve",
+    "required": false,
+    "type": "str"
+   },
+   "reason": {
+    "required": false,
+    "type": "str"
+   },
+   "request": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "number",
+    "status",
+    "total"
+   ]
+  },
+  "writes": true
+ },
+ "supply.cancel": {
+  "errors": [
+   "FORBIDDEN",
+   "INVALID_PARAMETER",
+   "ORDER_NOT_FOUND",
+   "REQUEST_NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "kind": {
+    "choices": [
+     "order",
+     "request"
+    ],
+    "required": true,
+    "type": "str"
+   },
+   "number": {
+    "required": true,
+    "type": "int"
+   },
+   "reason": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "kind",
+    "number",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "supply.confirm_delivery_date": {
+  "errors": [
+   "INVALID_DATE",
+   "INVALID_STATE",
+   "NOTHING_TO_CONFIRM",
+   "ORDER_NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "line": {
+    "required": false,
+    "type": "int"
+   },
+   "order": {
+    "required": true,
+    "type": "int"
+   },
+   "promised_date": {
+    "required": true,
+    "type": "date"
+   }
+  },
+  "result": {
+   "keys": [
+    "lines",
+    "order",
+    "promised_date"
+   ]
+  },
+  "writes": true
+ },
+ "supply.create_orders": {
+  "errors": [
+   "INVALID_STATE",
+   "NOTHING_TO_ORDER",
+   "NO_SUPPLIER",
+   "SUPPLIER_BLOCKED",
+   "SUPPLIER_NOT_FOUND"
+  ],
+  "headers": {
+   "command": "ordens",
+   "exposed": "yes"
+  },
+  "params": {
+   "notes": {
+    "required": false,
+    "type": "str"
+   },
+   "requests": {
+    "required": false,
+    "type": "list"
+   },
+   "send": {
+    "default": true,
+    "required": false,
+    "type": "bool"
+   }
+  },
+  "result": {
+   "keys": [
+    "orders",
+    "requests"
+   ]
+  },
+  "writes": true
+ },
+ "supply.indicator_approvals": {
+  "errors": [],
+  "headers": {},
+  "params": {},
+  "result": {
+   "keys": [
+    "status",
+    "text",
+    "value"
+   ]
+  },
+  "writes": false
+ },
+ "supply.invoices": {
+  "errors": [
+   "INVALID_PARAMETER",
+   "NOT_FOUND",
+   "SELF_APPROVAL"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "decision": {
+    "choices": [
+     "accept",
+     "reject"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "id": {
+    "required": false,
+    "type": "int"
+   },
+   "reason": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "bill",
+    "id",
+    "pending",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "supply.lookup": {
+  "errors": [],
+  "headers": {},
+  "params": {
+   "kind": {
+    "choices": [
+     "order_lines",
+     "orders",
+     "products",
+     "projects",
+     "requests",
+     "suppliers",
+     "warehouses"
+    ],
+    "required": true,
+    "type": "str"
+   },
+   "order": {
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "value": "as opções da lista pedida (valor e rótulo)"
+  },
+  "writes": false
+ },
+ "supply.receive": {
+  "errors": [
+   "INVALID_STATE",
+   "INVALID_VALUE",
+   "LINE_NOT_FOUND",
+   "NOTHING_TO_RECEIVE",
+   "ORDER_NOT_FOUND",
+   "SUPPLIER_BLOCKED"
+  ],
+  "headers": {
+   "command": "receber",
+   "exposed": "yes"
+  },
+  "params": {
+   "document": {
+    "required": false,
+    "type": "str"
+   },
+   "line": {
+    "required": false,
+    "type": "int"
+   },
+   "lines": {
+    "required": false,
+    "type": "list"
+   },
+   "note": {
+    "required": false,
+    "type": "str"
+   },
+   "order": {
+    "required": true,
+    "type": "int"
+   },
+   "price": {
+    "required": false,
+    "type": "decimal"
+   },
+   "quantity": {
+    "required": false,
+    "type": "decimal"
+   }
+  },
+  "result": {
+   "keys": [
+    "bill",
+    "company_fields",
+    "document",
+    "entry",
+    "order_status",
+    "receipt",
+    "total"
+   ]
+  },
+  "writes": true
+ },
+ "supply.register_invoice": {
+  "errors": [
+   "BILL_AT_RECEIPT",
+   "INVALID_VALUE",
+   "NOTHING_RECEIVED",
+   "ORDER_NOT_FOUND"
+  ],
+  "headers": {
+   "command": "nota_fornecedor",
+   "exposed": "yes"
+  },
+  "params": {
+   "amount": {
+    "required": true,
+    "type": "decimal"
+   },
+   "due_date": {
+    "required": false,
+    "type": "date"
+   },
+   "number": {
+    "required": true,
+    "type": "str"
+   },
+   "order": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "bill",
+    "difference",
+    "expected",
+    "invoice",
+    "reason",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "supply.request_purchase": {
+  "errors": [
+   "INVALID_DATE",
+   "INVALID_ITEMS",
+   "INVALID_VALUE"
+  ],
+  "headers": {
+   "command": "solicitar",
+   "exposed": "yes"
+  },
+  "params": {
+   "cost_center": {
+    "required": false,
+    "type": "str"
+   },
+   "items": {
+    "required": false,
+    "type": "list"
+   },
+   "need_date": {
+    "required": false,
+    "type": "date"
+   },
+   "origin": {
+    "choices": [
+     "manual",
+     "planning",
+     "project",
+     "replenishment",
+     "sales"
+    ],
+    "default": "manual",
+    "required": false,
+    "type": "str"
+   },
+   "product": {
+    "required": false,
+    "type": "str"
+   },
+   "project": {
+    "required": false,
+    "type": "str"
+   },
+   "quantity": {
+    "required": false,
+    "type": "decimal"
+   },
+   "reason": {
+    "required": true,
+    "type": "str"
+   },
+   "rebillable": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "submit": {
+    "default": true,
+    "required": false,
+    "type": "bool"
+   },
+   "warehouse": {
+    "default": "CENTRAL",
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "lines",
+    "number",
+    "status",
+    "total"
+   ]
+  },
+  "writes": true
+ },
+ "supply.return_to_supplier": {
+  "errors": [
+   "INSUFFICIENT_STOCK",
+   "INVALID_PARAMETER",
+   "LINE_NOT_FOUND",
+   "NOT_STOCKABLE",
+   "OVER_RETURN"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "line": {
+    "required": true,
+    "type": "int"
+   },
+   "order": {
+    "required": true,
+    "type": "int"
+   },
+   "quantity": {
+    "required": true,
+    "type": "decimal"
+   },
+   "reason": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "bill",
+    "credit",
+    "document",
+    "offsets",
+    "taxes"
+   ]
+  },
+  "writes": true
+ },
+ "supply.save_replenishment_rule": {
+  "errors": [
+   "INVALID_VALUE",
+   "NOT_STOCKABLE"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "max_qty": {
+    "required": true,
+    "type": "decimal"
+   },
+   "method": {
+    "choices": [
+     "average_consumption",
+     "min_max"
+    ],
+    "default": "min_max",
+    "required": false,
+    "type": "str"
+   },
+   "min_qty": {
+    "required": true,
+    "type": "decimal"
+   },
+   "product": {
+    "required": true,
+    "type": "str"
+   },
+   "remove": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "safety_qty": {
+    "default": 0,
+    "required": false,
+    "type": "decimal"
+   },
+   "warehouse": {
+    "default": "CENTRAL",
+    "required": false,
+    "type": "str"
+   },
+   "window_days": {
+    "default": 90,
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "product",
+    "removed",
+    "warehouse"
+   ]
+  },
+  "writes": true
+ },
+ "supply.save_supplier_item": {
+  "errors": [
+   "INVALID_VALUE"
+  ],
+  "headers": {
+   "command": "fornecimento",
+   "exposed": "yes"
+  },
+  "params": {
+   "currency": {
+    "choices": [
+     "BRL",
+     "EUR",
+     "USD"
+    ],
+    "default": "BRL",
+    "required": false,
+    "type": "str"
+   },
+   "lead_time_days": {
+    "default": 0,
+    "required": false,
+    "type": "int"
+   },
+   "min_qty": {
+    "default": 0,
+    "required": false,
+    "type": "decimal"
+   },
+   "multiple": {
+    "default": 0,
+    "required": false,
+    "type": "decimal"
+   },
+   "preferred": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "price": {
+    "required": true,
+    "type": "decimal"
+   },
+   "product": {
+    "required": true,
+    "type": "str"
+   },
+   "supplier": {
+    "required": true,
+    "type": "int"
+   },
+   "supplier_code": {
+    "required": false,
+    "type": "str"
+   },
+   "valid_until": {
+    "required": false,
+    "type": "date"
+   }
+  },
+  "result": {
+   "keys": [
+    "created",
+    "id",
+    "product",
+    "supplier"
+   ]
+  },
+  "writes": true
+ },
+ "supply.settings": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes",
+   "role": "admin"
+  },
+  "params": {
+   "default_payment_days": {
+    "required": false,
+    "type": "int"
+   },
+   "invoice_tolerance_abs": {
+    "required": false,
+    "type": "decimal"
+   },
+   "invoice_tolerance_pct": {
+    "required": false,
+    "type": "decimal"
+   },
+   "limit_amount": {
+    "required": false,
+    "type": "decimal"
+   },
+   "limit_kind": {
+    "choices": [
+     "group",
+     "role"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "limit_target": {
+    "required": false,
+    "type": "str"
+   },
+   "receipt_tolerance_pct": {
+    "required": false,
+    "type": "decimal"
+   },
+   "remove_limit": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "supplier_invoice": {
+    "choices": [
+     "match",
+     "receipt"
+    ],
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "limits",
+    "policy"
+   ]
+  },
+  "writes": true
+ },
+ "supply.suggest_replenishment": {
+  "errors": [],
+  "headers": {
+   "command": "reposicao",
+   "exposed": "yes"
+  },
+  "params": {
+   "create": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "warehouse": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "requests",
+    "suggestions"
+   ]
+  },
+  "writes": true
+ },
+ "supply.supplier_performance": {
+  "errors": [],
+  "headers": {
+   "command": "fornecedores"
+  },
+  "params": {
+   "end": {
+    "min": "{'field': 'start'}",
+    "required": false,
+    "type": "date"
+   },
+   "start": {
+    "required": false,
+    "type": "date"
+   },
+   "supplier": {
+    "required": false,
+    "type": "range"
+   }
+  },
+  "result": {
+   "keys": [
+    "end",
+    "start",
+    "suppliers"
+   ]
+  },
+  "writes": false
+ },
+ "supply.workbench": {
+  "errors": [],
+  "headers": {
+   "command": "compras"
+  },
+  "params": {
+   "view": {
+    "choices": [
+     "approve",
+     "buy",
+     "late",
+     "receive"
+    ],
+    "default": "approve",
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "counts",
+    "view"
+   ]
+  },
+  "writes": false
+ },
+ "tax.activate_rule": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "confirm": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "reason": {
+    "required": true,
+    "type": "str"
+   },
+   "rule": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "activated",
+    "cases",
+    "closed",
+    "differences",
+    "needs_confirmation",
+    "rule"
+   ]
+  },
+  "writes": true
+ },
+ "tax.apply_package": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "confirm": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "package": {
+    "required": true,
+    "type": "str"
+   },
+   "reason": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "applied",
+    "case_failures",
+    "cases",
+    "differences",
+    "needs_confirmation",
+    "package",
+    "reconciliation",
+    "rules_new",
+    "rules_retired",
+    "version"
+   ]
+  },
+  "writes": true
+ },
+ "tax.calculate": {
+  "errors": [],
+  "headers": {
+   "command": "imposto",
+   "exposed": "yes"
+  },
+  "params": {
+   "document": {
+    "required": true,
+    "type": "dict"
+   }
+  },
+  "result": {
+   "keys": [
+    "date",
+    "explanation",
+    "indicators",
+    "items",
+    "net",
+    "rules",
+    "taxes",
+    "total",
+    "totals",
+    "version"
+   ]
+  },
+  "writes": true
+ },
+ "tax.copy_rule": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "criteria": {
+    "required": false,
+    "type": "dict"
+   },
+   "formulas": {
+    "required": false,
+    "type": "list"
+   },
+   "name": {
+    "required": false,
+    "type": "str"
+   },
+   "rule": {
+    "required": true,
+    "type": "int"
+   },
+   "valid_from": {
+    "required": true,
+    "type": "date"
+   }
+  },
+  "result": {
+   "keys": [
+    "copied_from",
+    "rule"
+   ]
+  },
+  "writes": true
+ },
+ "tax.import_table": {
+  "errors": [
+   "INVALID_PARAMETER",
+   "TAX_TABLE_OVERLAP"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "csv": {
+    "required": true,
+    "type": "str"
+   },
+   "rehearse": {
+    "default": true,
+    "required": false,
+    "type": "bool"
+   },
+   "replace": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "table": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "rows",
+    "saved"
+   ]
+  },
+  "writes": true
+ },
+ "tax.lookup": {
+  "errors": [],
+  "headers": {},
+  "params": {
+   "kind": {
+    "choices": [
+     "attributes",
+     "cases",
+     "packages",
+     "rules",
+     "tables",
+     "taxes"
+    ],
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "rows": [
+    "label",
+    "value"
+   ]
+  },
+  "writes": false
+ },
+ "tax.overview": {
+  "errors": [],
+  "headers": {
+   "command": "impostos",
+   "exposed": "yes"
+  },
+  "params": {},
+  "result": {
+   "keys": [
+    "alerts",
+    "cases",
+    "taxes"
+   ]
+  },
+  "writes": false
+ },
+ "tax.recalculate": {
+  "errors": [
+   "NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "calculation": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "now",
+    "recorded",
+    "same"
+   ]
+  },
+  "writes": false
+ },
+ "tax.retire_rule": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "reason": {
+    "required": true,
+    "type": "str"
+   },
+   "rule": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "deleted",
+    "retired",
+    "rule"
+   ]
+  },
+  "writes": true
+ },
+ "tax.rule": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "rule": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "copied_from",
+    "criteria",
+    "formulas",
+    "id",
+    "name",
+    "package",
+    "proposal",
+    "status",
+    "tax",
+    "valid_from",
+    "valid_to",
+    "version"
+   ]
+  },
+  "writes": false
+ },
+ "tax.rules": {
+  "errors": [],
+  "headers": {
+   "command": "regrasimposto",
+   "exposed": "yes"
+  },
+  "params": {
+   "on": {
+    "required": false,
+    "type": "date"
+   },
+   "status": {
+    "choices": [
+     "active",
+     "all",
+     "draft",
+     "retired"
+    ],
+    "default": "active",
+    "required": false,
+    "type": "str"
+   },
+   "tax": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "rules"
+   ]
+  },
+  "writes": false
+ },
+ "tax.run_cases": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {},
+  "result": {
+   "keys": [
+    "cases",
+    "failing"
+   ]
+  },
+  "writes": false
+ },
+ "tax.save_attribute": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "code": {
+    "required": true,
+    "type": "str"
+   },
+   "code_list": {
+    "required": false,
+    "type": "str"
+   },
+   "description": {
+    "required": false,
+    "type": "str"
+   },
+   "entity": {
+    "choices": [
+     "company",
+     "contract",
+     "item",
+     "party"
+    ],
+    "required": true,
+    "type": "str"
+   },
+   "source": {
+    "required": false,
+    "type": "str"
+   },
+   "value_type": {
+    "choices": [
+     "boolean",
+     "date",
+     "number",
+     "text"
+    ],
+    "default": "text",
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "attribute"
+   ]
+  },
+  "writes": true
+ },
+ "tax.save_case": {
+  "errors": [
+   "INVALID_PARAMETER",
+   "NOT_FOUND"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "active": {
+    "default": true,
+    "required": false,
+    "type": "bool"
+   },
+   "case": {
+    "required": false,
+    "type": "int"
+   },
+   "document": {
+    "required": false,
+    "type": "dict"
+   },
+   "expected": {
+    "required": false,
+    "type": "dict"
+   },
+   "from_calculation": {
+    "required": false,
+    "type": "int"
+   },
+   "name": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "case",
+    "failures",
+    "now"
+   ]
+  },
+  "writes": true
+ },
+ "tax.save_rule": {
+  "errors": [
+   "INVALID_PARAMETER",
+   "LEGISLATION_STATE",
+   "TAX_RULE_ACTIVE"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "criteria": {
+    "required": false,
+    "type": "dict"
+   },
+   "formulas": {
+    "required": false,
+    "type": "list"
+   },
+   "name": {
+    "required": false,
+    "type": "str"
+   },
+   "rule": {
+    "required": false,
+    "type": "int"
+   },
+   "tax": {
+    "required": false,
+    "type": "str"
+   },
+   "valid_from": {
+    "required": false,
+    "type": "date"
+   },
+   "valid_to": {
+    "required": false,
+    "type": "date"
+   }
+  },
+  "result": {
+   "keys": [
+    "rule",
+    "status"
+   ]
+  },
+  "writes": true
+ },
+ "tax.save_tax": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "active": {
+    "default": true,
+    "required": false,
+    "type": "bool"
+   },
+   "code": {
+    "required": true,
+    "type": "str"
+   },
+   "name": {
+    "required": true,
+    "type": "str"
+   },
+   "roles": {
+    "required": false,
+    "type": "dict"
+   },
+   "scope": {
+    "choices": [
+     "document",
+     "item"
+    ],
+    "default": "item",
+    "required": false,
+    "type": "str"
+   },
+   "sequence": {
+    "default": 100,
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "tax"
+   ]
+  },
+  "writes": true
+ },
+ "tax.set_attribute": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "attribute": {
+    "required": true,
+    "type": "str"
+   },
+   "target": {
+    "required": false,
+    "type": "str"
+   },
+   "valid_from": {
+    "required": true,
+    "type": "date"
+   },
+   "value": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "attribute",
+    "target",
+    "valid_from",
+    "value"
+   ]
+  },
+  "writes": true
+ },
+ "tax.simulate": {
+  "errors": [
+   "INVALID_PARAMETER",
+   "NOT_FOUND"
+  ],
+  "headers": {
+   "command": "simularimposto",
+   "exposed": "yes"
+  },
+  "params": {
+   "calculation": {
+    "required": false,
+    "type": "int"
+   },
+   "document": {
+    "required": false,
+    "type": "dict"
+   },
+   "indicators": {
+    "required": false,
+    "type": "dict"
+   },
+   "on": {
+    "required": true,
+    "type": "date"
+   }
+  },
+  "result": {
+   "keys": [
+    "date",
+    "explanation",
+    "indicators",
+    "items",
+    "net",
+    "rules",
+    "taxes",
+    "total",
+    "totals",
+    "version"
+   ]
+  },
+  "writes": true
+ },
+ "tax.watch": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {},
+  "result": {
+   "keys": [
+    "alerts"
+   ]
+  },
+  "writes": false
+ },
+ "tax.which_rule": {
+  "errors": [],
+  "headers": {
+   "exposed": "yes"
+  },
+  "params": {
+   "document": {
+    "required": true,
+    "type": "dict"
+   }
+  },
+  "result": {
+   "keys": [
+    "candidates"
+   ]
+  },
+  "writes": false
+ }
+}

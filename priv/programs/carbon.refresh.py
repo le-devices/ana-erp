@@ -5,6 +5,8 @@
 after the last mark are read again and written only when what they hold changed (P15)."""
 
 PARAMS = {}
+# Spec 085 (T-085-04): what main returns, as contract — the reader of the contract cannot tell it from the code.
+RESULT = {"keys": ["status", "months"]}
 
 
 def main():

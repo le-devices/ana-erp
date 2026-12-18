@@ -7,6 +7,8 @@ from ana_lib.flows import common
 
 PARAMS = {"kind": {"type": "str", "default": "flows", "label": "tipo", "choices": ["flows", "steps", "facts"]},
           "flow": {"type": "str", "label": "esteira"}}
+# Spec 085 (T-085-04): what main returns, as contract — the reader of the contract cannot tell it from the code.
+RESULT = {"value": "as opções da lista pedida (valor e rótulo)"}
 
 
 def main(kind="flows", flow=None):

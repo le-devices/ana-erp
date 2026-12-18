@@ -17,6 +17,8 @@ from ana_lib.scenario import projection
 PARAMS = {"horizon_weeks": {"type": "int", "default": 26, "label": "semanas à frente (até 52)"},
           "scenarios": {"type": "list", "label": "cenários guardados a combinar (ids)"},
           "shocks": {"type": "list", "label": "choques avulsos [{kind, params}] (não são guardados)"}}
+# Spec 085 (T-085-04): what main returns, as contract — the reader of the contract cannot tell it from the code.
+RESULT = {"value": "a projeção da base (caixa, entregas, margem) e, com cenário, o cenário e a comparação"}
 
 
 def main(horizon_weeks=26, scenarios=None, shocks=None):

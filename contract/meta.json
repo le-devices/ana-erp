@@ -1,0 +1,4 @@
+{
+ "_doc": "Spec 085 (D2): a versão estável declarada pelo dono do produto. Enquanto for null, uma quebra do contrato só avisa; o retrato desatualizado reprova sempre. Ao declarar a 1.0, o retrato desta versão fica congelado como referência (fase 3).",
+ "stable": null
+}

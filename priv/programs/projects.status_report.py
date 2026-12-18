@@ -17,6 +17,8 @@ PARAMS = {
     "days": {"type": "int", "default": 7, "label": "período (dias)"},
     "client_visible": {"type": "bool", "default": True, "label": "visível ao cliente"},
 }
+# Spec 085 (T-085-04): what main returns, as contract — the reader of the contract cannot tell it from the code.
+RESULT = {"value": "o relatório do projeto informado, ou a lista dos relatórios dos projetos"}
 
 
 def main(project=None, days=7, client_visible=True):
