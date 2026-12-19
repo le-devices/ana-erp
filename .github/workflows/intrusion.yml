@@ -28,6 +28,7 @@ on:
 permissions:
   contents: read
   actions: read
+  issues: write          # T-084-11: the state between rounds (opaque codes only), never from a pull request
 
 concurrency:
   group: intrusion-${{ github.event_name == 'pull_request' && github.ref || 'week' }}
@@ -78,6 +79,7 @@ jobs:
           sudo apt-get install -y -qq age >/dev/null
 
       - name: Start ANA with the edge and the baits (demonstration data only)
+        id: start
         env:
           ANA_DEMO: "true"
         run: |
@@ -94,26 +96,35 @@ jobs:
         if: contains(env.LAYERS, 'own')
         env:
           SECURITY_AGE_RECIPIENT: ${{ vars.SECURITY_AGE_RECIPIENT }}
+          SECURITY_STATE_SALT: ${{ secrets.SECURITY_STATE_SALT }}
         run: make teste-seguranca
 
       - name: Scanners — downloads (images by digest, templates, vulnerability database)
-        if: contains(env.LAYERS, 'scanners')
+        if: ${{ !cancelled() && steps.start.outcome == 'success' && contains(env.LAYERS, 'scanners') }}
         run: python3 tests/security/scanners/scan.py prepare
 
       # D8: from here on the containers reach only the stack's own network; the runner itself keeps its way out (it
       # uploads the artifact).
       - name: Close the containers' way out
-        if: contains(env.LAYERS, 'scanners')
+        if: ${{ !cancelled() && steps.start.outcome == 'success' && contains(env.LAYERS, 'scanners') }}
         run: |
           ext=$(ip route show default | awk '{print $5; exit}')
           sudo iptables -I DOCKER-USER -o "$ext" -j REJECT
           sudo iptables -L DOCKER-USER -n | head -5
 
       - name: Scanners
-        if: contains(env.LAYERS, 'scanners')
+        if: ${{ !cancelled() && steps.start.outcome == 'success' && contains(env.LAYERS, 'scanners') }}
         env:
           SECURITY_AGE_RECIPIENT: ${{ vars.SECURITY_AGE_RECIPIENT }}
+          SECURITY_STATE_SALT: ${{ secrets.SECURITY_STATE_SALT }}
         run: tests/security/scanners/run.sh
+
+      # T-084-11/12 (D6, D7): codes opened, kept, closed; deadlines and fixes without their case in the summary.
+      - name: Findings between rounds
+        if: ${{ !cancelled() && steps.start.outcome == 'success' && github.event_name != 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tests/security/state.py update security-out
 
       # D5, RF-084-09: only the encrypted detail leaves the runner (the plain files are removed before).
       - uses: actions/upload-artifact@v7

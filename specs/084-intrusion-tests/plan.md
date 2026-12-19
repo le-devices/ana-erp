@@ -141,6 +141,33 @@ prazos na fila, o `SECURITY.md` e o escopo do teste humano (T-084-11..13).
     de terceiros não faz pedido autenticado em nome da vítima. Exceção com motivo, guardada por teste que reprova
     se o núcleo passar a enviar cookie.
 
+### Como ficou (fase 3, etapa 2 — T-084-11..13, 19/12/2026)
+- **Códigos opacos** (`report.py`): cada achado ganha um código, HMAC-SHA256 com o segredo `SECURITY_STATE_SALT` de
+  tipo, identidade, alvo e regra do varredor. A mesma fraqueza dá o mesmo código toda semana; sem o segredo, o
+  código não diz o que nomeia. O código vai também no detalhe cifrado, para o dono ligar um ao outro. Fora do
+  detalhe sai só `<camada>.codes.json`: código, severidade e se a camada rodou completa (todas as iscas achadas e
+  nenhum teste quebrado).
+- **Estado entre rodadas** (`tests/security/state.py`, passo "Findings between rounds" do `intrusion.yml`, nunca em
+  PR): uma issue "Teste de intrusão — achados abertos", aberta e atualizada pelo próprio workflow. O estado é lido só
+  de uma issue aberta pela conta do workflow: qualquer pessoa pode abrir uma issue com o mesmo título.
+  - código novo abre com a data do dia; prazo pela severidade a partir da primeira data (D6);
+  - código que some de uma camada que rodou completa fecha; camada incompleta ou que não rodou não fecha nada;
+  - código fechado fica em "corrigido, falta o caso" até entrar em `tests/security/fixed.json` com o caso de ataque
+    (`arquivo::teste`) e a lição (D7); o estático confere que os dois existem;
+  - código de `fixed.json` que aparece de novo é marcado "voltou".
+- **Fila** (RF-084-10): `pending-work.prompt.md` manda rodar `python3 tests/security/state.py show` antes de propor o
+  próximo item; saída 1 (crítica ou alta aberta, prazo vencido, achado que voltou, correção sem caso) passa à frente.
+- **Os varredores rodam mesmo quando a camada própria acha algo**: antes, o passo da camada própria reprovado pulava
+  os seguintes.
+- **Escopo do teste humano** (RF-084-11): `tests/security/scope.py` gera `escopo-teste-humano.md` da matriz de
+  rotas, das identidades e do contrato; o estático reprova se estiver desatualizado.
+- **`SECURITY.md`** ganhou "Como o ANA se testa": rodada semanal, detalhe cifrado, códigos, prazos, caso permanente e
+  o escopo do teste humano.
+- **Segredo do dono do produto**: sem `SECURITY_STATE_SALT`, a rodada roda igual e o resumo diz que o estado está
+  desligado. O dono cria uma vez (o valor nunca passa por ninguém):
+  `openssl rand -hex 32 | gh secret set SECURITY_STATE_SALT -R le-devices/ana-erp`. Trocar o segredo muda todos os
+  códigos: os abertos fecham e reabrem com a data nova, então só se troca com a issue vazia.
+
 ## Lições aplicadas (P22)
 - L-026: superfície nova sem caso reprova, como chave estrangeira sem índice.
 - L-005/L-028/L-034: a forma das respostas é lida do núcleo, nunca suposta; a matriz usa as respostas reais.

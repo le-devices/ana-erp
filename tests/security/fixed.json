@@ -1,0 +1,4 @@
+{
+ "_doc": "Spec 084 (D7, CA-084-08): each finding fixed, by its opaque code (state.py), with the permanent attack case that would have caught it ('file::test') and the lesson in specs/lessons.md. The static suite checks that both exist; the weekly round flags a listed code that shows up again.",
+ "codes": {}
+}

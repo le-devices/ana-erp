@@ -11,6 +11,8 @@ the targets and requests of the findings: one found there fails the round.
     python3 tests/security/report.py finish security.json security.log
 """
 
+import hashlib
+import hmac
 import json
 import os
 import subprocess
@@ -62,6 +64,24 @@ def leaks(texts, data):
     return found
 
 
+def code(finding, salt):
+    """The finding's opaque code (spec 084, T-084-11): the same weakness gets the same code every round, and without
+    the salt (secret SECURITY_STATE_SALT, set by the product owner) nobody can tell from the code what it names."""
+    rule = (finding.get("request") or {}).get("rule") if finding.get("kind") == "scanner" else None
+    key = json.dumps([finding.get("kind"), finding.get("identity"), finding.get("target"), rule], ensure_ascii=False)
+    return hmac.new(salt.encode(), key.encode(), hashlib.sha256).hexdigest()[:12]
+
+
+def codes(data, salt, layer, complete):
+    """What the state between rounds (state.py) may know of this round: codes and severities, nothing else."""
+    for f in data.get("findings", []):
+        f["code"] = code(f, salt)
+    complete = complete and all(b.get("found") for b in data.get("baits", {}).values())
+    return {"layer": layer, "complete": complete,
+            "findings": sorted(({"code": f["code"], "severity": f["severity"]} for f in data.get("findings", [])),
+                               key=lambda x: x["code"])}
+
+
 def encrypt(path, recipient):
     out = path + ".age"
     subprocess.run(["age", "-r", recipient.strip(), "-o", out, path], check=True)
@@ -90,6 +110,14 @@ def finish(report, log):
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
             f.write(text)
+    salt = os.environ.get("SECURITY_STATE_SALT", "")
+    if salt:
+        public = codes(data, salt, os.environ.get("ANA_SECURITY_LAYER", "own"),
+                       os.environ.get("ANA_SECURITY_COMPLETE", "1") == "1")
+        with open(report, "w", encoding="utf-8") as f:            # the encrypted detail carries each code too
+            json.dump(data, f, ensure_ascii=False, indent=1)
+        with open(os.path.splitext(report)[0] + ".codes.json", "w", encoding="utf-8") as f:
+            json.dump(public, f, indent=1)
     recipient = os.environ.get("SECURITY_AGE_RECIPIENT", "").strip()
     if recipient:
         print("detalhe cifrado:", encrypt(report, recipient))

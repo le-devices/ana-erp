@@ -44,6 +44,9 @@ de acesso vira, ao mesmo tempo, vazamento em todos os clientes.
   O detalhe de um achado (alvo, carga, resposta) vai **cifrado** com a chave pública do dono do produto (variável do
   repositório) e, quando possível, num aviso de segurança privado do GitHub (rascunho). Em público aparecem só as
   contagens por severidade e o estado das iscas. `SECURITY.md` diz como relatar uma falha em particular.
+  Revisão de 19/12/2026 (dono do produto): no lugar dos avisos privados, que exigem um token pessoal, o estado entre
+  rodadas fica numa issue pública com **códigos opacos** (HMAC com o segredo `SECURITY_STATE_SALT`), a severidade, a
+  data em que apareceu e o prazo. Fica público há quanto tempo cada achado está aberto; o que ele nomeia, não.
 - **D6 — Severidade e prazo.** Severidade pelo CVSS 4.0, com o efeito no ANA escrito em português. Prazo para
   corrigir: crítica 7 dias, alta 30, média 90, baixa na fila comum. Um achado crítico ou alto aberto passa à frente
   de qualquer item da fila de trabalho.
@@ -79,8 +82,8 @@ de acesso vira, ao mesmo tempo, vazamento em todos os clientes.
 - **RF-084-07** Exposição: cabeçalhos de segurança, mensagens de erro com detalhe interno, segredos em respostas e
   logs, `/metrics` e saúde sem dado sensível, distribuição Erlang e PostgreSQL inalcançáveis de fora.
 - **RF-084-08** Varredores padrão (D2) com versões fixas, autenticados, com a sua isca (D4).
-- **RF-084-09** Relatório: resumo público só com contagens (D5); detalhe cifrado como artefato por 90 dias; aviso
-  de segurança privado em rascunho por achado crítico ou alto; achado que some se fecha sozinho.
+- **RF-084-09** Relatório: resumo público só com contagens (D5); detalhe cifrado como artefato por 90 dias; o estado
+  entre rodadas numa issue de códigos opacos (D5, revisão de 19/12/2026); achado que some se fecha sozinho.
 - **RF-084-10** Fila e prazos (D6): o `pending-work.prompt.md` manda olhar os achados abertos antes de propor o
   próximo item; prazo vencido aparece no resumo da rodada.
 - **RF-084-11** Documento de escopo para o teste humano (D10), gerado do inventário.
