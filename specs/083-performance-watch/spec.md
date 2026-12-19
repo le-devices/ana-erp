@@ -36,6 +36,10 @@ A regra de chave estrangeira sem índice do motor de dicas tem a mesma falha que
 - **D3 — Achado vira issue, com evidência.** Como já faz a simulação: piora ou dica nova de severidade média ou
   maior abre uma issue com o comando, os programas que o chamam, o plano antes e depois e o que fazer. Achado que
   some fecha a própria issue. Os números vão para o resumo do job e para um artefato.
+  Revisão de 19/12/2026 (L-070): dica é "nova" quando não aparece em nenhuma noite da base de comparação (as 7
+  últimas e a última da versão anterior), não só na noite anterior; a issue de uma dica só fecha depois de 7 noites
+  seguidas sem ela (a dica só aparece nas noites em que um cenário sorteado roda o programa). Achado que volta
+  reabre a mesma issue; issue fechada por uma pessoa como "não planejado" fica fechada.
 - **D4 — Metas para as operações críticas.** Criar pedido, faturar, importar extrato, identificar recebimentos,
   baixar títulos, fechar período e abrir o visualizador de documentos têm meta de tempo e de linhas lidas com
   volume conhecido. A meta fica num arquivo do repositório e é medida na bateria. Passar da meta reprova o PR;
