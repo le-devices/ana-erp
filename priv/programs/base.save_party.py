@@ -41,6 +41,9 @@ PARAMS = {
 RESULT = {"keys": ["id", "created", "lists"]}
 FISCAL = ("country", "foreign_id", "state_registration", "icms_taxpayer", "municipal_registration", "tax_regime",
           "final_consumer")
+BASE_COLUMNS = ["kind", "name", "tax_id", "email", "city", "state", "address", "latitude", "longitude"]
+# The only columns the INSERT and the UPDATE below may name: they are built from this code, never from the caller.
+COLUMNS = frozenset(BASE_COLUMNS) | frozenset(FISCAL) | {"price_group", "supplier_group"}
 
 
 def main(name, kind="customer", id=None, tax_id=None, email=None, city=None, state=None, address=None, latitude=None,
@@ -77,10 +80,13 @@ def main(name, kind="customer", id=None, tax_id=None, email=None, city=None, sta
         v.require(fiscal["supplier_group"] is None or re.fullmatch(r"[A-Z0-9_-]{1,30}", fiscal["supplier_group"]),
                   "INVALID_PARAMETER", "grupo de fornecedores: letras maiúsculas, números, _ ou - (até 30)")
     # The database checks and formats the document, the registration and their coherence (spec 043, D1).
-    cols = ["kind", "name", "tax_id", "email", "city", "state", "address", "latitude", "longitude"] + sorted(fiscal)
+    cols = BASE_COLUMNS + sorted(fiscal)
+    if not set(cols) <= COLUMNS:                     # 21c6l: a column name never comes from outside this code
+        raise ana.Error("INVALID_PARAMETER", "campo desconhecido no cadastro")
     vals = [kind, name.strip(), tax_id, v.email(email), city, v.state(state), (address or "").strip() or None, lat, lon] + \
         [fiscal[c] for c in sorted(fiscal)]
     if id is None:
+        # ana:lint-ok dynamic_sql — column names only from COLUMNS (checked above); every value goes as $n
         new_id = ana.sql_value(
             f"INSERT INTO base.party ({', '.join(cols)}, salesperson) "
             f"VALUES ({', '.join(f'${i + 1}' for i in range(len(cols) + 1))}) RETURNING id", *vals, salesperson)
@@ -90,6 +96,7 @@ def main(name, kind="customer", id=None, tax_id=None, email=None, city=None, sta
             lists = _check_lists(new_id)
         return {"id": new_id, "created": True, **({"lists": lists} if lists is not None else {})}
     sets = ", ".join(f"{c} = ${i + 1}" for i, c in enumerate(cols))
+    # ana:lint-ok dynamic_sql — column names only from COLUMNS (checked above); every value goes as $n
     n = ana.sql_exec(f"UPDATE base.party SET {sets}, salesperson = COALESCE(${len(cols) + 1}, salesperson) "
                      f"WHERE id = ${len(cols) + 2}", *vals, salesperson, id)
     v.require(n == 1, "PARTY_NOT_FOUND", f"parte {id} não existe")
