@@ -94,27 +94,45 @@ def gh(*args, input_text=None):
     return r.stdout
 
 
-def sync_issues(label, description, prefix, findings, close_gone, run_url):
+def sync_issues(label, description, prefix, findings, close_gone, run_url, keep=(), note_again=True):
     """One issue per finding (fingerprint in the title): opens the new ones (at most MAX_NEW), notes the ones seen
-    again and, when close_gone, closes the open ones that did not appear. Returns how many were opened."""
+    again and, when close_gone, closes the open ones that did not appear — except those in `keep` (still present,
+    only not a finding tonight; L-070). A finding whose issue was closed reopens that issue instead of opening a
+    second one; an issue a person closed as not planned stays closed. Returns how many were opened."""
     repo = os.environ["REPO"]
     gh("label", "create", label, "--repo", repo, "--color", "B60205", "--description", description)
-    opened = json.loads(gh("issue", "list", "--repo", repo, "--label", label, "--state", "open", "--limit", "500",
-                           "--json", "number,title") or "[]")
-    by_fp = {m.group(1): i["number"] for i in opened for m in [re.search(r"\(([0-9a-f]{16})\)$", i["title"])] if m}
+    listed = json.loads(gh("issue", "list", "--repo", repo, "--label", label, "--state", "all", "--limit", "1000",
+                           "--json", "number,title,state,stateReason") or "[]")
+    by_fp, closed, dismissed = {}, {}, set()
+    for i in listed:
+        m = re.search(r"\(([0-9a-f]{16})\)$", i["title"])
+        if not m:
+            continue
+        fp = m.group(1)
+        if (i.get("state") or "OPEN").upper() == "OPEN":
+            by_fp[fp] = i["number"]
+        elif (i.get("stateReason") or "").upper() == "NOT_PLANNED":
+            dismissed.add(fp)
+        else:
+            closed.setdefault(fp, i["number"])
     seen, created = set(), 0
     for f in findings:
         fp = f["fingerprint"]
         seen.add(fp)
         if fp in by_fp:
-            gh("issue", "comment", str(by_fp[fp]), "--repo", repo, "--body", f.get("again") or f"Visto de novo em {run_url}.")
+            if note_again:
+                gh("issue", "comment", str(by_fp[fp]), "--repo", repo, "--body", f.get("again") or f"Visto de novo em {run_url}.")
+        elif fp in dismissed:
+            continue
+        elif fp in closed:
+            gh("issue", "reopen", str(closed[fp]), "--repo", repo, "--comment", f"Voltou em {run_url}.")
         elif created < MAX_NEW:
             gh("issue", "create", "--repo", repo, "--label", label, "--title", f"[{prefix}] {f['title'][:180]} ({fp})",
                "--body-file", "-", input_text=f["body"])
             created += 1
     if close_gone:
         for fp, number in by_fp.items():
-            if fp not in seen:
+            if fp not in seen and fp not in set(keep):
                 gh("issue", "close", str(number), "--repo", repo, "--comment", f"Não apareceu mais em {run_url}: resolvido.")
     return created
 
@@ -415,14 +433,30 @@ def compare(current, history):
     # 5. new advice of medium severity or more — performance advice only (L-044): the same table holds the daily
     #    checks of security, integrity and data quality (spec 033), which the longer simulated nights now trigger;
     #    they are no worsening of performance. A night without the category (before L-044) is read as it was.
-    had = {(a["rule"], a["target"]) for a in previous.get("advice") or []}
-    for a in current.get("advice") or []:
-        if a.get("category", "performance") != "performance":
-            continue
-        if a["severity"] in SEVERE and (a["rule"], a["target"]) not in had:
+    #    "New" is against every night of the baseline, not only the last one (L-070): an advice shows up only on the
+    #    nights whose drawn scenarios run its program, so one absent night made the same advice "new" again.
+    had = {(a["rule"], a["target"]) for night in baseline for a in severe_advice(night)}
+    for a in severe_advice(current):
+        if (a["rule"], a["target"]) not in had:
             finding("advice", f"{a['rule']}:{a['target']}", a["severity"], f"Dica nova: {a['title']}", a,
                     "Veja a dica em Administração → Dicas; ela traz a sugestão.")
     return findings
+
+
+def severe_advice(night):
+    return [a for a in night.get("advice") or [] if a.get("category", "performance") == "performance"
+            and a.get("severity") in SEVERE]
+
+
+ADVICE_NIGHTS = 7                                # an advice issue closes after this many nights without the advice
+
+
+def advice_keep(current, history):
+    """L-070: the advice issues that stay open although not a finding tonight — the advice is there tonight or was in
+    one of the last ADVICE_NIGHTS - 1 nights (absent only because no drawn scenario ran its program)."""
+    recent = sorted([h for h in history if h.get("at") and h.get("at") < current.get("at", "~")],
+                    key=lambda h: h["at"])[-(ADVICE_NIGHTS - 1):]
+    return sorted({fingerprint("advice", f"{a['rule']}:{a['target']}") for n in recent + [current] for a in severe_advice(n)})
 
 
 def perf_compare(current_file, history_dir, out):
@@ -435,7 +469,8 @@ def perf_compare(current_file, history_dir, out):
             print(f"ignorado (ilegível): {f}", file=sys.stderr)
     found = compare(current, history)
     with open(out, "w", encoding="utf-8") as f:
-        json.dump({"nights": len(history), "findings": found}, f, ensure_ascii=False, indent=1)
+        json.dump({"nights": len(history), "findings": found, "keep": advice_keep(current, history)}, f,
+                  ensure_ascii=False, indent=1)
     print(f"comparação com {len(history)} noite(s): {len(found)} achado(s)")
 
 
@@ -459,7 +494,7 @@ def perf_issues(findings_file, current_file):
     items = [{"fingerprint": f["fingerprint"], "title": f["title"], "body": perf_body(f, current, run_url)} for f in found]
     # With no earlier night there is nothing to compare: the open issues stay as they are.
     created = sync_issues(PERF_LABEL, "Piora de desempenho vista pela vigia noturna (spec 083)", "desempenho", items,
-                          data["nights"] > 0, run_url)
+                          data["nights"] > 0, run_url, keep=data.get("keep") or ())
     print(f"\n## Desempenho — {len(current.get('statements') or [])} comandos, comparados com {data['nights']} noite(s)\n")
     secs = current.get("collect_seconds", 0)
     print(f"Coleta em {secs} s{' — **acima de 30 s (RNF-083-01)**' if secs > 30 else ''} · {len(found)} achado(s), "

@@ -77,6 +77,26 @@ class TestCompare(unittest.TestCase):
         self.assertEqual(kinds(found), ["advice"])
         self.assertEqual(sim.compare(night(10, [], advice=[a]), [night(9, [], advice=[a])]), [])
 
+    def test_l_070_an_advice_absent_one_night_is_not_new_again(self):
+        """19/12/2026: the same N+1 advice opened issues on 12/12, 16/12 and 19/12 and closed them the next day — an
+        advice shows up only on the nights whose drawn scenarios run its program."""
+        a = {"rule": "n_plus_one", "target": "tax.engine:c6ae", "severity": "warning", "title": "N+1",
+             "category": "performance"}
+        hist = [night(10, [], advice=[a]), night(11, [], advice=[a]), night(12, []), night(13, [])]
+        self.assertEqual(sim.compare(night(14, [], advice=[a]), hist), [])
+        old = [night(d, []) for d in range(1, 9)]
+        self.assertEqual(kinds(sim.compare(night(9, [], advice=[a]), [night(0, [], advice=[a])] + old)), ["advice"],
+                         "gone for more than the baseline's 7 nights: new again")
+
+    def test_l_070_advice_issues_stay_open_while_the_advice_is_recent(self):
+        a = {"rule": "n_plus_one", "target": "tax.engine:c6ae", "severity": "warning", "title": "N+1"}
+        fp = sim.fingerprint("advice", "n_plus_one:tax.engine:c6ae")
+        self.assertEqual(sim.advice_keep(night(9, [], advice=[a]), []), [fp])               # there tonight
+        hist = [night(3, [], advice=[a])] + [night(d, []) for d in range(4, 9)]
+        self.assertEqual(sim.advice_keep(night(9, []), hist), [fp])                         # 6 nights ago
+        hist = [night(2, [], advice=[a])] + [night(d, []) for d in range(3, 9)]
+        self.assertEqual(sim.advice_keep(night(9, []), hist), [], "7 nights without it: the issue may close")
+
     def test_l_044_checks_of_security_and_data_quality_are_not_performance(self):
         """The daily checks share the advice table (spec 033); the long nights trigger them — no performance issue."""
         checks = [{"rule": "example_secret", "target": "master_key", "severity": "critical", "title": "Chave de exemplo",
@@ -126,6 +146,23 @@ class TestIssues(unittest.TestCase):
         self.assertIn(("issue", "close", "7"), verbs)
         opened = [c for c in self.calls if c[:2] == ("issue", "create")]
         self.assertIn("[desempenho] novo (aaaaaaaaaaaaaaaa)", opened[0])
+
+    def test_l_070_kept_issues_stay_open_and_a_finding_that_returns_reopens_its_issue(self):
+        self.open = [{"number": 7, "title": "[desempenho] dica (0123456789abcdef)", "state": "OPEN"},
+                     {"number": 5, "title": "[desempenho] voltou (aaaaaaaaaaaaaaaa)", "state": "CLOSED",
+                      "stateReason": "COMPLETED"},
+                     {"number": 4, "title": "[desempenho] dispensada (bbbbbbbbbbbbbbbb)", "state": "CLOSED",
+                      "stateReason": "NOT_PLANNED"}]
+        items = [{"fingerprint": "aaaaaaaaaaaaaaaa", "title": "voltou", "body": "b"},
+                 {"fingerprint": "bbbbbbbbbbbbbbbb", "title": "dispensada", "body": "b"}]
+        created = sim.sync_issues("desempenho", "d", "desempenho", items, True, "http://run", keep=["0123456789abcdef"])
+        self.assertEqual(created, 0)
+        verbs = [c[:3] for c in self.calls]
+        self.assertIn(("issue", "reopen", "5"), verbs)
+        self.assertNotIn(("issue", "close", "7"), verbs)
+        self.assertFalse([c for c in self.calls if c[:2] == ("issue", "create")], "a person dismissed it: stays closed")
+        self.assertIn("--state", self.calls[1])
+        self.assertEqual(self.calls[1][self.calls[1].index("--state") + 1], "all")
 
     def test_without_earlier_nights_nothing_is_closed(self):
         self.open = [{"number": 7, "title": "[desempenho] velho (0123456789abcdef)"}]
