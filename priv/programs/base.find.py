@@ -54,9 +54,9 @@ def documents(q):
     for kind, table, label in NUMBERED:
         if kind not in kinds:
             continue
-        # ana:lint-ok sql_in_loop — one indexed lookup per kind of document (at most eight)
-        # ana:lint-ok dynamic_sql — the table comes from the fixed list above; the number goes as $1
         col = NUMBER_COLUMN.get(kind, "number")
+        # One indexed lookup per kind of document (at most eight); table and column from the fixed lists above.
+        # ana:lint-ok sql_in_loop, dynamic_sql — fixed table and column, the number goes as $1
         row = ana.sql_one(f"SELECT {col} AS number, status FROM {table} WHERE {col} = $1", n)
         if row:
             out.append({"group": "Documentos", "label": f"{label} {row['number']}", "detail": status_text(row["status"]) if row["status"] else "",

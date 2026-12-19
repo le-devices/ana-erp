@@ -31,9 +31,9 @@ def q2(v):
 class Calendar:
     """Working-day arithmetic over an index of working days."""
 
-    def __init__(self, start, end):
-        self._holidays = {r["day"] for r in ana.sql(
-            "SELECT day FROM scheduler.holiday WHERE day BETWEEN $1 AND $2", start, end)}
+    def __init__(self, start, end, holidays=None):
+        """`holidays`: a set already read (holidays_between) covering start..end — many calendars, one query."""
+        self._holidays = holidays if holidays is not None else holidays_between(start, end)
         self._start, self._end = start, end
         self._days, self._index = [], {}
         d = start
@@ -44,10 +44,10 @@ class Calendar:
             d += ONE_DAY
 
     @classmethod
-    def around(cls, *dates, before=400, after=1500):
-        dates = [d for d in dates if d]
-        lo, hi = min(dates), max(dates)
-        return cls(lo - datetime.timedelta(days=before), hi + datetime.timedelta(days=after))
+    def around(cls, *dates, before=400, after=1500, holidays=None):
+        lo, hi = span(*dates, before=before, after=after)
+        return cls(lo, hi, holidays)
+
 
     def is_workday(self, d):
         return d in self._index
@@ -89,20 +89,41 @@ class Calendar:
             i += 1
 
 
+def span(*dates, before=400, after=1500):
+    dates = [d for d in dates if d]
+    return min(dates) - datetime.timedelta(days=before), max(dates) + datetime.timedelta(days=after)
+
+
+def holidays_between(start, end):
+    return {r["day"] for r in ana.sql("SELECT day FROM scheduler.holiday WHERE day BETWEEN $1 AND $2", start, end)}
+
 # ---------------------------------------------------------------- plan
 
 def load_plan(project_id):
+    return load_plans([project_id])[project_id]
+
+
+def load_plans(project_ids):
+    """{project_id: (tasks, deps)} for many projects in two queries (L-071: no query per project)."""
+    ids = sorted({int(i) for i in project_ids})
+    out = {i: ([], []) for i in ids}
+    if not ids:
+        return out
     tasks = ana.sql(
         "SELECT t.id, t.project_id, t.code, t.name, t.planned_hours, t.billable, t.active, t.kind, t.parent_id, t.seq, "
         "  t.owner_employee_id, t.profile, t.duration_days, t.planned_start, t.planned_finish, t.status, "
         "  t.percent_complete, t.actual_start, t.actual_finish, t.deliverable, t.acceptance_criteria, t.notes, "
         "  t.client_visible, t.updated_at, e.name AS owner_name FROM projects.task t "
         "LEFT JOIN projects.employee e ON e.id = t.owner_employee_id "
-        "WHERE t.project_id = $1 AND t.active ORDER BY t.seq, t.code", project_id)
+        "WHERE t.project_id = ANY($1::int[]) AND t.active ORDER BY t.project_id, t.seq, t.code", ids)
     deps = ana.sql(
-        "SELECT d.task_id, d.predecessor_id, d.lag_days FROM projects.task_dependency d "
-        "JOIN projects.task t ON t.id = d.task_id WHERE t.project_id = $1", project_id)
-    return tasks, deps
+        "SELECT t.project_id, d.task_id, d.predecessor_id, d.lag_days FROM projects.task_dependency d "
+        "JOIN projects.task t ON t.id = d.task_id WHERE t.project_id = ANY($1::int[])", ids)
+    for t in tasks:
+        out[t["project_id"]][0].append(t)
+    for d in deps:
+        out[d.pop("project_id")][1].append(d)
+    return out
 
 
 def duration(t, cal=None):
@@ -137,7 +158,7 @@ def topo_order(nodes, preds):
     return out, succ
 
 
-def schedule(project, tasks=None, deps=None, today=None, forecast=True):
+def schedule(project, tasks=None, deps=None, today=None, forecast=True, holidays=None):
     """CPM. Returns {"items": {task_id: {...}}, "start", "finish", "calendar"}.
 
     forecast=False: the plan as drawn (no today, no progress).
@@ -148,7 +169,7 @@ def schedule(project, tasks=None, deps=None, today=None, forecast=True):
     acts = {t["id"]: t for t in tasks if t["kind"] == "activity"}
     starts = [t["planned_start"] for t in acts.values() if t["planned_start"]]
     start = project["start_date"] or (min(starts) if starts else today)
-    cal = Calendar.around(start, today, *(t["planned_finish"] for t in acts.values()))
+    cal = Calendar.around(start, today, *(t["planned_finish"] for t in acts.values()), holidays=holidays)
     preds = {i: [] for i in acts}
     for d in deps or []:
         if d["task_id"] in acts and d["predecessor_id"] in acts:
@@ -221,11 +242,22 @@ def latest_baseline(project_id):
 
 
 def rates(project_id):
-    # ana:lint-ok unbounded_select — rate profiles: small configuration table, read whole on purpose
+    return rates_many([project_id])[int(project_id)]
+
+
+def rates_many(project_ids):
+    """{project_id: {profile: hourly rate}} — the project's own rate, else the profile's; one query for all."""
+    ids = sorted({int(i) for i in project_ids})
+    if not ids:
+        return {}
     rows = ana.sql(
-        "SELECT r.code, COALESCE(pr.hourly_rate, r.hourly_rate) AS rate FROM projects.rate_profile r "
-        "LEFT JOIN projects.project_rate pr ON pr.profile = r.code AND pr.project_id = $1", project_id)
-    return {r["code"]: r["rate"] for r in rows}
+        "SELECT x.id AS project_id, r.code, COALESCE(pr.hourly_rate, r.hourly_rate) AS rate "
+        "FROM unnest($1::int[]) AS x(id) CROSS JOIN projects.rate_profile r "
+        "LEFT JOIN projects.project_rate pr ON pr.profile = r.code AND pr.project_id = x.id", ids)
+    out = {i: {} for i in ids}
+    for r in rows:
+        out[r["project_id"]][r["code"]] = r["rate"]
+    return out
 
 
 def progress(project, today=None):

@@ -434,24 +434,51 @@ def _registry(entity, ident):
     return ana.sql_one(q, str(ident) if entity != "party" else int(ident))
 
 
-def _row(entity, ident):
+def _row(entity, ident, cache=None):
+    """The registry row; `cache` (a dict) keeps the rows a batch already read (burden_rates, L-071)."""
+    key = ("row", entity, None if entity == "company" else str(ident))
+    if cache is not None and key in cache:
+        return cache[key]
     r = _registry(entity, ident)
-    return json.loads(r["j"]) if r and r.get("j") else None
+    row = json.loads(r["j"]) if r and r.get("j") else None
+    if cache is not None:
+        cache[key] = row
+    return row
 
 
-def normalize(document, data):
+def _prefetch(documents, cache):
+    """One read each for the company, the contracts and the parties of many documents (L-071)."""
+    cache.setdefault(("row", "company", None), _row("company", 1))
+    codes = sorted({str(d["contract"]) for d in documents if d.get("contract")})
+    for r in (ana.sql("SELECT code, row_to_json(p)::text AS j FROM projects.project p WHERE code = ANY($1)", codes)
+              if codes else []):
+        cache[("row", "contract", r["code"])] = json.loads(r["j"])
+    for c in codes:
+        cache.setdefault(("row", "contract", c), None)
+    ids = {int(d["recipient"]) for d in documents
+           if isinstance(d.get("recipient"), (int, str)) and str(d["recipient"]).isdigit()}
+    ids |= {int(cache[("row", "contract", c)]["customer_id"]) for c in codes
+            if cache[("row", "contract", c)] and cache[("row", "contract", c)].get("customer_id")}
+    for r in (ana.sql("SELECT id, row_to_json(p)::text AS j FROM base.party p WHERE id = ANY($1::int[])", sorted(ids))
+              if ids else []):
+        cache[("row", "party", str(r["id"]))] = json.loads(r["j"])
+    for i in ids:
+        cache.setdefault(("row", "party", str(i)), None)
+
+
+def normalize(document, data, cache=None):
     """Caller's document → normalized document with every attribute valid on the date of the fact."""
     if not isinstance(document, dict):
         raise TaxError("TAX_DOCUMENT", "documento inválido")
     day = as_date(document.get("date"))
-    company = _row("company", 1) or {}
+    company = _row("company", 1, cache) or {}
     recipient = document.get("recipient")
-    rec_row = _row("party", recipient) if isinstance(recipient, (int, str)) and str(recipient).isdigit() else None
+    rec_row = _row("party", recipient, cache) if isinstance(recipient, (int, str)) and str(recipient).isdigit() else None
     rec_explicit = recipient if isinstance(recipient, dict) else {}
     contract_code = document.get("contract")
-    con_row = _row("contract", contract_code) if contract_code else None
+    con_row = _row("contract", contract_code, cache) if contract_code else None
     if rec_row is None and con_row and con_row.get("customer_id"):
-        rec_row = _row("party", con_row["customer_id"])
+        rec_row = _row("party", con_row["customer_id"], cache)
     items = []
     codes = sorted({str(it.get("code") or it.get("product")) for it in document.get("items") or []
                     if it.get("code") or it.get("product")})
@@ -543,17 +570,27 @@ def indicator_value(data, code, day, doc_total=Decimal(0), depth=0):
     return value
 
 
-def calculate(document, record=None, data=None):
+def calculate(document, record=None, data=None, cache=None):
     """Calculates a document. record = (doc_kind, doc_ref) stores the calculation (RF-049-11). `data`: the rules of a
-    scenario (spec 069, `with_drafts`) instead of the ones in force."""
+    scenario (spec 069, `with_drafts`) instead of the ones in force. `cache`: a dict shared by the documents of one
+    batch (burden_rates): registry rows and indicator values are read once for all of them (L-071)."""
     started = time.perf_counter()
     data = data or load()
-    doc = normalize(document, data)
+    doc = normalize(document, data, cache)
     total = sum((i["amount"] for i in doc["items"]), Decimal(0))
     day = as_date(doc["date"])
     fixed = {k: fx.dec(v) for k, v in (document.get("indicators") or {}).items()}   # simulations and test cases
-    result = compute(doc, data, lambda code: fixed[code] if code in fixed else indicator_value(data, code, day, total),
-                     company_value=lambda name, at: ana.value(name, at=at))
+
+    def indicator(code):
+        if code in fixed:
+            return fixed[code]
+        if cache is None:
+            return indicator_value(data, code, day, total)
+        key = ("indicator", code, day, total)
+        if key not in cache:
+            cache[key] = indicator_value(data, code, day, total)
+        return cache[key]
+    result = compute(doc, data, indicator, company_value=lambda name, at: ana.value(name, at=at))
     result["postings"] = [{"account": a, "debit": d, "credit": c, "tax": t} for a, d, c, t in postings(result, data)]
     result["input"] = doc
     result["elapsed_ms"] = round((time.perf_counter() - started) * 1000, 1)
@@ -575,13 +612,30 @@ def save(result, kind, ref):
     return result["calculation"]
 
 
-def burden_rate(document, sample=Decimal("10000.00"), data=None):
+def burden_rate(document, sample=Decimal("10000.00"), data=None, cache=None):
     """Share of the revenue that the emitter pays in taxes for a document like this one (projections and margins):
     calculated by the rules on a sample amount, never by a rate typed in a program."""
     doc = dict(document)
     doc["items"] = [{"description": "amostra", "quantity": 1, "unit_price": sample}]
-    r = calculate(doc, data=data)
+    r = calculate(doc, data=data, cache=cache)
     return (r["totals"]["amount"] / sample).quantize(Decimal("0.000001"))
+
+
+def burden_rates(documents, sample=Decimal("10000.00"), data=None):
+    """burden_rate of many documents (a portfolio of projects): the rules, the company, the contracts, the parties
+    and the indicators are read once for all (L-071). Returns, in order, the rate or the TaxError of each one."""
+    documents = list(documents)
+    if not documents:
+        return []
+    data, cache = data or load(), {}
+    _prefetch(documents, cache)
+    out = []
+    for d in documents:
+        try:
+            out.append(burden_rate(d, sample, data, cache))
+        except TaxError as e:
+            out.append(e)
+    return out
 
 
 def with_drafts(drafts, tables=()):

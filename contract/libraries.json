@@ -2378,6 +2378,14 @@
     ],
     "varargs": false
    },
+   "projects": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "codes"
+    ],
+    "varargs": false
+   },
    "require_active": {
     "kwargs": false,
     "optional": [],
@@ -2475,6 +2483,15 @@
     ],
     "varargs": false
    },
+   "holidays_between": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "start",
+     "end"
+    ],
+    "varargs": false
+   },
    "indicators": {
     "kwargs": false,
     "optional": [],
@@ -2498,6 +2515,14 @@
     "optional": [],
     "required": [
      "project_id"
+    ],
+    "varargs": false
+   },
+   "load_plans": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "project_ids"
     ],
     "varargs": false
    },
@@ -2544,11 +2569,20 @@
     ],
     "varargs": false
    },
+   "rates_many": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "project_ids"
+    ],
+    "varargs": false
+   },
    "schedule": {
     "kwargs": false,
     "optional": [
      "deps",
      "forecast",
+     "holidays",
      "tasks",
      "today"
     ],
@@ -2556,6 +2590,15 @@
      "project"
     ],
     "varargs": false
+   },
+   "span": {
+    "kwargs": false,
+    "optional": [
+     "after",
+     "before"
+    ],
+    "required": [],
+    "varargs": true
    },
    "suggest_moves": {
     "kwargs": false,
@@ -2630,6 +2673,16 @@
     ],
     "varargs": false
    },
+   "inputs": {
+    "kwargs": false,
+    "optional": [
+     "today"
+    ],
+    "required": [
+     "projects"
+    ],
+    "varargs": false
+   },
    "month": {
     "kwargs": false,
     "optional": [],
@@ -2663,6 +2716,7 @@
     "kwargs": false,
     "optional": [
      "adj",
+     "bundle",
      "today"
     ],
     "required": [
@@ -2673,6 +2727,7 @@
    "scenarios": {
     "kwargs": false,
     "optional": [
+     "bundle",
      "extra"
     ],
     "required": [
@@ -2682,9 +2737,19 @@
    },
    "standard_scenarios": {
     "kwargs": false,
-    "optional": [],
+    "optional": [
+     "bundle"
+    ],
     "required": [
      "p"
+    ],
+    "varargs": false
+   },
+   "tax_shares": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "projects"
     ],
     "varargs": false
    }
@@ -4124,6 +4189,7 @@
    "burden_rate": {
     "kwargs": false,
     "optional": [
+     "cache",
      "data",
      "sample"
     ],
@@ -4132,9 +4198,21 @@
     ],
     "varargs": false
    },
+   "burden_rates": {
+    "kwargs": false,
+    "optional": [
+     "data",
+     "sample"
+    ],
+    "required": [
+     "documents"
+    ],
+    "varargs": false
+   },
    "calculate": {
     "kwargs": false,
     "optional": [
+     "cache",
      "data",
      "record"
     ],
@@ -4227,7 +4305,9 @@
    },
    "normalize": {
     "kwargs": false,
-    "optional": [],
+    "optional": [
+     "cache"
+    ],
     "required": [
      "document",
      "data"

@@ -56,6 +56,9 @@ def main(status="active"):
     project_with_forecast = len(rows) <= 100      # RNF-021-01: per-project forecast only for small portfolios
     if not project_with_forecast:
         ana.log("mais de 100 projetos: lucro previsto por projeto disponível na aba Viabilidade de cada um", "info")
+    # L-071: the projects with a forecast and everything their scenarios read, in one query per table for all of them.
+    full = access.projects(r["code"] for r in rows if access.can_manage(r)) if project_with_forecast else {}
+    bundle = F.inputs(full.values()) if full else None
     for r in rows:
         spi = (r["ev"] / r["pv"]) if r["pv"] else None
         cpi = (r["ev"] / r["ac"]) if r["ac"] else None
@@ -67,7 +70,7 @@ def main(status="active"):
         margin = (r["invoiced"] - (r["cost"] or 0)) if access.can_manage(r) else None
         forecast = None
         if project_with_forecast and access.can_manage(r):
-            res = {k: x for k, _, _, x in F.scenarios(access.project(r["code"]))}
+            res = {k: x for k, _, _, x in F.scenarios(full[r["code"]], bundle=bundle)}
             forecast = {k: res[k]["profit"] for k in ("base", "optimistic", "pessimistic")}
             forecast["margin_pct"] = res["base"]["margin_pct"]
         data.append({**{k: r[k] for k in ("code", "name", "status", "customer", "manager", "due_date")},
