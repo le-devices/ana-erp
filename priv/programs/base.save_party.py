@@ -37,6 +37,8 @@ PARAMS = {
                                ["public", "Órgão público"], ["nonprofit", "Entidade sem fins lucrativos"]]},
     "final_consumer": {"type": "bool", "label": "consumidor final"},
 }
+# Spec 085 (T-085-04): what main returns, as contract — the reader of the contract cannot tell it from the code.
+RESULT = {"keys": ["id", "created", "lists"]}
 FISCAL = ("country", "foreign_id", "state_registration", "icms_taxpayer", "municipal_registration", "tax_regime",
           "final_consumer")
 

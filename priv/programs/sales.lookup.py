@@ -15,6 +15,8 @@ PARAMS = {
     "customer": {"type": "int", "label": "cliente"},
     "order": {"type": "int", "label": "pedido"},
 }
+# Spec 085 (T-085-04): what main returns, as contract — the reader of the contract cannot tell it from the code.
+RESULT = {"value": "as opções da lista pedida (valor e rótulo), ou os padrões do cliente"}
 
 
 def main(kind, warehouse=None, from_wh=None, customer=None, order=None):

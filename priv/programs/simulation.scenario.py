@@ -24,6 +24,8 @@ import datetime
 import random
 
 PARAMS = {"state": {"type": "dict", "required": True, "label": "estado do cenário"}}
+# Spec 085 (T-085-04): what main returns, as contract — the reader of the contract cannot tell it from the code.
+RESULT = {"value": "o próximo passo do cenário (spec 067)"}
 
 # D1: how often each scenario happens in a working day (the mix of a small company that sells, buys, serves and makes).
 MIX = {"venda": 4, "compra": 2, "campo": 1, "producao": 1, "projeto": 1, "estoque": 1, "cadastro": 1}

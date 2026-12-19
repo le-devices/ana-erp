@@ -10,6 +10,8 @@ PARAMS = {
     "seed": {"type": "int", "label": "semente (vazio = uma nova; a de um achado o reproduz)"},
     "flows": {"type": "bool", "default": False, "label": "ligar os passos automáticos das esteiras durante a simulação"},
 }
+# Spec 085 (T-085-04): what main returns, as contract — the reader of the contract cannot tell it from the code.
+RESULT = {"value": "a simulação iniciada"}
 
 
 def main(days=1, per_day=6, seed=None, flows=False):

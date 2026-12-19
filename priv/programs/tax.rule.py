@@ -7,6 +7,8 @@
 from ana_lib.tax import admin
 
 PARAMS = {"rule": {"type": "int", "required": True, "label": "regra"}}
+# Spec 085 (T-085-04): what main returns, as contract — the reader of the contract cannot tell it from the code.
+RESULT = {"keys": ["id", "tax", "name", "valid_from", "valid_to", "criteria", "formulas", "status", "version", "copied_from", "package", "proposal"]}
 
 
 def main(rule):

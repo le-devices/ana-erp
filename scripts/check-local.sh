@@ -57,7 +57,7 @@ if echo "$CHANGED" | grep -qE '^(priv/www/conditions\.js|tests/fixtures/conditio
     && echo ok || fail=1
 fi
 
-if echo "$CHANGED" | grep -qE '^priv/migrations/.*\.sql$'; then
+if echo "$CHANGED" | grep -qE '^priv/migrations/.*\.sql$' || [ ! -f contract/schema.json ]; then
   # L-011: a migration that does not apply stops the whole node at start — found here, not in the CI. All migrations,
   # in order, each in its own transaction (as ana_migrate), on a throwaway database of the same image (memory only).
   step "Migrações aplicadas do zero num banco descartável"
@@ -82,8 +82,13 @@ if echo "$CHANGED" | grep -qE '^priv/migrations/.*\.sql$'; then
       echo "falhou: $f"; tail -5 /tmp/ana-check-migration.log; mfail=1; break
     fi
   done
+  # Spec 085 (D1.5, D1.6): the database part of the contract — the columns programs read and the values each CHECK
+  # accepts — taken from this same database; a difference shows in git diff contract/schema.json.
+  if [ "$mfail" = 0 ] && ! python3 scripts/contract.py write-db --psql "docker exec -i $NAME psql -U ana -d ana"; then
+    echo "o retrato do banco (contract/schema.json) não foi gerado"; mfail=1
+  fi
   docker rm -f "$NAME" >/dev/null 2>&1 || true
-  [ "$mfail" = 0 ] && echo "ok ($(ls priv/migrations/*.sql | wc -l) migrações)" || fail=1
+  [ "$mfail" = 0 ] && echo "ok ($(ls priv/migrations/*.sql | wc -l) migrações; retrato do banco em contract/schema.json)" || fail=1
 fi
 
 if echo "$CHANGED" | grep -qE '^priv/www/'; then

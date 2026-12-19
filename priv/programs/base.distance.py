@@ -13,6 +13,8 @@ PARAMS = {
     "origin": {"type": "str", "default": "EMPRESA", "label": "saindo de", "order": 2,
                "lookup": {"program": "sales.lookup", "params": {"kind": "origins"}}},
 }
+# Spec 085 (T-085-04): what main returns, as contract — the reader of the contract cannot tell it from the code.
+RESULT = {"value": "a distância até o cliente: cliente, origem, distância e o detalhe do cálculo"}
 
 
 def main(customer, origin="EMPRESA"):

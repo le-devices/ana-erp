@@ -10,6 +10,8 @@ PARAMS = {
     "kind": {"type": "str", "required": True, "label": "tipo", "choices": ["suppliers", "products", "warehouses", "projects", "requests", "orders", "order_lines"]},
     "order": {"type": "int", "label": "ordem"},
 }
+# Spec 085 (T-085-04): what main returns, as contract — the reader of the contract cannot tell it from the code.
+RESULT = {"value": "as opções da lista pedida (valor e rótulo)"}
 
 STATUS = {"draft": "rascunho", "submitted": "a aprovar", "approved": "aprovada", "sent": "enviada",
           "partially_received": "recebida em parte"}

@@ -18,6 +18,8 @@ PARAMS = {
     "mapping": {"type": "dict", "label": "coluna da planilha → campo (vazio = pelos nomes)"},
     "confirm": {"type": "bool", "default": False, "label": "gravar as linhas válidas"},
 }
+# Spec 085 (T-085-04): what main returns, as contract — the reader of the contract cannot tell it from the code.
+RESULT = {"keys": ["entity", "confirmed", "new", "update", "same", "error", "columns", "errors"]}
 MAX_LINES = 100000
 
 

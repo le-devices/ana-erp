@@ -12,6 +12,8 @@ from ana_lib.util.format import money
 PARAMS = {
     "project": {"type": "str", "label": "projeto", "lookup": {"program": "projects.lookup", "params": {"kind": "projects"}}},
 }
+# Spec 085 (T-085-04): what main returns, as contract — the reader of the contract cannot tell it from the code.
+RESULT = {"value": "o painel dos projetos"}
 
 
 def main(project=None):

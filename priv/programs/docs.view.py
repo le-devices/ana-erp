@@ -19,6 +19,8 @@ PARAMS = {
                          ["receipt", "Recebimento de compra"], ["supplier_invoice", "Nota do fornecedor"]]},
     "key": {"type": "str", "required": True, "label": "número", "order": 2, "scan": True},
 }
+# Spec 085 (T-085-04): what main returns, as contract — the reader of the contract cannot tell it from the code.
+RESULT = {"value": "o documento pedido, na forma do seu tipo"}
 STATUS = {"OPEN": "em aberto", "INVOICED": "faturado", "CANCELLED": "cancelado", "open": "em aberto", "settled": "pago",
           "cancelled": "cancelado", "requested": "pedida", "issued": "emitida", "paid": "paga", "failed": "falhou",
           "picking": "em separação", "packed": "embalada", "shipped": "despachada", "delivered": "entregue", "returned": "devolvida",
