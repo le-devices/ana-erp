@@ -143,8 +143,9 @@ def read_testssl(items, bait=False, table=None):
         if i.get("severity") == "FATAL":
             raise RuntimeError("testssl não terminou a varredura")
         sev = SEVERITY["testssl"].get(i.get("severity", ""))
-        if sev and not excepted("testssl", i.get("id"), i.get("finding"), table):
-            out.append({"severity": sev, "rule": i.get("id"), "name": i.get("finding"), "target": EDGE})
+        rule = re.sub(r"\s*<#\d+>$", "", i.get("id", ""))  # one id per certificate in the chain: "x <#1>"
+        if sev and not excepted("testssl", rule, i.get("finding"), table):
+            out.append({"severity": sev, "rule": rule, "name": i.get("finding"), "target": EDGE})
     return out, True
 
 

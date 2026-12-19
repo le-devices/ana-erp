@@ -6,7 +6,7 @@
 # No port is published: the scanners run inside the stack's network (D8: only our stack is attacked).
 services:
   edge:
-    image: caddy:2.8-alpine@sha256:af32e97399febea808609119bb21544d0265c58a02836576e32a2d082c262c17
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     environment:
       ANA_SITE: "https://edge, https://localhost"
       ANA_HOSTNAME: edge
@@ -17,6 +17,6 @@ services:
     depends_on: [ana]
 
   bait:
-    image: caddy:2.8-alpine@sha256:af32e97399febea808609119bb21544d0265c58a02836576e32a2d082c262c17
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     volumes:
       - ./tests/security/scanners/bait.Caddyfile:/etc/caddy/Caddyfile:ro

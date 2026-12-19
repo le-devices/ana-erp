@@ -130,6 +130,16 @@ prazos na fila, o `SECURITY.md` e o escopo do teste humano (T-084-11..13).
   - toda rota alcançável na descrição ou fora dela com motivo;
   - exceções com motivo;
   - os leitores do formato de cada varredor.
+- Primeira rodada (PR #139): as quatro iscas achadas; ZAP, nuclei e trivy sem achado; o testssl achou cinco na
+  borda. Tratamento:
+  - **troca de chave sem pós-quântico (FS_KEMs)**, achado real: o Caddy da produção e da rodada passou de 2.8 para
+    2.11.9, fixado por resumo, que negocia X25519MLKEM768. Isso adianta a parte do Caddy de T-082-04; um teste no
+    estático exige que a borda varrida seja a mesma da produção e de versão 2.10 ou mais;
+  - **validade do intermediário e nota B**: efeito do certificado interno (intermediário de 7 dias; nota limitada
+    pela cadeia). Exceções com motivo; a nota só é aceita se for exatamente B;
+  - **BREACH**: o produto não usa cookie (token no `sessionStorage`, enviado em `Authorization`), então uma página
+    de terceiros não faz pedido autenticado em nome da vítima. Exceção com motivo, guardada por teste que reprova
+    se o núcleo passar a enviar cookie.
 
 ## Lições aplicadas (P22)
 - L-026: superfície nova sem caso reprova, como chave estrangeira sem índice.

@@ -42,6 +42,27 @@ class TestFixedVersions(unittest.TestCase):
         self.assertFalse("bait" in read("docker-compose.yml") or "scanners" in read("docker-compose.yml"))
 
 
+    def test_rf_082_03_the_scanned_edge_is_the_production_edge_and_offers_hybrid_key_exchange(self):
+        """The round scans the same Caddy the client runs; 2.10+ (Go 1.24) offers X25519MLKEM768 (testssl FS_KEMs)."""
+        prod = re.search(r"proxy:\s*\n\s*image:\s*(\S+)", read("deploy", "docker-compose.prod.yml")).group(1)
+        edge = re.search(r"edge:\s*\n\s*image:\s*(\S+)", read("tests", "security", "scanners", "compose.yml")).group(1)
+        self.assertEqual(prod, edge)
+        self.assertRegex(prod, r"@sha256:[0-9a-f]{64}$")
+        major, minor = map(int, re.match(r"caddy:(\d+)\.(\d+)", prod).groups())
+        self.assertGreaterEqual((major, minor), (2, 10))
+
+    def test_breach_exception_holds_only_while_the_product_sets_no_cookie(self):
+        """The BREACH exception rests on sessions travelling in the Authorization header, never in a cookie."""
+        self.assertIn("BREACH", scan.exceptions()["testssl"])
+        for folder in ("src", os.path.join("priv", "www")):
+            for base, _dirs, names in os.walk(os.path.join(ROOT, folder)):
+                for name in names:
+                    with open(os.path.join(base, name), errors="ignore") as f:
+                        text = f.read().lower()
+                    # the core may drop a cookie it receives (ana_connector); it never sends one
+                    self.assertNotRegex(text, r'set_resp_cookie|<<"set-cookie">>|document\.cookie', name)
+
+
 class TestApiDescription(unittest.TestCase):
     def setUp(self):
         self.routes = scan.load_routes()
@@ -118,6 +139,13 @@ class TestReaders(unittest.TestCase):
                 {"id": "SSLv3", "severity": "HIGH", "finding": "offered"},
                 {"id": "BREACH", "severity": "LOW", "finding": "potentially"}]
         self.assertEqual([f["rule"] for f in scan.read_testssl(edge, table=self.table)[0]], ["SSLv3"])
+        chain = [{"id": "intermediate_cert_expiration <#1>", "severity": "HIGH", "finding": "expires <= 20 days"},
+                 {"id": "FS_KEMs", "severity": "MEDIUM", "finding": "No KEMs offered"}]
+        self.assertEqual([f["rule"] for f in scan.read_testssl(chain, table=scan.exceptions())[0]], ["FS_KEMs"])
+        grade = lambda g: scan.read_testssl([{"id": "overall_grade", "severity": "MEDIUM", "finding": g}],  # noqa: E731
+                                            table=scan.exceptions())[0]
+        self.assertEqual(grade("B"), [])
+        self.assertEqual(len(grade("C")), 1)
         with self.assertRaises(RuntimeError):
             scan.read_testssl([{"id": "scanProblem", "severity": "FATAL", "finding": "no connection"}])
 

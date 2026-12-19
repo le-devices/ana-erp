@@ -16,7 +16,11 @@
   "cert_revocation": {"reason": "certificado interno do Caddy, sem CRL nem OCSP; a produção usa certificado público ou o da empresa"},
   "cert_trust": {"reason": "o nome 'edge' só existe na rede da pilha de teste"},
   "OCSP_stapling": {"reason": "certificado interno do Caddy, sem OCSP"},
-  "DNS_CAArecord": {"reason": "o nome 'edge' não está em DNS público"}
+  "DNS_CAArecord": {"reason": "o nome 'edge' não está em DNS público"},
+  "intermediate_cert_notAfter": {"reason": "o certificado intermediário da autoridade interna do Caddy vale 7 dias e é renovado sozinho; a produção usa certificado público ou o da empresa"},
+  "intermediate_cert_expiration": {"reason": "o certificado intermediário da autoridade interna do Caddy vale 7 dias e é renovado sozinho; a produção usa certificado público ou o da empresa"},
+  "overall_grade": {"where": "^B$", "reason": "nota limitada a B só pela cadeia do certificado interno (grade_cap_reason: chain of trust); nota abaixo de B continua achado"},
+  "BREACH": {"reason": "o produto não usa cookie (token no sessionStorage, enviado no cabeçalho Authorization): uma página de terceiros não faz o navegador da vítima mandar pedidos autenticados, então a compressão não vaza segredo; guardado em test_security_scanners (nenhum Set-Cookie no núcleo)"}
  },
  "trivy": {}
 }
