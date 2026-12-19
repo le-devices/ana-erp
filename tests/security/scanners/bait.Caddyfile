@@ -1,0 +1,41 @@
+# SPDX-FileCopyrightText: 2026 André Luis Pereira dos Santos
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Spec 084 (D4, T-084-10): the baits of the standard scanners, only in the stack of the weekly round
+# (tests/security/scanners/compose.yml; tests/ never goes into the product image). Each scanner must find its own:
+#   ZAP      a page without the security headers (no CSP, no anti-framing, no nosniff);
+#   nuclei   an exposed git configuration (/.git/config);
+#   testssl  HTTPS without HSTS (the product's edge, deploy/Caddyfile, sends it).
+# The image is scanned with its bait outside this file (a manifest with a known vulnerable package, made at run time).
+{
+	admin off
+	default_sni bait
+}
+
+(baits) {
+	handle /.git/config {
+		header Content-Type "text/plain; charset=utf-8"
+		respond <<GIT
+			[core]
+				repositoryformatversion = 0
+				filemode = true
+				bare = false
+			GIT 200
+	}
+	handle {
+		header Content-Type "text/html; charset=utf-8"
+		respond <<HTML
+			<!doctype html>
+			<html><head><title>isca</title></head>
+			<body><form action="/" method="post"><input name="q"><button>ok</button></form></body></html>
+			HTML 200
+	}
+}
+
+http://bait {
+	import baits
+}
+
+https://bait {
+	tls internal
+	import baits
+}

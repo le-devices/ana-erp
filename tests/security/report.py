@@ -24,7 +24,7 @@ def summary(data):
     counts = {s: 0 for s in NAMES}
     for f in data.get("findings", []):
         counts[f["severity"]] += 1
-    lines = ["### Teste de intrusão (camada própria do ANA)", "",
+    lines = ["### " + data.get("title", "Teste de intrusão (camada própria do ANA)"), "",
              "| Severidade | Achados | Prazo para corrigir |", "|---|---:|---|"]
     lines += [f"| {NAMES[s]} | {n} | {DEADLINE[s]} |" for s, n in counts.items()]
     lines += ["", "| Isca (D4) | Estado |", "|---|---|"]
