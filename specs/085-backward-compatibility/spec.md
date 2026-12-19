@@ -1,6 +1,6 @@
 # 085 — Compatibilidade para trás
 
-Situação: especificada (14/12/2026, pedido do dono do produto); plano em plan.md e tarefas em tasks.md; especificação e princípio P23 na dev pela PR #111 (14/12/2026). Fase 1 em andamento (21c6i, 18/12/2026). Vale por
+Situação: especificada (14/12/2026, pedido do dono do produto); plano em plan.md e tarefas em tasks.md; especificação e princípio P23 na dev pela PR #111 (14/12/2026). Fase 1 na dev pela PR #138 (19/12/2026): inventário do contrato lido do código e do banco, retrato `contract/`, guarda na suíte `static` em modo de aviso até a `1.0` e registro de quebras. Vale por
 inteiro a partir da **primeira versão estável** (D2); até lá, o contrato é inventariado e conferido em modo de aviso,
 para a versão estável já nascer com a guarda funcionando.
 
