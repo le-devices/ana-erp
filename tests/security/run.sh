@@ -9,12 +9,14 @@ cd "$(dirname "$0")/../.."
 OUT=${ANA_SECURITY_OUT:-$PWD/security-out}
 mkdir -p "$OUT"
 export ANA_SECURITY_REPORT="$OUT/security.json"
-rm -f "$OUT"/security.json "$OUT"/security.json.age "$OUT"/security.log
+rm -f "$OUT"/security.json "$OUT"/security.json.age "$OUT"/security.codes.json "$OUT"/security.log
 if [ -n "${SECURITY_AGE_RECIPIENT:-}" ] && ! command -v age >/dev/null; then
   sudo apt-get install -y -qq age >/dev/null 2>&1 || { echo "age indisponível: o detalhe não pode ser cifrado" >&2; exit 1; }
 fi
 python3 -m unittest discover -s tests/security -p 'test_*.py' -v 2>&1 | tee "$OUT/security.log"
 suite=${PIPESTATUS[0]}
+# A test that broke (ERROR, not a finding) leaves the round incomplete: state.py closes nothing of this layer.
+export ANA_SECURITY_LAYER=own ANA_SECURITY_COMPLETE=$(grep -q '^ERROR: ' "$OUT/security.log" && echo 0 || echo 1)
 python3 tests/security/report.py finish "$OUT/security.json" "$OUT/security.log"
 report=$?
 rm -f "$OUT/security.log"          # the log is already in the job's output; only the encrypted detail is kept

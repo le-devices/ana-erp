@@ -9,9 +9,10 @@ cd "$(dirname "$0")/../../.."
 OUT=${ANA_SECURITY_OUT:-$PWD/security-out}
 mkdir -p "$OUT"
 export ANA_SECURITY_REPORT="$OUT/scanners.json" ANA_SECURITY_TITLE="Teste de intrusão (varredores padrão)"
-rm -f "$OUT"/scanners.json "$OUT"/scanners.json.age
+rm -f "$OUT"/scanners.json "$OUT"/scanners.json.age "$OUT"/scanners.codes.json
 python3 tests/security/scanners/scan.py scan 2>&1 | tee "$OUT/scanners.log"
 scan=${PIPESTATUS[0]}
+export ANA_SECURITY_LAYER=scanners ANA_SECURITY_COMPLETE=$([ "$scan" -eq 0 ] && echo 1 || echo 0)
 python3 tests/security/report.py finish "$OUT/scanners.json" "$OUT/scanners.log"
 report=$?
 rm -f "$OUT/scanners.log"
