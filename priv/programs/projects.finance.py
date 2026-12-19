@@ -57,42 +57,110 @@ def factor(pct):
     return 1 + Decimal(pct or 0) / HUNDRED
 
 
-def projection(p, adj=None, today=None):
+def _by_project(ids, rows):
+    out = {i: [] for i in ids}
+    for r in rows:
+        out[r.pop("project_id")].append(r)
+    return out
+
+
+def inputs(projects, today=None):
+    """Everything projection() and scenarios() read, for many projects at once: one query per table, never one per
+    project or per scenario (L-071: the portfolio repeated ~25 queries for each of its projects, three times).
+    `projects`: rows as access.project returns them; their tax share is filled in place (`_tax_share`)."""
+    ps = list(projects)
+    ids = sorted({int(p["id"]) for p in ps})
+    today = today or datetime.date.today()
+    plans = C.load_plans(ids)
+    b = {"today": today, "policy": policy(), "pcost": profile_costs(), "rates": C.rates_many(ids), "plans": plans}
+    if not ids:
+        return b
+    b["employees"] = _by_project(ids, ana.sql(
+        "SELECT x.project_id, e.id, e.name, e.hourly_cost, COALESCE(pm.profile, e.profile) AS profile "
+        "FROM (SELECT project_id, employee_id FROM projects.project_member WHERE project_id = ANY($1::int[]) "
+        "      UNION SELECT project_id, employee_id FROM projects.allocation "
+        "            WHERE project_id = ANY($1::int[]) AND employee_id IS NOT NULL "
+        "      UNION SELECT project_id, employee_id FROM projects.time_entry WHERE project_id = ANY($1::int[])) x "
+        "JOIN projects.employee e ON e.id = x.employee_id "
+        "LEFT JOIN projects.project_member pm ON pm.employee_id = e.id AND pm.project_id = x.project_id", ids))
+    b["allocs"] = _by_project(ids, ana.sql(
+        "SELECT project_id, task_id, week, employee_id, profile, hours FROM projects.allocation "
+        "WHERE project_id = ANY($1::int[])", ids))
+    b["logged"] = _by_project(ids, ana.sql(
+        "SELECT project_id, task_id, sum(hours) AS hours FROM projects.time_entry "
+        "WHERE project_id = ANY($1::int[]) AND status <> 'rejected' GROUP BY project_id, task_id", ids))
+    b["time"] = _by_project(ids, ana.sql(
+        "SELECT t.project_id, t.entry_date, t.hours, t.billable, t.employee_id, e.name, "
+        "  COALESCE(t.hourly_cost, e.hourly_cost) AS cost, COALESCE(t.hourly_rate, pr.hourly_rate, rp.hourly_rate) AS rate "
+        "FROM projects.time_entry t JOIN projects.employee e ON e.id = t.employee_id "
+        "JOIN projects.rate_profile rp ON rp.code = t.profile "
+        "LEFT JOIN projects.project_rate pr ON pr.project_id = t.project_id AND pr.profile = t.profile "
+        "WHERE t.project_id = ANY($1::int[]) AND t.status <> 'rejected'", ids))
+    b["expenses"] = _by_project(ids, ana.sql(
+        "SELECT project_id, expense_date, quantity * unit_cost AS cost, rebillable, markup_pct "
+        "FROM projects.expense WHERE project_id = ANY($1::int[])", ids))
+    b["invoiced"] = {r["project_id"]: r["total"] for r in ana.sql(
+        "SELECT project_id, COALESCE(sum(total), 0) AS total FROM projects.invoice "
+        "WHERE project_id = ANY($1::int[]) AND status = 'issued' GROUP BY project_id", ids)}
+    b["milestones"] = _by_project(ids, ana.sql(
+        "SELECT project_id, amount, due_date, completed_on, status FROM projects.milestone "
+        "WHERE project_id = ANY($1::int[])", ids))
+    b["planned"] = _by_project(ids, ana.sql(
+        "SELECT id, project_id, description, kind, amount, monthly, expected_date, rebillable, markup_pct, "
+        "created_by, created_at FROM projects.planned_expense WHERE project_id = ANY($1::int[])", ids))
+    b["scenario_policy"] = ana.sql_one(
+        "SELECT id, target_margin_pct, min_margin_pct, overhead_pct, optimistic_hours_pct, "
+        "optimistic_cost_pct, optimistic_rate_pct, optimistic_delay_weeks, pessimistic_hours_pct, "
+        "pessimistic_cost_pct, pessimistic_rate_pct, pessimistic_delay_weeks, updated_by, "
+        "updated_at FROM projects.policy WHERE id = 1")
+    b["scenarios"] = _by_project(ids, ana.sql(
+        "SELECT id, project_id, name, kind, rate_pct, hours_pct, cost_pct, delay_weeks, notes, created_by, created_at "
+        "FROM projects.scenario WHERE project_id = ANY($1::int[]) ORDER BY name", ids))
+    # One holiday read covering every project's calendar (C.schedule spans its dates with the same margins).
+    dates = [today] + [p.get("start_date") for p in ps]
+    for tasks, _ in plans.values():
+        dates += [d for t in tasks for d in (t["planned_start"], t["planned_finish"])]
+    b["holidays"] = C.holidays_between(*C.span(*dates))
+    tax_shares(ps)
+    return b
+
+
+def tax_shares(projects):
+    """Spec 049 (RNF-049-04): the tax share comes from the engine's rules for each contract, never from a rate here —
+    all the contracts in one batch of the engine; kept in the project row (`_tax_share`) for every scenario."""
+    todo = [p for p in projects if "_tax_share" not in p]
+    for p, r in zip(todo, tax_engine.burden_rates([{"operation": "service_sale", "recipient": p["customer_id"],
+                                                    "contract": p["code"]} for p in todo])):
+        if isinstance(r, tax_engine.TaxError):
+            p["_tax_share"], p["_tax_warning"] = ZERO, f"impostos não estimados: {r.message}"
+        else:
+            p["_tax_share"], p["_tax_warning"] = r, None
+
+
+def projection(p, adj=None, today=None, bundle=None):
+    """`bundle`: inputs() of a set of projects that includes p (the portfolio, the scenarios of one project)."""
     adj = {"rate_pct": 0, "hours_pct": 0, "cost_pct": 0, "delay_weeks": 0, **(adj or {})}
     today = today or datetime.date.today()
+    if bundle is None or int(p["id"]) not in bundle["plans"] or bundle["today"] != today:
+        bundle = inputs([p], today)
+    pid = int(p["id"])
     executing = p["status"] != "proposal"
     rate_f, hours_f, cost_f = factor(adj["rate_pct"]), factor(adj["hours_pct"]), factor(adj["cost_pct"])
     shift = datetime.timedelta(weeks=int(adj["delay_weeks"] or 0))
-    pol = policy()
-    rates = C.rates(p["id"])
-    pcost = profile_costs()
-    tasks, deps = C.load_plan(p["id"])
-    sched = C.schedule(p, tasks, deps, today, forecast=executing)
+    pol = bundle["policy"]
+    rates = bundle["rates"][pid]
+    pcost = bundle["pcost"]
+    tasks, deps = bundle["plans"][pid]
+    sched = C.schedule(p, tasks, deps, today, forecast=executing, holidays=bundle["holidays"])
     this_week = C.monday(today)
-    employees = {r["id"]: r for r in ana.sql(
-        "SELECT e.id, e.name, e.hourly_cost, COALESCE(pm.profile, e.profile) AS profile FROM projects.employee e "
-        "LEFT JOIN projects.project_member pm ON pm.employee_id = e.id AND pm.project_id = $1 "
-        "WHERE pm.employee_id IS NOT NULL "
-        "   OR e.id IN (SELECT employee_id FROM projects.allocation WHERE project_id = $1 AND employee_id IS NOT NULL) "
-        "   OR e.id IN (SELECT employee_id FROM projects.time_entry WHERE project_id = $1)", p["id"])}
-    allocs = ana.sql("SELECT task_id, week, employee_id, profile, hours FROM projects.allocation WHERE project_id = $1",
-                     p["id"])
+    employees = {r["id"]: r for r in bundle["employees"][pid]}
     by_task = {}
-    for a in allocs:
+    for a in bundle["allocs"][pid]:
         by_task.setdefault(a["task_id"], []).append(a)
-    logged = {r["task_id"]: r["hours"] for r in ana.sql(
-        "SELECT task_id, sum(hours) AS hours FROM projects.time_entry WHERE project_id = $1 AND status <> 'rejected' "
-        "GROUP BY task_id", p["id"])} if executing else {}
+    logged = {r["task_id"]: r["hours"] for r in bundle["logged"][pid]} if executing else {}
     hourly_revenue = p["billing"] in ("hourly", "mixed")
     warnings = []
-    # Spec 049 (RNF-049-04): the tax share comes from the engine's rules for this contract, never from a rate here.
-    if "_tax_share" not in p:                       # once per project, reused by every scenario
-        try:
-            p["_tax_share"] = tax_engine.burden_rate({"operation": "service_sale", "recipient": p["customer_id"],
-                                                     "contract": p["code"]})
-            p["_tax_warning"] = None
-        except tax_engine.TaxError as e:
-            p["_tax_share"], p["_tax_warning"] = ZERO, f"impostos não estimados: {e.message}"
+    tax_shares([p])                                  # already there when p came with the bundle
     tax_share = p["_tax_share"]
     if p.get("_tax_warning"):
         warnings.append(p["_tax_warning"])
@@ -115,13 +183,7 @@ def projection(p, adj=None, today=None):
     # ---------------------------------------------------------------- actual (execution)
     actual = {"labor_cost": ZERO, "labor_revenue": ZERO, "hours": ZERO, "expenses": ZERO, "invoiced": ZERO}
     if executing:
-        for r in ana.sql(
-                "SELECT t.entry_date, t.hours, t.billable, t.employee_id, e.name, "
-                "  COALESCE(t.hourly_cost, e.hourly_cost) AS cost, COALESCE(t.hourly_rate, pr.hourly_rate, rp.hourly_rate) AS rate "
-                "FROM projects.time_entry t JOIN projects.employee e ON e.id = t.employee_id "
-                "JOIN projects.rate_profile rp ON rp.code = t.profile "
-                "LEFT JOIN projects.project_rate pr ON pr.project_id = t.project_id AND pr.profile = t.profile "
-                "WHERE t.project_id = $1 AND t.status <> 'rejected'", p["id"]):
+        for r in bundle["time"][pid]:
             cost = r["hours"] * r["cost"]
             rev = r["hours"] * r["rate"] if (r["billable"] and hourly_revenue) else ZERO
             book(r["entry_date"], rev, cost)
@@ -129,13 +191,11 @@ def projection(p, adj=None, today=None):
             actual["labor_cost"] += cost
             actual["labor_revenue"] += rev
             actual["hours"] += r["hours"]
-        for x in ana.sql("SELECT expense_date, quantity * unit_cost AS cost, rebillable, markup_pct "
-                         "FROM projects.expense WHERE project_id = $1", p["id"]):
+        for x in bundle["expenses"][pid]:
             rev = x["cost"] * (1 + x["markup_pct"] / HUNDRED) if x["rebillable"] else ZERO
             book(x["expense_date"], rev, x["cost"])
             actual["expenses"] += x["cost"]
-        actual["invoiced"] = ana.sql_value("SELECT COALESCE(sum(total), 0) FROM projects.invoice "
-                                           "WHERE project_id = $1 AND status = 'issued'", p["id"])
+        actual["invoiced"] = bundle["invoiced"].get(pid, ZERO)
         labor_cost += actual["labor_cost"]
         labor_revenue += actual["labor_revenue"]
         hours_total += actual["hours"]
@@ -204,8 +264,7 @@ def projection(p, adj=None, today=None):
     planned_finish = sched["finish"] + shift
     project_start = (p["start_date"] or sched["start"])
     milestone_revenue = ZERO
-    milestones = ana.sql("SELECT amount, due_date, completed_on, status FROM projects.milestone WHERE project_id = $1",
-                         p["id"])
+    milestones = bundle["milestones"][pid]
     for m in milestones:
         amount = m["amount"] * (rate_f if m["status"] == "planned" else 1)
         when = m["completed_on"] or ((m["due_date"] or planned_finish) + (shift if m["status"] == "planned" else
@@ -225,8 +284,7 @@ def projection(p, adj=None, today=None):
     expense_revenue = ZERO
     months = months_between(today if executing else project_start, max(planned_finish, today if executing else
                                                                        project_start))
-    for x in ana.sql("SELECT id, project_id, description, kind, amount, monthly, expected_date, rebillable, markup_pct, "
-                     "created_by, created_at FROM projects.planned_expense WHERE project_id = $1", p["id"]):
+    for x in bundle["planned"][pid]:
         markup = (1 + x["markup_pct"] / HUNDRED) if x["rebillable"] else ZERO
         if x["monthly"]:
             for m in months:
@@ -298,15 +356,12 @@ SCENARIO_LABEL = {"base": "base", "optimistic": "otimista", "pessimistic": "pess
 FIELDS = ("hours_pct", "cost_pct", "rate_pct", "delay_weeks")
 
 
-def standard_scenarios(p):
+def standard_scenarios(p, bundle=None):
     """Base, optimistic and pessimistic adjustments: project overrides, else company policy."""
-    pol = ana.sql_one("SELECT id, target_margin_pct, min_margin_pct, overhead_pct, optimistic_hours_pct, "
-                      "optimistic_cost_pct, optimistic_rate_pct, optimistic_delay_weeks, pessimistic_hours_pct, "
-                      "pessimistic_cost_pct, pessimistic_rate_pct, pessimistic_delay_weeks, updated_by, "
-                      "updated_at FROM projects.policy WHERE id = 1")
-    own = {r["kind"]: r for r in ana.sql("SELECT id, project_id, name, kind, rate_pct, hours_pct, cost_pct, delay_weeks, notes, created_by, "
-                                         "created_at FROM projects.scenario WHERE project_id = $1 AND kind <> 'custom'",
-                                         p["id"])}
+    if bundle is None or int(p["id"]) not in bundle["plans"]:
+        bundle = inputs([p])
+    pol = bundle["scenario_policy"]
+    own = {r["kind"]: r for r in bundle["scenarios"][int(p["id"])] if r["kind"] != "custom"}
     out = [("base", "base", {f: 0 for f in FIELDS})]
     for kind in ("optimistic", "pessimistic"):
         src = own.get(kind)
@@ -315,16 +370,18 @@ def standard_scenarios(p):
     return out
 
 
-def scenarios(p, extra=None):
-    """[(key, label, adjustments, projection)] — always base, optimistic, pessimistic; then custom ones."""
-    items = standard_scenarios(p)
-    for r in ana.sql("SELECT id, project_id, name, kind, rate_pct, hours_pct, cost_pct, delay_weeks, notes, created_by, "
-                     "created_at FROM projects.scenario WHERE project_id = $1 AND kind = 'custom' ORDER BY name",
-                     p["id"]):
-        items.append((f"custom:{r['id']}", r["name"], {f: r[f] for f in FIELDS}))
+def scenarios(p, extra=None, bundle=None):
+    """[(key, label, adjustments, projection)] — always base, optimistic, pessimistic; then custom ones. `bundle`:
+    inputs() of many projects (the portfolio); without it, one is read for this project and shared by its scenarios."""
+    if bundle is None or int(p["id"]) not in bundle["plans"]:
+        bundle = inputs([p])
+    items = standard_scenarios(p, bundle)
+    for r in bundle["scenarios"][int(p["id"])]:                 # ordered by name
+        if r["kind"] == "custom":
+            items.append((f"custom:{r['id']}", r["name"], {f: r[f] for f in FIELDS}))
     if extra:
         items.append(("simulation", "simulação", extra))
-    return [(k, label, adj, projection(p, adj)) for k, label, adj in items]
+    return [(k, label, adj, projection(p, adj, bundle=bundle)) for k, label, adj in items]
 
 
 def describe(adj):

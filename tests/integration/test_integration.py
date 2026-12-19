@@ -1823,6 +1823,29 @@ class TestConsulting(Base):
             self.assertEqual(s, 200, c.get("error"))
             self.assertLess(c["duration_ms"], 1000, f"{view}: {c['duration_ms']} ms")
 
+    def test_l_071_the_portfolio_forecast_reads_each_table_once_for_all_projects(self):
+        """Queue item 21c6k: the forecast of every project was ~25 queries per project, three times (one per scenario);
+        the night's watch saw 57 of each in one execution. Now one query per table, whatever the number of projects."""
+        def run():
+            s, c, _ = self.run_program("projects.portfolio", {"status": "active"})
+            self.assertEqual(s, 200, c)
+            rows = c["result"]
+            self.assertLessEqual(len(rows), 100, "acima de 100 projetos o portfólio não calcula a previsão")
+            return len(rows), c["usage"]["sql_count"], rows
+        for _ in range(2):
+            self.activity(self.project(), "1", planned_hours=16, profile="HW", duration_days=2)
+        n0, q0, _ = run()
+        new = []
+        for _ in range(3):
+            new.append(self.project())
+            self.activity(new[-1], "1", planned_hours=16, profile="HW", duration_days=2)
+        n1, q1, rows = run()
+        print(f"\nportfólio: {n0} projetos → {q0} consultas; {n1} projetos → {q1} consultas")
+        self.assertEqual(n1, n0 + 3)
+        self.assertLessEqual(q1, q0 + 2, f"{q0} consultas com {n0} projetos, {q1} com {n1}")
+        mine = {r["code"]: r for r in rows if r["code"] in new}
+        self.assertTrue(all(r["forecast_profit"] and "base" in r["forecast_profit"] for r in mine.values()), mine)
+
     def test_ca_021_10_margin_policy_on_approval(self):
         p = self.project(status="proposal", rate="60")
         self.activity(p, "1", planned_hours=40, profile="HW", duration_days=5)
