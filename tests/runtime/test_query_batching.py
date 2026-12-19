@@ -173,5 +173,28 @@ class TestPortfolioQueries(unittest.TestCase):
             self.assertEqual(alone[k], together[k], k)
 
 
+class TestCleanPrograms(unittest.TestCase):
+    """21c6k and 21c6l: the programs the night's watch flagged stay without a warning of the program checker (an
+    accepted finding needs its `ana:lint-ok` right above the call, with the reason)."""
+    PROGRAMS = ("base.find", "base.save_party", "master.import", "projects.access", "projects.consulting",
+                "projects.finance", "projects.portfolio")
+
+    def test_no_warning_left(self):
+        import ast
+        sys.path.insert(0, os.path.join(ROOT, "priv", "python"))
+        import ana_runtime
+        for name in self.PROGRAMS:
+            with open(os.path.join(PROGRAMS, name + ".py"), encoding="utf-8") as f:
+                src = f.read()
+            found = [(x["line"], x["rule"]) for x in ana_runtime.lint_program(ast.parse(src), src)
+                     if x.get("severity") in ("warning", "serious", "critical")]
+            self.assertEqual(found, [], name)
+
+    def test_save_party_names_only_its_own_columns(self):
+        with open(os.path.join(PROGRAMS, "base.save_party.py"), encoding="utf-8") as f:
+            src = f.read()
+        self.assertIn("if not set(cols) <= COLUMNS:", src)
+
+
 if __name__ == "__main__":
     unittest.main()
