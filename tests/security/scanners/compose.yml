@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: 2026 André Luis Pereira dos Santos
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Spec 084 (T-084-10): what the weekly intrusion round adds to the development stack — the product's HTTPS edge
+# (deploy/Caddyfile, the same file production uses, with an internal certificate) and the scanners' baits. Only here:
+#   docker compose -f docker-compose.yml -f tests/security/scanners/compose.yml up -d --build
+# No port is published: the scanners run inside the stack's network (D8: only our stack is attacked).
+services:
+  edge:
+    image: caddy:2.8-alpine@sha256:af32e97399febea808609119bb21544d0265c58a02836576e32a2d082c262c17
+    environment:
+      ANA_SITE: "https://edge, https://localhost"
+      ANA_HOSTNAME: edge
+      ANA_TLS: internal
+      ANA_UPSTREAMS: "ana:8080"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on: [ana]
+
+  bait:
+    image: caddy:2.8-alpine@sha256:af32e97399febea808609119bb21544d0265c58a02836576e32a2d082c262c17
+    volumes:
+      - ./tests/security/scanners/bait.Caddyfile:/etc/caddy/Caddyfile:ro

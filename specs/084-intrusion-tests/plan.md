@@ -88,6 +88,49 @@ quando o núcleo e a imagem permitirem); a janela de troca de DNS em conectores 
 - `SECURITY.md` na raiz; a fila (`pending-work.prompt.md`) passa a olhar os achados abertos e os prazos (D6).
 - Documento de escopo do teste humano (RF-084-11), gerado da superfície como artefato.
 
+### Como ficou (fase 3, etapa 1 — T-084-10, 19/12/2026)
+A fase 3 vai em duas etapas, um PR cada: a etapa 1 traz os varredores (T-084-10); a etapa 2, os avisos privados, os
+prazos na fila, o `SECURITY.md` e o escopo do teste humano (T-084-11..13).
+- `.github/workflows/intrusion.yml` roda no domingo às 03:17 de Brasília, fora da hora cheia, com um disparo de
+  reserva às 05:47 que desiste quando a semana já rodou. Também roda sob demanda e nos PRs que mudam os varredores
+  (nesses, só os varredores).
+- A pilha sobe com `tests/security/scanners/compose.yml`, que acrescenta duas coisas:
+  - a borda HTTPS do produto: o mesmo `deploy/Caddyfile` da produção, com certificado interno;
+  - o site das iscas (`bait.Caddyfile`).
+  Nada publica porta: os varredores rodam dentro da rede da pilha. Depois dos downloads (`scan.py prepare`), uma regra
+  em `DOCKER-USER` fecha a saída dos contêineres para fora (D8).
+- Ordem da rodada: a camada própria completa, depois os quatro varredores, cada um com imagem fixada por resumo e com a
+  sua isca:
+
+  | Varredor | O que varre | Isca |
+  |---|---|---|
+  | trivy | a imagem do núcleo (alta e crítica com correção) | um manifesto com pacote vulnerável, criado na hora (no repositório, viraria alerta do próprio GitHub) |
+  | testssl | a borda | HTTPS sem HSTS |
+  | nuclei | configuração exposta (modelos `http/exposures` e `http/misconfiguration` da versão fixada) no núcleo, na borda e nas iscas | `/.git/config` exposto |
+  | ZAP | o Estúdio, passivo; a API, ativo | página sem os cabeçalhos de segurança |
+
+- O ZAP ataca a API como um desenvolvedor de teste: a ficha vai pelas variáveis do próprio ZAP, nunca na linha de
+  comando. A descrição da API é gerada de `contract/routes.json` (spec 085), com as rotas que um desenvolvedor
+  alcança. As rotas do administrador ficam com a matriz da camada própria. Ficam fora da descrição, com motivo em
+  `exceptions.json`:
+  - as que encerrariam a sessão da varredura ou bloqueariam o endereço do runner;
+  - os fluxos de eventos (SSE);
+  - os ganchos e o token OAuth.
+- Achado é o alerta de severidade média ou acima, pela severidade do próprio varredor. Alerta aceito vai para
+  `exceptions.json` com motivo (RNF-084-02). Os do certificado interno da borda de teste (cadeia, revogação, OCSP)
+  entram lá.
+- O resultado segue o mesmo relatório da camada própria (`report.py`): resumo público só com contagens e estado das
+  iscas, detalhe cifrado com `age`, saída crua dos varredores apagada no runner. O log do núcleo não é impresso
+  depois do ataque.
+- Varredor que não roda deixa a isca não achada, e a rodada reprova.
+- `tests/runtime/test_security_scanners.py` (suíte `static`) confere:
+  - versões fixadas;
+  - a saída fechada depois dos downloads;
+  - iscas fora do produto;
+  - toda rota alcançável na descrição ou fora dela com motivo;
+  - exceções com motivo;
+  - os leitores do formato de cada varredor.
+
 ## Lições aplicadas (P22)
 - L-026: superfície nova sem caso reprova, como chave estrangeira sem índice.
 - L-005/L-028/L-034: a forma das respostas é lida do núcleo, nunca suposta; a matriz usa as respostas reais.

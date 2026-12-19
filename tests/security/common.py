@@ -69,6 +69,10 @@ KINDS = {
                       "senha, chave ou ficha de acesso escrita no log do núcleo"),
     "port": ("critical", "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
              "distribuição Erlang ou PostgreSQL alcançável de fora da pilha"),
+    # Phase 3 (T-084-10): a standard scanner's alert keeps the scanner's own severity (its rule and the effect go in
+    # the encrypted detail); the vector here is only the kind's default.
+    "scanner": ("medium", "",
+                "varredor padrão (ZAP, nuclei, testssl ou trivy) acusou falha genérica de configuração ou componente"),
 }
 SEVERITIES = ("critical", "high", "medium", "low")
 
@@ -84,11 +88,14 @@ class Round:
         self.requests = 0
         self.surface = {}
         self.started = time.time()
+        self.title = os.environ.get("ANA_SECURITY_TITLE", "Teste de intrusão (camada própria do ANA)")
 
-    def finding(self, kind, target, identity, request, response, bait=None):
+    def finding(self, kind, target, identity, request, response, bait=None, severity=None, tool=None):
         sev, vector, effect = KINDS[kind]
-        f = {"kind": kind, "severity": sev, "cvss": vector, "effect": effect, "target": target,
+        f = {"kind": kind, "severity": severity or sev, "cvss": vector, "effect": effect, "target": target,
              "identity": identity, "request": request, "response": response}
+        if tool:
+            f["tool"] = tool
         with self.lock:
             if bait:
                 self.baits.setdefault(bait, {"found": False, "detail": []})
@@ -113,7 +120,7 @@ class Round:
             self.timings[layer] = round(self.timings.get(layer, 0) + seconds, 1)
 
     def save(self, path=REPORT):
-        data = {"findings": self.findings, "baits": self.baits, "timings": self.timings, "requests": self.requests,
+        data = {"title": self.title, "findings": self.findings, "baits": self.baits, "timings": self.timings, "requests": self.requests,
                 "surface": self.surface, "seconds": round(time.time() - self.started, 1)}
         with open(path, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=1)

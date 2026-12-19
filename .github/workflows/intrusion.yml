@@ -1,0 +1,132 @@
+# SPDX-FileCopyrightText: 2026 André Luis Pereira dos Santos
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Spec 084 (D1, D2, D8, D9; T-084-10): the weekly intrusion round. The stack goes up with demonstration data only,
+# the product's HTTPS edge and the scanners' baits (tests/security/scanners/compose.yml); ANA's own attack layer runs
+# complete, then the standard scanners — trivy on the core's image, testssl on the edge, nuclei for exposed
+# configuration, ZAP passive on the Studio and active on the API — each at a fixed version and each with its own bait.
+# After the downloads, the containers lose the way out: only our stack is attacked. The repository is public: the
+# public summary has counts only; the detail goes encrypted for the product owner's key (vars.SECURITY_AGE_RECIPIENT).
+# Goal (D9): up to 90 min. A pull request that changes the scanners runs them alone.
+name: Teste de intrusão — semana
+
+on:
+  schedule:
+    - cron: "17 6 * * 0"           # Sunday 03:17 in Brasília
+    - cron: "47 8 * * 0"           # Sunday 05:47 in Brasília: backup, stands down when the week already ran
+  workflow_dispatch:
+    inputs:
+      layers:
+        description: "Camadas: 'own scanners', 'own' ou 'scanners'"
+        default: "own scanners"
+  pull_request:
+    paths:
+      - tests/security/scanners/**
+      - .github/workflows/intrusion.yml
+      - deploy/Caddyfile
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: intrusion-${{ github.event_name == 'pull_request' && github.ref || 'week' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github
+      - id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          PERIOD: week
+          WORKFLOW: intrusion.yml
+        run: python3 .github/simulation.py gate >> "$GITHUB_OUTPUT"
+
+  round:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      LAYERS: ${{ github.event_name == 'pull_request' && 'scanners' || github.event.inputs.layers || 'own scanners' }}
+      COMPOSE: docker compose -f docker-compose.yml -f tests/security/scanners/compose.yml
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+                      /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          docker image prune -af >/dev/null
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Python packages and age
+        run: |
+          python -m pip install --quiet cryptography lxml
+          sudo apt-get install -y -qq age >/dev/null
+
+      - name: Start ANA with the edge and the baits (demonstration data only)
+        env:
+          ANA_DEMO: "true"
+        run: |
+          scripts/pull-images.sh            # L-047: registry images with a few spaced attempts
+          $COMPOSE up -d --build
+          for i in $(seq 1 120); do
+            curl -fs -o /dev/null http://localhost:8080/health/live && exit 0
+            sleep 3
+          done
+          $COMPOSE logs --tail 200
+          exit 1
+
+      - name: Own layer (complete)
+        if: contains(env.LAYERS, 'own')
+        env:
+          SECURITY_AGE_RECIPIENT: ${{ vars.SECURITY_AGE_RECIPIENT }}
+        run: make teste-seguranca
+
+      - name: Scanners — downloads (images by digest, templates, vulnerability database)
+        if: contains(env.LAYERS, 'scanners')
+        run: python3 tests/security/scanners/scan.py prepare
+
+      # D8: from here on the containers reach only the stack's own network; the runner itself keeps its way out (it
+      # uploads the artifact).
+      - name: Close the containers' way out
+        if: contains(env.LAYERS, 'scanners')
+        run: |
+          ext=$(ip route show default | awk '{print $5; exit}')
+          sudo iptables -I DOCKER-USER -o "$ext" -j REJECT
+          sudo iptables -L DOCKER-USER -n | head -5
+
+      - name: Scanners
+        if: contains(env.LAYERS, 'scanners')
+        env:
+          SECURITY_AGE_RECIPIENT: ${{ vars.SECURITY_AGE_RECIPIENT }}
+        run: tests/security/scanners/run.sh
+
+      # D5, RF-084-09: only the encrypted detail leaves the runner (the plain files are removed before).
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: seguranca-semana-${{ github.run_id }}
+          path: |
+            security-out/security.json.age
+            security-out/scanners.json.age
+          if-no-files-found: ignore
+          retention-days: 90
+
+      # The core's log is not printed: during an attack it may name targets and payloads (D5, RNF-084-03).
+      - name: State of the stack when something failed
+        if: failure()
+        run: $COMPOSE ps
