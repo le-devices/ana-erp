@@ -161,6 +161,12 @@ class TestPlanJump(unittest.TestCase):
         log = "".join(explain_log(self.SQL, self.BAD, duration=d) for d in (300, 900, 500, 700))
         self.assertEqual([p["duration_ms"] for p in sim.parse_plans(log)[sim.statement_hash(self.SQL)]], [900, 700, 500])
 
+    def test_without_verbose_the_table_has_no_schema(self):
+        log = explain_log(self.SQL, self.BAD).replace('"Schema": "sales",', "")
+        rec = next(iter(sim.parse_plans(log).values()))[0]
+        self.assertIn("Seq Scan em sales_order — estimou 50000", rec["plan"])
+        self.assertEqual(rec["misestimates"][0]["table"], "sales_order")
+
     def test_a_good_estimate_is_no_misestimate(self):
         good = self.plans([("Index Scan", "sales.sales_order", 120, 100, 1)])
         self.assertEqual(next(iter(good.values()))[0]["misestimates"], [])
@@ -287,6 +293,8 @@ class TestWiring(unittest.TestCase):
         compose = open(os.path.join(root, "docker-compose.yml"), encoding="utf-8").read()
         self.assertIn('ANA_PG_EXPLAIN_MS: "200"', wf)
         self.assertIn("ANA_PG_EXPLAIN_FORMAT: json", wf)
+        self.assertIn('ANA_PG_EXPLAIN_VERBOSE: "on"', wf)
+        self.assertIn("auto_explain.log_verbose=${ANA_PG_EXPLAIN_VERBOSE:-off}", compose)
         self.assertIn("PG_LOG: db.log", wf)
         self.assertIn("docker compose logs --no-log-prefix db > db.log", wf)
         self.assertIn("auto_explain.log_format=${ANA_PG_EXPLAIN_FORMAT:-text}", compose)

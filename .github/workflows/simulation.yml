@@ -74,6 +74,7 @@ jobs:
           # JSON, rows counted per step and no step timed (log_timing off, as in the battery) — read back by "perf".
           ANA_PG_EXPLAIN_MS: "200"
           ANA_PG_EXPLAIN_FORMAT: json
+          ANA_PG_EXPLAIN_VERBOSE: "on"     # the schema of each table in the plan
         run: |
           scripts/pull-images.sh            # L-047: registry images with a few spaced attempts
           docker compose up -d --build

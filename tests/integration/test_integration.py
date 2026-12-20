@@ -8527,6 +8527,7 @@ class TestPlanJumpRecorded(unittest.TestCase):
         s = PsqlSession(user="postgres")
         try:
             for sql in ("SET auto_explain.log_min_duration = 0", "SET auto_explain.log_format = 'json'",
+                        "SET auto_explain.log_verbose = on",
                         "SET auto_explain.log_analyze = on", "SET auto_explain.log_timing = off",
                         "SET plan_cache_mode = force_generic_plan",
                         f"PREPARE by_status(text) AS SELECT id FROM {self.t} WHERE status = $1",
@@ -8534,16 +8535,18 @@ class TestPlanJumpRecorded(unittest.TestCase):
                 s.run(sql)
         finally:
             s.close()
-        plans, end = {}, time.time() + 10
+        plans, end, text = {}, time.time() + 10, ""
         while time.time() < end:
             log = subprocess.run(["docker", "compose", "logs", "--no-log-prefix", "--since", since, "db"], cwd=REPO,
                                  capture_output=True, text=True, timeout=60)
-            plans = {h: recs for h, recs in sim.parse_plans(log.stdout + log.stderr).items()
-                     if any(self.t in r["plan"] for r in recs)}
+            text = log.stdout + log.stderr
+            plans = {h: recs for h, recs in sim.parse_plans(text).items() if any("uneven" in r["plan"] for r in recs)}
             if plans:
                 break
             time.sleep(0.5)
-        self.assertTrue(plans, "o plano do auto_explain não apareceu no log do banco")
+        at = text.find("plan:")
+        self.assertTrue(plans, "o plano do auto_explain não apareceu no log do banco; "
+                               f"{text.count('plan:')} plano(s) no log, o primeiro: {text[max(0, at - 200):at + 1500]!r}")
         (h, recs), = plans.items()
         print(f"\nplano registrado: {recs[0]['plan'].splitlines()[0]}")
         self.assertTrue(recs[0]["misestimates"], recs[0]["plan"])
@@ -8558,7 +8561,7 @@ class TestPlanJumpRecorded(unittest.TestCase):
         body = sim.perf_body(found[0], tonight, "http://execucao")
         self.assertIn("**Plano**", body)
         self.assertIn("Plano registrado (auto_explain", body)
-        self.assertIn(self.t, body)
+        self.assertIn("uneven", body)
 
 
 class TestDatabaseCostClasses(unittest.TestCase):
