@@ -921,8 +921,10 @@ root_end2(#{<<"ok">> := true} = M, St0 = #st{conn = C}) ->
         false ->
             case prepared_parts(St) of
                 [] ->
+                    Bulk = ana_db:bulk_tables(C),               % spec 083 (D8): read before the commit
                     case epgsql:squery(C, "COMMIT") of
                         {ok, [], []} ->
+                            ok = ana_db:analyze_later(Bulk),
                             ok = ana_values:apply_sets([S || not St#st.read_only, S <- lists:reverse(St#st.value_sets)], St#st.user),
                             finish(<<"success">>, #{result => Result}, offer_undo(St#st{in_tx = false}));
                         {error, E} ->
