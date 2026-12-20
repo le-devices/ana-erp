@@ -322,7 +322,7 @@ def load_cases():
     for c in ana.sql("SELECT id, name, document, expected FROM pricing.test_case ORDER BY id"):
         inp, want = _json(c["document"]), _json(c["expected"])
         try:
-            # ana:lint-ok sql_in_loop — one document per test case (a handful), built like an order
+            # one document per test case (a handful), built like an order
             doc = sales_document(inp["customer"], inp["items"], inp.get("date"), inp.get("payment_term"),
                                  inp.get("channel"), inp.get("price_list"))
         except PricingError as e:

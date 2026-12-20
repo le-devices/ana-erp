@@ -30,7 +30,7 @@ def main(party=None, missing=False):
     found, not_found = [], []
     for r in rows:
         query = ", ".join(x for x in (r["address"], r["city"], r["state"], "Brasil") if x)
-        # ana:lint-ok sql_in_loop — one external call and one update per customer (at most 50)
+        # one external call and one update per customer (at most 50)
         resp = ana.http(connector, "GET", "/search", params={"q": query, "format": "json", "limit": "1"})
         body = resp.get("json") if isinstance(resp, dict) else None
         hit = body[0] if isinstance(body, list) and body else body if isinstance(body, dict) else None

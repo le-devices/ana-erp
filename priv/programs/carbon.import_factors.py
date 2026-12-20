@@ -63,7 +63,7 @@ def main(reason, file=None, rows=None):
             continue
         try:
             with ana.savepoint():
-                # ana:lint-ok sql_in_loop — one factor per line, each closing the one before it (bounded by MAX_ROWS)
+                # one factor per line, each closing the one before it (bounded by MAX_ROWS)
                 fid = common.create_factor(r["basis"], r["key"], value, r["per"], start, r["source"], reason,
                                            source_url=r.get("source_url") or None, region=r.get("region") or None)[0]
             ok.append(fid)

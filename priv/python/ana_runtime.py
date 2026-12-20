@@ -2380,27 +2380,49 @@ def _check_sql(text):
     return out
 
 
+def is_write(sql):
+    return ((sql or "").split(None, 1) or [""])[0].upper() in ("INSERT", "UPDATE", "DELETE")
+
+
 LINT_OK_RE = re.compile(r"#\s*ana:lint-ok\s+([a-z_,\s]+?)\s*(?:[—-]|$)")
 
 
-def lint_sql(tree, source=""):
-    """Findings: [{line, rule, severity, message, suggestion, sql, tables}].
-
-    `# ana:lint-ok rule[, rule] — reason` on the call's lines (or the line above) accepts a
-    finding on purpose (e.g. LIKE '%x%' backed by a trigram index)."""
-    import ast
-    findings = []
+def acceptances(source):
+    """{line: {rule, ...}} of the `# ana:lint-ok rule[, rule] — reason` markers."""
     accepted = {}
     for n, text in enumerate(source.splitlines(), start=1):
         m = LINT_OK_RE.search(text)
         if m:
             accepted[n] = {r.strip() for r in m.group(1).split(",") if r.strip()}
+    return accepted
+
+
+def accept(accepted, used, span, rules):
+    """True when a marker in `span` accepts one of `rules`; the (line, rule) that did is noted in `used` (L-071: a
+    marker that accepts nothing is itself a finding)."""
+    hit = [(n, r) for n in span for r in rules if r in accepted.get(n, ())]
+    used.update(hit)
+    return bool(hit)
+
+
+def lint_sql(tree, source="", used=None):
+    """Findings: [{line, rule, severity, message, suggestion, sql, tables}].
+
+    `# ana:lint-ok rule[, rule] — reason` on the call's lines (or the line above) accepts a
+    finding on purpose (e.g. LIKE '%x%' backed by a trigram index). The markers that accepted something go to
+    `used` as (line, rule)."""
+    import ast
+    findings = []
+    used = set() if used is None else used
+    accepted = acceptances(source)
     loops = (ast.For, ast.AsyncFor, ast.While)
     comps = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 
     def add(node, rule, severity, message, suggestion, text=""):
         span = range(node.lineno - 1, (getattr(node, "end_lineno", None) or node.lineno) + 1)
-        if any(rule in accepted.get(n, ()) for n in span):
+        # A write in a loop is reported as write_in_loop (lint_program): either name accepts it (L-071).
+        rules = (rule, "write_in_loop") if rule == "sql_in_loop" and is_write(text) else (rule,)
+        if accept(accepted, used, span, rules):
             return
         findings.append({"line": node.lineno, "rule": rule, "severity": severity, "message": message,
                          "suggestion": suggestion, "sql": " ".join(text.split())[:200],
@@ -2503,7 +2525,7 @@ CATEGORY = {"dynamic_sql": "security", "hardcoded_secret": "security", "eval_exe
             "endless_loop": "robustness",
             "error_code": "standards", "param_label": "standards", "foreign_terms": "standards",
             "write_in_loop": "disk", "param_rule": "robustness", "check_writes": "robustness",
-            "check_signature": "robustness"}
+            "check_signature": "robustness", "orphan_acceptance": "standards"}
 SEVERITY_ORDER = {"info": 0, "warning": 1, "serious": 2, "critical": 3}
 SECRET_NAME_RE = re.compile(r"(passw|passwd|senha|secret|segredo|token|api_?key|private_?key|credential)", re.I)
 FORBIDDEN_MODULES = {"os", "subprocess", "socket", "shutil", "urllib", "http", "requests", "ctypes", "multiprocessing",
@@ -2606,22 +2628,19 @@ def lint_program(tree, source=""):
     """All findings of a program: [{line, rule, category, severity, message, suggestion, fingerprint, ...}]."""
     import ast
     lines = source.splitlines()
-    findings = lint_sql(tree, source)
+    used = set()
+    findings = lint_sql(tree, source, used)
     for f in findings:
-        if f["rule"] == "sql_in_loop" and f.get("sql", "").split(" ", 1)[0].upper() in ("INSERT", "UPDATE", "DELETE"):
+        if f["rule"] == "sql_in_loop" and is_write(f.get("sql", "")):
             f.update(rule="write_in_loop", message="Gravação dentro de laço: uma escrita por item gasta disco e tempo (P15).",
                      suggestion="Grave em lote com ana.sql_batch, ou num só comando com unnest($1::…[]).")
-    accepted = {}
-    for n, text in enumerate(lines, start=1):
-        m = LINT_OK_RE.search(text)
-        if m:
-            accepted[n] = {r.strip() for r in m.group(1).split(",") if r.strip()}
+    accepted = acceptances(source)
     extra = []
 
     def add(node, rule, severity, message, suggestion):
         line = getattr(node, "lineno", 1)
         span = range(line - 1, (getattr(node, "end_lineno", None) or line) + 1)
-        if any(rule in accepted.get(n, ()) for n in span):
+        if accept(accepted, used, span, (rule,)):
             return
         extra.append({"line": line, "rule": rule, "severity": severity, "message": message, "suggestion": suggestion,
                       "sql": "", "tables": []})
@@ -2729,10 +2748,19 @@ def lint_program(tree, source=""):
                     f"{', '.join(x for x in needed if x not in declared)} não é parâmetro — toda execução falha.",
                     "Dê outro nome à função auxiliar, ou receba só parâmetros declarados em PARAMS.")
     for n, text in enumerate(lines, start=1):
-        if FOREIGN_TERMS_RE.search(text) and "foreign_terms" not in accepted.get(n, ()) and "foreign_terms" not in accepted.get(n - 1, ()):
+        if FOREIGN_TERMS_RE.search(text) and not accept(accepted, used, (n - 1, n), ("foreign_terms",)):
             extra.append({"line": n, "rule": "foreign_terms", "severity": "warning",
                           "message": "Nomenclatura de outro fornecedor: o ANA usa os próprios termos (P2).",
                           "suggestion": "Troque pelo termo do ANA (ex.: empresa, pessoa, rotina).", "sql": "", "tables": []})
+    # L-071: a marker that accepted nothing — away from its line (it is valid only on the call's lines or the line
+    # above), naming a rule that never fires there, or left behind after the code changed.
+    for n in sorted(accepted):
+        for rule in sorted(accepted[n] - {r for (m, r) in used if m == n}):
+            extra.append({"line": n, "rule": "orphan_acceptance", "severity": "warning",
+                          "message": f"Aceitação de {rule} que não aceita nada: ela vale só na linha da chamada ou na "
+                                     "linha de cima, e ali não há esse achado.",
+                          "suggestion": "Ponha a aceitação logo acima da chamada, corrija o nome da regra, ou apague-a "
+                                        "se o código mudou.", "sql": "", "tables": []})
     out = findings + extra
     for f in out:
         f["category"] = CATEGORY.get(f["rule"], "performance")

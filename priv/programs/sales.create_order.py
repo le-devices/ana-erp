@@ -131,7 +131,7 @@ def main(customer, items, warehouse="CENTRAL", payment_term=None, fulfill="warn"
         if not x or not x["transfer"]:
             continue
         for code, take in x["transfer"]:
-            # ana:lint-ok sql_in_loop — one transfer per source warehouse of a missing item (a handful)
+            # one transfer per source warehouse of a missing item (a handful)
             t = ana.call("logistics.transfer", action="ship", from_wh=code, to_wh=w["code"],
                          items=[{"product": x["p"]["code"], "quantity": take}], notes=f"Atender o pedido {order['number']}")
             transfers.append({"transfer": t["number"], "product": x["p"]["code"], "from": code, "quantity": take})
@@ -146,7 +146,7 @@ def main(customer, items, warehouse="CENTRAL", payment_term=None, fulfill="warn"
             x["promised"] = r["need_date"]
     for x in plans:
         if x and x["kind"] == "production":
-            # ana:lint-ok sql_in_loop — one work order per line made to order
+            # one work order per line made to order
             r = F.supply_production(order, w, x["p"], x["supply"], x["n"])
             supply["work_orders"].append(r["work_order"])
             if r["components"]:

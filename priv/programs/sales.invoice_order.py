@@ -128,7 +128,7 @@ def main(number, payment_days=30):
     if term and term["connector"] and term["method"] in ("pix", "boleto", "credit_card"):
         method = {"pix": "pix", "boleto": "boleto", "credit_card": "card_link"}[term["method"]]
         for b in bills:
-            # ana:lint-ok sql_in_loop — one charge request per installment (queued in the outbox)
+            # one charge request per installment (queued in the outbox)
             charges.append(ana.call("finance.create_charge", bill=b["id"], connector=term["connector"], method=method)["charge"])
 
     ana.sql_exec("UPDATE sales.sales_order SET status = 'INVOICED', invoiced_at = now() WHERE id = $1",

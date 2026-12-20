@@ -32,7 +32,7 @@ def main(event, connector=None, attempt=None):
         if m.get("document_field") and doc in (None, ""):
             skipped.append({"process": p["process_code"], "reason": f"mensagem sem o campo {m['document_field']}"})
             continue
-        # ana:lint-ok sql_in_loop — one case per process that takes this message (a handful)
+        # one case per process that takes this message (a handful)
         r = ana.call("bpm.start", process=p["process_code"], document=str(doc) if doc is not None else None,
                      title=f"{common.process(p['process_code'])['name']} — mensagem {event.get('event_id') or ''}".strip(" —"),
                      data={"message": data, "event_id": event.get("event_id"), "connector": name})

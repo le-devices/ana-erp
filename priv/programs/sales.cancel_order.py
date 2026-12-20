@@ -33,7 +33,7 @@ def main(number, simulate=False):
         if not cancel:
             continue
         if kind == "ordem de produção":
-            # ana:lint-ok sql_in_loop — the few work orders made for this order
+            # the few work orders made for this order
             ana.call("production.cancel_order", order=n, reason=reason)
         else:
             ana.sql_exec("UPDATE supply.purchase_request SET status = 'cancelled', rejection_reason = $2 WHERE number = $1 "

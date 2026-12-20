@@ -139,7 +139,7 @@ def order_tasks(party_id=None):
                      int(party_id) if party_id else None):
         done = t["status"] not in OPEN_ORDER
         if not done:
-            # ana:lint-ok sql_in_loop — one check per open task (a handful)
+            # one check per open task (a handful)
             done = not blocked_lines(t["order_id"])
         if done:
             _close_task(t["task"], "resolved", "ordem fechada" if t["status"] not in OPEN_ORDER else "bloqueio encerrado")
@@ -200,7 +200,7 @@ def warn_expiring(on=None):
                       + (f" nº {c['number']}" if c["number"] else "")
                       + f" que temos de vocês vence em {c['valid_until']:%d/%m/%Y} ({days} dia(s)).\n"
                       f"Envie o documento renovado pelo portal ({portal_url()}), em Certificações.\n\nObrigado."))
-        # ana:lint-ok sql_in_loop — one task per certification that crossed a step
+        # one task per certification that crossed a step
         task = _create_task(
             f"{c['type_name']} de {c['supplier']} vence em {days} dia(s)", "none", c["id"],
             "Acompanhe a renovação: o fornecedor envia o documento novo pelo portal e Compras confere e aprova. "
@@ -374,7 +374,7 @@ def check_bulk(source, party_id=None):
         found = found_in_text(text, {s["id"]: s["tax_id"] for s in sups}, (source["config"] or {}).get("match", "cnpj"))
         names = {s["id"]: s["name"] for s in sups}
         for pid in sorted(found):
-            # ana:lint-ok sql_in_loop — one finding per supplier found in the list (rare)
+            # one finding per supplier found in the list (rare)
             h = _open_hit(source, pid, names[pid], f"CNPJ {found[pid]} consta da lista {source['name']}", raw)
             if h:
                 hits.append(h)
@@ -422,7 +422,7 @@ def check_per_tax_id(source, party_id=None, now=None):
                 detail = f"CNPJ {doc} consta de {source['name']}"
         result = hashlib.sha256(f"{hit}|{detail}".encode()).hexdigest()
         if hit:
-            # ana:lint-ok sql_in_loop — one finding per supplier found (rare)
+            # one finding per supplier found (rare)
             h = _open_hit(source, s["id"], s["name"], detail, json.dumps(r.get("json") or _text(r), default=str).encode())
             if h:
                 hits.append(h)

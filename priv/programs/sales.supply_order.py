@@ -33,7 +33,7 @@ def main(number, kind="purchase"):
     elif kind == "produce":
         dates = {}
         for l in lines:
-            # ana:lint-ok sql_in_loop — one work order per line made to order
+            # one work order per line made to order
             r = F.supply_production(order, wh, {"id": l["id"], "code": l["code"]}, l["quantity"] - l["reserved"], l["line"])
             dates[l["line"]] = r["due"]
             out.append(r["work_order"])

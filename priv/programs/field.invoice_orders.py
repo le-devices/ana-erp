@@ -62,7 +62,7 @@ def main(orders=None, payment_days=30):
         if r["project_id"]:
             entries = [x for x in w if x["kind"] == "work"]
             if entries:
-                # ana:lint-ok sql_in_loop — one batch per order (a handful of technicians each)
+                # one batch per order (a handful of technicians each)
                 ana.sql_batch("INSERT INTO projects.time_entry (project_id, task_id, employee_id, entry_date, hours, description, "
                               "  status, profile, hourly_rate, hourly_cost, approved_by, approved_at, created_by) "
                               "VALUES ($1, $2, $3, $4, $5, $6, 'approved', $7, $8, $9, $10, now(), $10)",
@@ -71,7 +71,7 @@ def main(orders=None, payment_days=30):
                                for x in entries])
             expenses = [l for l in lines if l[0] != "hours"]
             if expenses:
-                # ana:lint-ok sql_in_loop — one batch per order
+                # one batch per order
                 ana.sql_batch("INSERT INTO projects.expense (project_id, kind, description, quantity, unit_cost, rebillable, created_by) "
                               "VALUES ($1, $2, $3, $4, $5, true, $6)",
                               [[r["project_id"], "travel" if l[0] == "travel" else "component", f"{l[1]} ({doc})", l[2], l[3],
@@ -106,7 +106,7 @@ def main(orders=None, payment_days=30):
                                  "VALUES ('receivable', $1, $2, $3, $4, $5) RETURNING id", r["customer_id"], doc,
                                  datetime.date.today() + datetime.timedelta(days=payment_days), due_total, entry)
         if lines:
-            # ana:lint-ok sql_in_loop — one batch per order
+            # one batch per order
             ana.sql_batch("INSERT INTO field.invoice_line (order_id, line, kind, description, quantity, unit_price, amount) "
                           "VALUES ($1, $2, $3, $4, $5, $6, $7)", [[r["id"], n, *l] for n, l in enumerate(lines, start=1)])
         out.append({"order": r["number"], "project": bool(r["project_id"]), "lines": len(lines),
@@ -116,7 +116,7 @@ def main(orders=None, payment_days=30):
                  ids, [o["entry"] for o in out], [o["bill"] for o in out])
     for o in out:
         if o["bill"]:
-            # ana:lint-ok sql_in_loop — one PDF per invoiced order (a document of its own)
+            # one PDF per invoiced order (a document of its own)
             o["pdf"] = invoice_pdf.store(f"OS-{o['order']}")   # spec 035: the invoice PDF in the customer's folder
     ana.table([{"OS": o["order"], "_open": doc_link("service_order", o["order"]), "destino": "projeto" if o["project"] else "fatura", "linhas": o["lines"], "total": o["total"]}
                for o in out], title="Ordens faturadas")

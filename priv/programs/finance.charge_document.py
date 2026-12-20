@@ -23,7 +23,7 @@ def main(document):
     charged, without = [], []
     for b in bills:
         if b["connector"] and b["method"] in METHOD:
-            # ana:lint-ok sql_in_loop — one charge per installment (each is a message in the outbox)
+            # one charge per installment (each is a message in the outbox)
             r = ana.call("finance.create_charge", bill=b["id"], connector=b["connector"], method=METHOD[b["method"]])
             charged.append({"bill": b["id"], "document": b["document"], "charge": r["charge"]})
         else:
