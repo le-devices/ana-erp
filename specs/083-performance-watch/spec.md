@@ -3,7 +3,8 @@
 Situação: em andamento (08/12/2026, pedido do dono do produto); fase 0 (regra de chave estrangeira do motor de
 dicas) concluída (PR #68, 08/12/2026); fase 1 (vigia noturna e metas) concluída (PR #69, 09/12/2026); ruído das dicas repetidas corrigido (L-070, PR #154,
 19/12/2026); fase 2 no item 21c6b da fila, em três etapas: etapa 1 (análise logo depois do commit
-que gravou em volume, T-083-07) concluída (PR #158, 20/12/2026).
+que gravou em volume, T-083-07) concluída (PR #158, 20/12/2026); etapa 2 (funções que gravam em volume listadas
+com motivo, marcação no núcleo e varredura na bateria, T-083-08) concluída (PR #159, 20/12/2026).
 
 ## Problema
 O ERP já mede muito, e mede sozinho:
