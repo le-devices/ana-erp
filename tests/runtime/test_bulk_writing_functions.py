@@ -12,23 +12,46 @@ import unittest
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 DEF = re.compile(r"CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\s+([\w.]+)\s*\((.*?)\)\s*(.*?)AS\s+(\$\w*\$)(.*?)\4",
                  re.S | re.I)
-DROP = re.compile(r"DROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?([\w.]+)", re.I)
+DROP = re.compile(r"DROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?([\w.]+)\s*(?:\((.*?)\))?", re.I | re.S)
 WRITES = re.compile(r"\b(insert\s+into|update\s+\S+\s+set|delete\s+from)\b", re.I)
 
 
+def arg_types(args):
+    """The signature of a definition: the argument types, without names and defaults (L-074: an overload with other
+    arguments is another function — keyed by name alone, the last one hid the others)."""
+    types = []
+    for a in re.split(r",(?![^(]*\))", args):
+        a = re.sub(r"\s+DEFAULT\s+.*$|\s*=.*$", "", a.strip(), flags=re.I | re.S)
+        words = a.split()
+        if not words:
+            continue
+        if words[0].upper() in ("IN", "OUT", "INOUT", "VARIADIC"):
+            words = words[1:]
+        types.append(" ".join(words[1:] if len(words) > 1 else words).lower())
+    return tuple(types)
+
+
 def final_functions():
-    """name → body of the last definition, in the order of the migrations (a function dropped is gone)."""
+    """name → bodies of every overload left by the migrations, each the last definition of its signature (a DROP
+    with the argument list drops that overload; without it, every overload of the name)."""
     out = {}
     for path in sorted(glob.glob(os.path.join(ROOT, "priv", "migrations", "*.sql"))):
         src = open(path, encoding="utf-8").read()
-        events = [(m.start(), m.group(1).lower(), m.group(5)) for m in DEF.finditer(src)]
-        events += [(m.start(), m.group(1).lower(), None) for m in DROP.finditer(src)]
-        for _, name, body in sorted(events, key=lambda e: e[0]):
-            if body is None:
+        events = [(m.start(), m.group(1).lower(), arg_types(m.group(2)), m.group(5)) for m in DEF.finditer(src)]
+        events += [(m.start(), m.group(1).lower(), None if m.group(2) is None else arg_types(m.group(2)), None)
+                   for m in DROP.finditer(src)]
+        for _, name, sig, body in sorted(events, key=lambda e: e[0]):
+            if name.startswith("%"):
+                continue
+            if body is None and sig is None:
                 out.pop(name, None)
-            elif not name.startswith("%"):
-                out[name] = body
-    return out
+            elif body is None:
+                out.get(name, {}).pop(sig, None)
+                if not out.get(name, True):
+                    out.pop(name)
+            else:
+                out.setdefault(name, {})[sig] = body
+    return {n: "\n".join(bodies.values()) for n, bodies in out.items()}
 
 
 class TestBulkWritingFunctions(unittest.TestCase):

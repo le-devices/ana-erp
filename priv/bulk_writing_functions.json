@@ -5,6 +5,10 @@
    "kind": "volume",
    "reason": "recalcula os fatos de venda desde a última assinatura: milhares de linhas numa chamada"
   },
+  "automation.create_task": {
+   "kind": "bounded",
+   "reason": "uma tarefa: o caso, a ficha, a tarefa, um evento e as notificações dos responsáveis"
+  },
   "automation.document_event": {
    "kind": "bounded",
    "reason": "gatilho por linha: um evento por linha alterada, contada pelo comando"
