@@ -8395,7 +8395,7 @@ class PsqlSession:
                "|| exec psql -U ana -d ana -At -v ON_ERROR_STOP=1")
         self.p = subprocess.Popen(["docker", "compose", "exec", "-T", "db", "sh", "-c", cmd], cwd=REPO,
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
-        self.n = 0
+        self.n, self.buf = 0, ""
 
     def run(self, sql, timeout=30):
         import select
@@ -8403,16 +8403,19 @@ class PsqlSession:
         mark = f"__fim_{self.n}__"
         self.p.stdin.write(sql.rstrip().rstrip(";") + ";\n\\echo " + mark + "\n")
         self.p.stdin.flush()
-        out, end = [], time.time() + timeout
+        # L-073: select() sees only the descriptor, never what a buffered reader already took from it — read the
+        # descriptor itself and split the lines here.
+        fd, end = self.p.stdout.fileno(), time.time() + timeout
         while time.time() < end:
-            if select.select([self.p.stdout], [], [], max(0.1, end - time.time()))[0]:
-                line = self.p.stdout.readline()
-                if not line:
+            if mark + "\n" in self.buf:
+                head, self.buf = self.buf.split(mark + "\n", 1)
+                return head.rstrip("\n")
+            if select.select([fd], [], [], max(0.1, end - time.time()))[0]:
+                chunk = os.read(fd, 65536)
+                if not chunk:
                     break
-                if line.strip() == mark:
-                    return "\n".join(out)
-                out.append(line.rstrip("\n"))
-        raise RuntimeError("psql sem resposta: " + "\n".join(out))
+                self.buf += chunk.decode("utf-8", "replace")
+        raise RuntimeError("psql sem resposta: " + self.buf)
 
     def close(self):
         try:
