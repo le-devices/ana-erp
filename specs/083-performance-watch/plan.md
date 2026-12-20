@@ -45,7 +45,11 @@
 - Teste de CA-083-05: duas conexões de programa com `EXPLAIN` da mesma leitura, antes e depois da gravação.
 - Varredura (D9):
   - consulta ao catálogo: funções em PL/pgSQL e SQL cujo código tem `INSERT`, `UPDATE` ou `DELETE`;
-  - comparada com `tests/fixtures/bulk_writing_functions.json`, como `fk_without_index.json` (lista sem itens velhos).
+  - comparada com `priv/bulk_writing_functions.json`, como `fk_without_index.json` (lista sem itens velhos), no
+    estático (pelas migrações) e na bateria (pelo catálogo);
+  - `ana_db` marca o empréstimo quando o comando chama uma função "volume" (nome seguido de "(", padrão compilado
+    uma vez) e o commit usa a leitura de `pg_stat_xact_user_tables` da etapa 1; `analytics.refresh` passa a rodar
+    numa transação para isso.
 - Vigia (D10):
   - a simulação noturna sobe o banco com `ANA_PG_EXPLAIN_MS` e `log_timing=off` (como a bateria, 21c4b);
   - `perf-compare` marca "plano" quando a versão não mudou e o tempo médio ou as linhas por chamada saltam;

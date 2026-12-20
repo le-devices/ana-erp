@@ -21,10 +21,18 @@ refresh(Owner, Origin) ->
     R = ana_task:run(<<"analytics.refresh">>, Owner, Origin, fun() ->
         %% RF-025-01: periodic runs skip when sources did not change; asked by a person, always recalculates.
         Force = Origin =/= <<"internal">>,
-        case ana_db:one("SELECT analytics.refresh($1) AS r", [Force]) of
+        %% In a transaction so that its commit analyzes the facts it rewrote (spec 083, D8/D9: a volume function).
+        Refresh = fun(C) ->
+            case ana_db:rows(C, "SELECT analytics.refresh($1) AS r", [Force]) of
+                {ok, [#{<<"r">> := Res}]} -> {ok, Res};
+                {ok, _} -> {error, #{code => <<"NO_RESULT">>, message => <<"analytics.refresh sem resultado">>}};
+                {error, _} = E -> E
+            end
+        end,
+        case ana_db:transaction(Refresh) of
             %% P15/spec 063: a periodic run that found nothing to do leaves no record.
-            {ok, #{<<"r">> := Res}} when not Force, Res =/= <<"refreshed">> -> {skip, Res};
-            {ok, #{<<"r">> := Res}} -> {ok, Res};
+            {ok, Res} when not Force, Res =/= <<"refreshed">> -> {skip, Res};
+            {ok, Res} -> {ok, Res};
             {error, E} -> {error, E}
         end
     end),

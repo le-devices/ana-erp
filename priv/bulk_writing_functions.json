@@ -1,0 +1,133 @@
+{
+ "note": "Spec 083 (D9, RF-083-08, T-083-08): funções e gatilhos do banco que gravam. 'volume' grava milhares de linhas numa chamada que o contador do núcleo não vê (SELECT fn()): o núcleo reconhece a chamada no texto do comando, marca a conexão e, no commit, lê do banco quantas linhas cada tabela teve e analisa as que passaram de 5 000 (D8). 'bounded' grava pouco por chamada, ou na proporção do comando que o núcleo já conta; o motivo diz por quê. Uma função nova que grava fora desta lista reprova a bateria (TestDatabaseCostClasses); uma função que chama uma de volume é de volume também.",
+ "functions": {
+  "analytics.refresh": {
+   "kind": "volume",
+   "reason": "recalcula os fatos de venda desde a última assinatura: milhares de linhas numa chamada"
+  },
+  "automation.document_event": {
+   "kind": "bounded",
+   "reason": "gatilho por linha: um evento por linha alterada, contada pelo comando"
+  },
+  "automation.message_event": {
+   "kind": "bounded",
+   "reason": "gatilho por linha: um evento por mensagem recebida"
+  },
+  "automation.notify": {
+   "kind": "bounded",
+   "reason": "uma notificação por usuário do papel avisado"
+  },
+  "automation.take_changed": {
+   "kind": "volume",
+   "reason": "tira da fila até 20 000 eventos de uma vez (ana_rules, ?TAKE)"
+  },
+  "automation.watch_body": {
+   "kind": "bounded",
+   "reason": "não grava: monta o texto do gatilho de vigia (o INSERT é do texto gerado); as funções geradas automation.w_* gravam um evento por comando"
+  },
+  "bpm.cancel_case": {
+   "kind": "bounded",
+   "reason": "um caso: suas tarefas, fichas e um evento"
+  },
+  "bpm.migrate_case": {
+   "kind": "bounded",
+   "reason": "um caso e um evento"
+  },
+  "bpm.start_document": {
+   "kind": "bounded",
+   "reason": "um caso, sua ficha inicial, tarefas do primeiro passo e um evento"
+  },
+  "carbon.close_order_rest": {
+   "kind": "bounded",
+   "reason": "uma ordem de produção e o custo do seu item"
+  },
+  "carbon.recalc_apply": {
+   "kind": "volume",
+   "reason": "aplica o recálculo de um período inteiro (chama carbon.rewrite_months)"
+  },
+  "carbon.refresh": {
+   "kind": "volume",
+   "reason": "refaz os meses do carbono com fatos novos (chama carbon.rewrite_months)"
+  },
+  "carbon.rewrite_months": {
+   "kind": "volume",
+   "reason": "apaga e regrava os totais de cada mês e categoria"
+  },
+  "finance.receipt_follow_line": {
+   "kind": "bounded",
+   "reason": "gatilho por linha: o recebimento de uma linha do extrato"
+  },
+  "finance.receipt_forget_lines": {
+   "kind": "bounded",
+   "reason": "gatilho por comando: apaga os recebimentos das linhas apagadas, na proporção do comando que o núcleo já conta"
+  },
+  "flow.advance": {
+   "kind": "bounded",
+   "reason": "uma instância de esteira e seus passos"
+  },
+  "flow.resume_document": {
+   "kind": "bounded",
+   "reason": "uma instância de esteira"
+  },
+  "flow.retry": {
+   "kind": "bounded",
+   "reason": "um passo de uma instância"
+  },
+  "flow.skip": {
+   "kind": "bounded",
+   "reason": "um passo de uma instância"
+  },
+  "flow.start": {
+   "kind": "bounded",
+   "reason": "uma instância e seus passos (poucos, da definição da esteira)"
+  },
+  "gov.submit": {
+   "kind": "bounded",
+   "reason": "uma transmissão ao governo"
+  },
+  "integration.enqueue": {
+   "kind": "bounded",
+   "reason": "uma mensagem na fila de saída"
+  },
+  "integration.enqueue_email": {
+   "kind": "bounded",
+   "reason": "um e-mail na fila de saída"
+  },
+  "inventory.add_line": {
+   "kind": "bounded",
+   "reason": "uma linha de lançamento contábil"
+  },
+  "inventory.post_movements": {
+   "kind": "bounded",
+   "reason": "chamada pelo gatilho de comando de inventory.stock_movement: um lançamento por documento e as linhas do próprio comando, que o núcleo já conta"
+  },
+  "inventory.value_movements": {
+   "kind": "bounded",
+   "reason": "chamada pelo gatilho de comando de inventory.stock_movement: o custo dos itens das linhas do próprio comando, que o núcleo já conta"
+  },
+  "legislation.ensure_connector": {
+   "kind": "bounded",
+   "reason": "um conector"
+  },
+  "master.log_changes": {
+   "kind": "bounded",
+   "reason": "gatilho por comando: uma linha de histórico por linha alterada, na proporção do comando que o núcleo já conta"
+  },
+  "pricing.bump": {
+   "kind": "bounded",
+   "reason": "uma linha de estado (versão dos preços)"
+  },
+  "sales.item_total": {
+   "kind": "bounded",
+   "reason": "gatilho por linha: o total de um pedido"
+  },
+  "supplier.ensure_connector": {
+   "kind": "bounded",
+   "reason": "um conector"
+  },
+  "tax.bump": {
+   "kind": "bounded",
+   "reason": "uma linha de estado (versão dos impostos)"
+  }
+ }
+}
