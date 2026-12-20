@@ -872,7 +872,10 @@ def fabrica(state, s, r):
     """T-067-17 (D9, D14): planning and the shop floor, once a night, on the run's made item. The production persona
     keeps a resource and the item's routing, a forecast (one week by the item, another on the grid), plans in the run's
     own scenario and approves only the run's suggestions; the order reports its operation, is delivered and closed; an
-    order nobody needs is cancelled; the forecast is cleared at the end, so no other plan sees it."""
+    order nobody needs is cancelled; the forecast is cleared at the end, so no other plan sees it.
+    With the run's automatic steps on, the pipeline releases a new order and issues its components by itself, often
+    before the person's next step (issue #136, L-072): the cancel may then get the refusal the data allows
+    (ORDER_IN_USE, "entregue e encerre") and the person does what it says; closing may find the pipeline closed it."""
     u = state["setup"]
     tag, made = u["tag"], u["made"]
     res, scenario = f"SIM{tag}R", f"sim{tag}"
@@ -911,15 +914,23 @@ def fabrica(state, s, r):
         if wo() and status(wo()) in ("released", "in_progress") else None,
         lambda: run("producao", "production.deliver", {"order": wo(), "good_qty": 1, "complete": True})
         if wo() and status(wo()) in ("released", "in_progress") else None,
-        lambda: run("producao", "production.close_order", {"order": wo()}) if wo() and status(wo()) == "completed" else None,
+        lambda: expecting(run("producao", "production.close_order", {"order": wo()}), "INVALID_STATE")
+        if wo() and status(wo()) == "completed" else None,
         # the plan's other weeks are not needed any more, and neither is an order made by hand
-        *[lambda i=i: run("producao", "production.cancel_order", {"order": s["approved"]["orders"][i], "reason": "simulação: previsão revista"})
+        *[lambda i=i: expecting(run("producao", "production.cancel_order", {"order": s["approved"]["orders"][i],
+                                                                           "reason": "simulação: previsão revista"}), "ORDER_IN_USE")
           if len((s.get("approved") or {}).get("orders", [])) > i and status(s["approved"]["orders"][i]) == "planned" else None
           for i in (1, 2)],
         run("producao", "production.create_order", {"product": made, "quantity": 2, "warehouse": "CENTRAL", "due_date": today(10)},
             "dropped"),
-        lambda: run("producao", "production.cancel_order", {"order": s["dropped"]["order"], "reason": "simulação: pedido desistiu"})
+        lambda: expecting(run("producao", "production.cancel_order", {"order": s["dropped"]["order"], "reason": "simulação: pedido desistiu"}),
+                          "ORDER_IN_USE")
         if status(s["dropped"]["order"]) in ("planned", "released") else None,
+        # refused because the components were issued: the person delivers what was made and closes, as the message says
+        lambda: run("producao", "production.deliver", {"order": s["dropped"]["order"], "good_qty": 2, "complete": True})
+        if status(s["dropped"]["order"]) in ("released", "in_progress") else None,
+        lambda: expecting(run("producao", "production.close_order", {"order": s["dropped"]["order"]}), "INVALID_STATE")
+        if status(s["dropped"]["order"]) == "completed" else None,
         run("producao", "production.save_forecast_plan", {"start": monday(), "weeks": 4, "product": made,
                                                           "changes": [{"key": {"product": made}, "values": {week1: "", week2: ""}}]}),
     ]

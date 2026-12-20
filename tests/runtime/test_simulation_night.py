@@ -303,6 +303,39 @@ def scenario_module(sql_one=None, sql_value=None):
     return mod
 
 
+class TestFabricaWithThePipeline(unittest.TestCase):
+    """Issue #136 (L-072): with the automatic steps on, the production pipeline releases the new order and issues its
+    components before the person cancels it; the refusal is the answer the data allows, and the person then delivers
+    and closes, as the refusal says. Closing never fails if the pipeline closed first."""
+
+    def plan(self, status):
+        mod = scenario_module(sql_value=lambda q, *a: status if "status FROM production.work_order" in q else 10)
+        mod["ana"].sql = lambda q, *a: []
+        state = {"seed": 1, "scenario": "fabrica", "flows_on": True,
+                 "setup": {"tag": "9", "goods": ["SIM9A", "SIM9B"], "made": "SIM9M"}}
+        ctx = {"dropped": {"order": 68}, "approved": {"orders": [66, 67]}}
+        out = []
+        for item in mod["BUILDERS"]["fabrica"](state, ctx, mod["rng"](state)):
+            step = item() if callable(item) else item
+            if step:
+                out.append(step)
+        return out
+
+    def test_issue_136_cancel_allows_order_in_use_and_the_person_follows_the_message(self):
+        steps = [x for x in self.plan("released") if x.get("params", {}).get("order") == 68]
+        self.assertEqual([(x["program"], x.get("expect")) for x in steps],
+                         [("production.cancel_order", ["ORDER_IN_USE"]), ("production.deliver", None)])
+
+    def test_the_plans_other_orders_also_allow_order_in_use(self):
+        steps = [x for x in self.plan("planned") if x.get("params", {}).get("order") == 67]
+        self.assertEqual([(x["program"], x.get("expect")) for x in steps], [("production.cancel_order", ["ORDER_IN_USE"])])
+
+    def test_closing_allows_the_pipeline_to_have_closed_first(self):
+        closes = [x for x in self.plan("completed") if x["program"] == "production.close_order"]
+        self.assertEqual([(x["params"]["order"], x.get("expect")) for x in closes],
+                         [(66, ["INVALID_STATE"]), (68, ["INVALID_STATE"])])
+
+
 class TestMistakeCatalog(unittest.TestCase):
     """T-067-14 (D12, RF-067-13, CA-067-10, CA-067-11): the catalog of human mistakes and the races, built without the
     core; the catalog is the same in the scenario, in the core's messages and in the run's summary."""
