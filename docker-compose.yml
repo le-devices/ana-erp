@@ -42,6 +42,7 @@ services:
     # auto_explain (21c4b): off by default (-1, no cost); the battery sets ANA_PG_EXPLAIN_MS so that every statement
     # slower than that is logged with its real plan, rows per step, time per trigger, buffers and WAL. log_timing off:
     # with it on, every step of every statement would be timed (10-30 % slower), changing what the battery measures.
+    # The nightly simulation reads the plans back (spec 083, D10): it sets ANA_PG_EXPLAIN_FORMAT=json.
     command: >
       postgres -c shared_preload_libraries=citus,pg_prewarm,auto_explain
                -c pg_prewarm.autoprewarm=on
@@ -62,6 +63,7 @@ services:
                -c log_checkpoints=on
                -c log_lock_waits=on
                -c auto_explain.log_min_duration=${ANA_PG_EXPLAIN_MS:--1}
+               -c auto_explain.log_format=${ANA_PG_EXPLAIN_FORMAT:-text}
                -c auto_explain.log_analyze=on
                -c auto_explain.log_timing=off
                -c auto_explain.log_buffers=on
