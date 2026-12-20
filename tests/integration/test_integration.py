@@ -8423,6 +8423,8 @@ class PsqlSession:
             self.p.wait(10)
         except Exception:
             self.p.kill()
+        finally:
+            self.p.stdout.close()
 
 
 class TestStalePlans(Base):
@@ -8518,6 +8520,59 @@ class TestDatabaseCostClasses(unittest.TestCase):
                                   "ou ponha a chave em tests/fixtures/fk_without_index.json com o motivo")
         stale = sorted(set(listed) - found)
         self.assertEqual(stale, [], "já têm índice: tire de tests/fixtures/fk_without_index.json")
+
+    # Spec 083 (D9, RF-083-08, CA-083-06): every function or trigger of the database that writes is listed in
+    # priv/bulk_writing_functions.json — "volume" (the core marks the call and analyzes after the commit) or "bounded",
+    # with the reason. The functions the change watch generates (automation.w_*) come from automation.watch_body.
+    WRITES = r"\m(insert\s+into|update\s+\S+\s+set|delete\s+from)\M"
+
+    def writing_functions(self, schema_filter="true"):
+        return set(psql(
+            "SELECT DISTINCT n.nspname || '.' || p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
+            "JOIN pg_language l ON l.oid = p.prolang WHERE l.lanname IN ('plpgsql', 'sql') "
+            "AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\\_%' "
+            "AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid "
+            "  AND d.deptype = 'e') "
+            f"AND p.prosrc ~* '{self.WRITES}' AND NOT (n.nspname = 'automation' AND p.proname LIKE 'w\\_%') "
+            f"AND {schema_filter}").splitlines()) - {""}
+
+    @staticmethod
+    def bulk_list():
+        with open(os.path.join(REPO, "priv", "bulk_writing_functions.json"), encoding="utf-8") as f:
+            return json.load(f)["functions"]
+
+    def test_ca_083_06_functions_that_write_are_listed(self):
+        listed = self.bulk_list()
+        found = self.writing_functions()
+        found = {f for f in found if not re.match(r"(advisor_probe|stale_plans|disk_bulk|bulk_probe)_", f)}
+        new = sorted(found - set(listed))
+        self.assertEqual(new, [], "função que grava fora de priv/bulk_writing_functions.json: ponha-a na lista como "
+                                  "'volume' (o núcleo analisa depois do commit) ou 'bounded', com o motivo")
+        stale = sorted(set(listed) - found)
+        self.assertEqual(stale, [], "não gravam mais (ou não existem): tire de priv/bulk_writing_functions.json")
+        self.assertEqual([k for k, v in listed.items() if v["kind"] not in ("volume", "bounded") or not v["reason"].strip()], [])
+
+    def test_ca_083_06_a_function_that_calls_a_volume_one_is_volume_too(self):
+        listed = self.bulk_list()
+        volume = sorted(k for k, v in listed.items() if v["kind"] == "volume")
+        names = ", ".join(f"'{v}'" for v in volume)
+        rows = psql(
+            "SELECT v || ' <- ' || string_agg(DISTINCT n.nspname || '.' || p.proname, ', ') "
+            "FROM unnest(ARRAY[" + names + "]) AS v, pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
+            "WHERE p.prosrc ILIKE '%' || v || '(%' AND n.nspname || '.' || p.proname <> v GROUP BY v").splitlines()
+        callers = {c.strip() for r in rows if r for c in r.split(" <- ")[1].split(",")}
+        self.assertEqual(sorted(c for c in callers if listed.get(c, {}).get("kind") != "volume"), [], rows)
+
+    def test_ca_083_06_a_new_function_writing_in_a_loop_is_pointed_out(self):
+        schema = f"bulk_probe_{SUFFIX}"
+        psql(f"DROP SCHEMA IF EXISTS {schema} CASCADE; CREATE SCHEMA {schema}; CREATE TABLE {schema}.t (i int); "
+             f"CREATE FUNCTION {schema}.fill(n int) RETURNS void LANGUAGE plpgsql AS $$ BEGIN "
+             f"FOR i IN 1..n LOOP INSERT INTO {schema}.t VALUES (i); END LOOP; END $$")
+        try:
+            found = self.writing_functions(f"n.nspname = '{schema}'")
+            self.assertEqual(found - set(self.bulk_list()), {f"{schema}.fill"})
+        finally:
+            psql(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
 
     def test_l026_deleting_customers_reads_receipts_by_index(self):
         # The plan of the check the database runs for each customer deleted (RI): by index, never the whole table.

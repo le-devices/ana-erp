@@ -14,7 +14,8 @@
 -export([start_link/3, wait_for_database/0, connect/1, connect/2, connect_read/2, hosts/1]).
 -export([with_connection/1, with_connection/3, checkout/2, checkin/2, transaction/1,
          query/3, batch/3, squery/2, query_limited/3,
-         rows/2, rows/3, one/2, exec/2, status/1, sql_error/1, bulk_tables/1, analyze_later/1]).
+         rows/2, rows/3, one/2, exec/2, status/1, sql_error/1, bulk_tables/1, analyze_later/1,
+         volume_pattern/1, calls_volume/2]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 
 -define(CACHE, ana_stmt_cache).
@@ -221,6 +222,7 @@ transaction(Fun) ->
 %%   {ok, #{columns => [#{name, type}], rows => [[V]], affected => N}}
 -spec query(pid(), iodata(), [term()]) -> {ok, map()} | {error, map()}.
 query(C, Sql, Params) ->
+    mark_volume(C, Sql),
     case prepare(C, Sql) of
         {ok, #statement{types = Types} = St0} ->
             [Params1] = local_times(C, Types, [Params]),
@@ -275,6 +277,7 @@ to_utc(_, P, _) -> P.
 %% Same statement with many parameter lists, in a single round trip.
 -spec batch(pid(), iodata(), [[term()]]) -> {ok, map()} | {error, map()}.
 batch(C, Sql, Batch) ->
+    mark_volume(C, Sql),
     case prepare(C, Sql) of
         {ok, #statement{types = Types} = St0} ->
             Coerced = [ana_types:coerce_params(Types, P) || P <- local_times(C, Types, Batch)],
@@ -596,6 +599,43 @@ bulk_tables(C) ->
                 {ok, _, Rows} -> [T || {T} <- Rows];
                 _ -> []
             end
+    end.
+
+%% Spec 083 (D9, RF-083-08): a function that writes thousands of rows in one call (SELECT carbon.refresh()) is one
+%% row for the counter above. The functions that do so are listed in priv/bulk_writing_functions.json ("volume");
+%% a statement that calls one marks the loan, and the commit reads from the database itself how many rows each table
+%% had (bulk_tables/1) — the exact count, with no change in the function. One match of a precompiled pattern per
+%% statement; a file missing or without volume functions matches nothing.
+mark_volume(C, Sql) ->
+    case calls_volume(Sql, volume()) of
+        true -> ets:insert(?CACHE, {{C, '$bulk'}, true}), ok;
+        false -> ok
+    end.
+
+-spec calls_volume(iodata(), none | binary:cp()) -> boolean().
+calls_volume(_, none) -> false;
+calls_volume(Sql, Pattern) -> binary:match(iolist_to_binary(Sql), Pattern) =/= nomatch.
+
+%% The call is the name followed by "(": a table with a longer name (carbon.refresh_state) is not the function.
+-spec volume_pattern([binary()]) -> none | binary:cp().
+volume_pattern([]) -> none;
+volume_pattern(Names) -> binary:compile_pattern([<<N/binary, "(">> || N <- Names]).
+
+volume() ->
+    case persistent_term:get({?MODULE, volume}, undefined) of
+        undefined ->
+            %% Read once; a list missing or unreadable marks nothing (the autovacuum still analyzes, later).
+            P = try
+                {ok, B} = file:read_file(filename:join(code:priv_dir(ana), "bulk_writing_functions.json")),
+                #{<<"functions">> := Fs} = json:decode(B),
+                volume_pattern([N || {N, #{<<"kind">> := <<"volume">>}} <- maps:to_list(Fs)])
+            catch _:Why ->
+                logger:warning("priv/bulk_writing_functions.json ilegível; nenhuma função marcada como volume: ~0p", [Why]),
+                none
+            end,
+            persistent_term:put({?MODULE, volume}, P),
+            P;
+        P -> P
     end.
 
 %% After the commit, out of the response's way: ANALYZE renews the statistics and invalidates the plans of every

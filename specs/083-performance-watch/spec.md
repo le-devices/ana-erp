@@ -63,9 +63,12 @@ A regra de chave estrangeira sem índice do motor de dicas tem a mesma falha que
   análise ou a criação de índice na mesma tabela. A escrita em disco que ele faz é medida no orçamento da spec 063
   (P15).
 - **D9 — Gravação em volume dentro do banco.** Uma função ou gatilho que grava muitas linhas numa só chamada
-  (`SELECT fn()`) não aparece no contador do núcleo. Essas funções são varridas uma vez. Cada uma devolve as
-  linhas gravadas, que o núcleo soma ao contador da conexão, ou fica numa lista com o motivo. Uma função nova que
-  grava sem estar na lista falha a bateria, como já acontece com as chaves estrangeiras sem índice.
+  (`SELECT fn()`) não aparece no contador do núcleo. Essas funções são varridas uma vez e ficam numa lista com o
+  motivo: "volume" ou "limitada" (grava pouco por chamada, ou na proporção do comando que o núcleo já conta). Na
+  chamada de uma função de volume, o núcleo marca a conexão e, no commit, lê do próprio banco quantas linhas cada
+  tabela teve (D8) — a contagem exata, sem mudar a função (decidido na etapa 2, em vez de cada função devolver a
+  contagem). Uma função que chama outra de volume é de volume também. Uma função nova que grava sem estar na lista
+  falha a bateria, como já acontece com as chaves estrangeiras sem índice.
 - **D10 — Salto sem mudança de código.** Se um comando piora de uma noite para outra sem mudança de versão, ou
   piora numa mesma noite, a causa provável é o plano: um plano genérico ruim para valores desiguais, ou uma
   estatística velha. A vigia aponta isso como "plano". A simulação noturna roda com `auto_explain` sem cronometrar
@@ -87,8 +90,8 @@ A regra de chave estrangeira sem índice do motor de dicas tem a mesma falha que
 - **RF-083-06** A fila (`scripts/pending-work.prompt.md`) recebe uma linha por issue de desempenho aberta, para
   ser decidida como qualquer outro item.
 - **RF-083-07** Análise, no fim da transação, das tabelas que ela alterou em volume (D8), com o custo medido.
-- **RF-083-08** Varredura das funções e gatilhos que gravam em volume (D9): contagem devolvida ao núcleo ou motivo
-  registrado em `tests/fixtures/bulk_writing_functions.json`, com o teste da bateria.
+- **RF-083-08** Varredura das funções e gatilhos que gravam (D9): lista `priv/bulk_writing_functions.json` (vai no
+  pacote: o núcleo lê dela as funções de volume), com o tipo e o motivo de cada uma, e o teste da bateria.
 - **RF-083-09** A vigia classifica como "plano" o salto sem mudança de código (D10) e anexa o plano do
   `auto_explain`.
 
