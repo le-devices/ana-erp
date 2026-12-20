@@ -7281,6 +7281,8 @@ class TestAlertRules(Base):
     def tearDownClass(cls):
         for r in cls.rules:
             http("DELETE", f"/api/admin/observability/alerts/rules/{r}", token=cls.token)
+        if psql_available():
+            psql(f"DROP SCHEMA IF EXISTS disk_bulk_{SUFFIX} CASCADE")
         if getattr(cls, "watch_party_rule_id", None):
             psql(f"DELETE FROM automation.rule WHERE id = {cls.watch_party_rule_id}")
         if getattr(cls, "watch_rule_id", None):
@@ -8383,6 +8385,116 @@ class TestAdvisorRules(Base):
         self.assertEqual(self.open_targets("bloat"), set())                                  # vacuumed: resolved
 
 
+class PsqlSession:
+    """A second connection that stays open (the core's pools are not reachable from here): a psql process reading
+    statements from its input, each command answered up to a marker."""
+
+    def __init__(self):
+        import subprocess
+        cmd = ("command -v stdbuf >/dev/null && exec stdbuf -oL psql -U ana -d ana -At -v ON_ERROR_STOP=1 "
+               "|| exec psql -U ana -d ana -At -v ON_ERROR_STOP=1")
+        self.p = subprocess.Popen(["docker", "compose", "exec", "-T", "db", "sh", "-c", cmd], cwd=REPO,
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+        self.n, self.buf = 0, ""
+
+    def run(self, sql, timeout=30):
+        import select
+        self.n += 1
+        mark = f"__fim_{self.n}__"
+        self.p.stdin.write(sql.rstrip().rstrip(";") + ";\n\\echo " + mark + "\n")
+        self.p.stdin.flush()
+        # L-073: select() sees only the descriptor, never what a buffered reader already took from it — read the
+        # descriptor itself and split the lines here.
+        fd, end = self.p.stdout.fileno(), time.time() + timeout
+        while time.time() < end:
+            if mark + "\n" in self.buf:
+                head, self.buf = self.buf.split(mark + "\n", 1)
+                return head.rstrip("\n")
+            if select.select([fd], [], [], max(0.1, end - time.time()))[0]:
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    break
+                self.buf += chunk.decode("utf-8", "replace")
+        raise RuntimeError("psql sem resposta: " + self.buf)
+
+    def close(self):
+        try:
+            self.p.stdin.close()
+            self.p.wait(10)
+        except Exception:
+            self.p.kill()
+
+
+class TestStalePlans(Base):
+    """Spec 083 fase 2, T-083-07 (D8, RF-083-07, CA-083-05, L-030): a transaction that writes in volume has the tables
+    it changed analyzed right after its commit, so every other connection reads the grown table by its index at once
+    — not only the connection that wrote (DISCARD PLANS, 21c4b). Undone, nothing is analyzed."""
+
+    def setUp(self):
+        if not psql_available():
+            self.skipTest("psql no contêiner indisponível")
+        self.schema = f"stale_plans_{SUFFIX}"
+        self.t = f"{self.schema}.grows"
+        # Autovacuum off on the table: only the core's analysis can renew its statistics during the test.
+        psql(f"DROP SCHEMA IF EXISTS {self.schema} CASCADE; CREATE SCHEMA {self.schema}; "
+             f"CREATE TABLE {self.t} (id serial PRIMARY KEY, code int NOT NULL) WITH (autovacuum_enabled = false); "
+             f"CREATE INDEX grows_code ON {self.t} (code); "
+             f"INSERT INTO {self.t} (code) SELECT g FROM generate_series(1, 10) g; ANALYZE {self.t}; "
+             f"GRANT USAGE ON SCHEMA {self.schema} TO ana_exec; GRANT ALL ON ALL TABLES IN SCHEMA {self.schema} TO ana_exec; "
+             f"GRANT ALL ON ALL SEQUENCES IN SCHEMA {self.schema} TO ana_exec")
+        self.write = f"test.stale_plans_write_{SUFFIX}"
+        self.save(self.write, "def main(n, fail=False):\n"
+                              f"    w = ana.sql_exec('INSERT INTO {self.t} (code) SELECT g % 2000 FROM generate_series(1, $1) g', n)\n"
+                              "    if fail:\n"
+                              "        raise ana.Error('DESFEITO', 'transação desfeita de propósito')\n"
+                              "    return {'written': w}\n", limits={"timeout_ms": 60000, "sql_timeout_ms": 50000})
+
+    def tearDown(self):
+        psql(f"DROP SCHEMA IF EXISTS {self.schema} CASCADE")
+
+    def analyses(self):
+        return int(psql(f"SELECT analyze_count FROM pg_stat_user_tables WHERE relid = '{self.t}'::regclass"))
+
+    def wait_analyses(self, more_than, seconds):
+        end = time.time() + seconds
+        while time.time() < end:
+            if self.analyses() > more_than:
+                return True
+            time.sleep(0.3)
+        return False
+
+    def test_ca_083_05_another_connection_reads_by_the_index_right_after_the_commit(self):
+        other = PsqlSession()
+        try:
+            # The other connection plans the read while the table is small (10 rows): the whole table.
+            other.run("SET plan_cache_mode = force_generic_plan")
+            other.run(f"PREPARE by_code(int) AS SELECT id FROM {self.t} WHERE code = $1")
+            before = other.run("EXPLAIN (COSTS OFF) EXECUTE by_code(7)")
+            self.assertIn("Seq Scan", before)
+            n0 = self.analyses()
+            s, c, _ = self.run_program(self.write, {"n": 20000})
+            self.assertEqual(s, 200, c)
+            self.assertTrue(self.wait_analyses(n0, 10), "a tabela não foi analisada depois do commit")
+            after = other.run("EXPLAIN (COSTS OFF) EXECUTE by_code(7)")
+            print(f"\nantes: {before.splitlines()[0]} | depois: {after.splitlines()[0]}")
+            self.assertIn("grows_code", after, after)
+            self.assertNotIn("Seq Scan", after, after)
+        finally:
+            other.close()
+
+    def test_a_transaction_undone_analyzes_nothing(self):
+        n0 = self.analyses()
+        s, c, _ = self.run_program(self.write, {"n": 20000, "fail": True})
+        self.assertEqual(c.get("error", {}).get("code"), "DESFEITO", c)
+        self.assertFalse(self.wait_analyses(n0, 4))
+
+    def test_writes_below_the_limit_analyze_nothing(self):
+        n0 = self.analyses()
+        s, c, _ = self.run_program(self.write, {"n": 1000})
+        self.assertEqual(s, 200, c)
+        self.assertFalse(self.wait_analyses(n0, 4))
+
+
 class TestDatabaseCostClasses(unittest.TestCase):
     """L-026: what made the battery slow, guarded by class — a foreign key without an index the check can use, and a
     function whose cost grows with the square of the rows it reads."""
@@ -8976,6 +9088,30 @@ class TestDiskEndurance(Base):
         r = self.run_ok("master.import", {"entity": "party", "content": content, "confirm": True})
         self.assertEqual(r["new"], 1000, r)
 
+    # Spec 083 (D8, T-083-07): 20 000 rows in a small table in one transaction, and the analysis the core runs right
+    # after the commit — what the analysis writes (pg_statistic) is in the budget, measured with the write.
+    def bulk_setup(self):
+        t = f"disk_bulk_{SUFFIX}.grows"
+        psql(f"DROP SCHEMA IF EXISTS disk_bulk_{SUFFIX} CASCADE; CREATE SCHEMA disk_bulk_{SUFFIX}; "
+             f"CREATE TABLE {t} (id serial PRIMARY KEY, code int NOT NULL) WITH (autovacuum_enabled = false); "
+             f"CREATE INDEX ON {t} (code); INSERT INTO {t} (code) SELECT g FROM generate_series(1, 10) g; ANALYZE {t}; "
+             f"GRANT USAGE ON SCHEMA disk_bulk_{SUFFIX} TO ana_exec; "
+             f"GRANT ALL ON ALL TABLES IN SCHEMA disk_bulk_{SUFFIX} TO ana_exec; "
+             f"GRANT ALL ON ALL SEQUENCES IN SCHEMA disk_bulk_{SUFFIX} TO ana_exec")
+        name = f"test.disk_bulk_{SUFFIX}"
+        self.save(name, f"def main():\n    return ana.sql_exec('INSERT INTO {t} (code) SELECT g % 2000 "
+                        "FROM generate_series(1, 20000) g')\n", limits={"timeout_ms": 60000, "sql_timeout_ms": 50000})
+        return name, t
+
+    def bulk_run(self, ctx, _i):
+        name, t = ctx
+        before = int(psql(f"SELECT analyze_count FROM pg_stat_user_tables WHERE relid = '{t}'::regclass"))
+        self.run_ok(name, {})
+        end = time.time() + 10                          # the analysis runs after the response: inside the window
+        while time.time() < end and int(psql(
+                f"SELECT analyze_count FROM pg_stat_user_tables WHERE relid = '{t}'::regclass")) == before:
+            time.sleep(0.3)
+
     # Spec 068 (T-068-02): the baseline of a change, before any watching exists — what must not grow without a rule.
     def party_setup(self):
         return self.run_ok("base.save_party", {"name": f"Disco Vigia {SUFFIX}", "kind": "customer"})["id"]
@@ -9056,10 +9192,11 @@ class TestDiskEndurance(Base):
             "change_order_field_watched": (self.order_watched_setup, self.order_field_change, 10, 2.0),
             "change_party_watched_other": (self.party_watched_setup, self.party_change, 10, 2.0),
             "receipt_identified": (self.receipt_setup, self.receipt_in, 10, 2.0),
+            "bulk_write_analyzed": (self.bulk_setup, self.bulk_run, 1, 2.0),
         }
         windows = {}
         for name, (setup, op, n, settle) in ops.items():
-            trials = 1 if name == "import_1000_parties" else 2
+            trials = 1 if name in ("import_1000_parties", "bulk_write_analyzed") else 2
             got[name], windows[name] = self.measure(setup, op, n, settle=settle, trials=trials)
             spec = self.budget["operations"].get(name)
             if spec and self.over_budget(spec, got[name], self.budget) and os.environ.get("ANA_DISK_BUDGET") != "write":

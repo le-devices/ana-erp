@@ -49,6 +49,10 @@
   "receipt_identified": {
    "label": "Receber PIX pelo extrato, identificado pelo pagador e baixado",
    "wal_bytes": 12422
+  },
+  "bulk_write_analyzed": {
+   "label": "Gravar 20.000 linhas numa tabela pequena, com a análise logo depois do commit (spec 083, D8)",
+   "wal_bytes": 4122596
   }
  }
 }

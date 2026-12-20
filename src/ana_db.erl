@@ -14,7 +14,7 @@
 -export([start_link/3, wait_for_database/0, connect/1, connect/2, connect_read/2, hosts/1]).
 -export([with_connection/1, with_connection/3, checkout/2, checkin/2, transaction/1,
          query/3, batch/3, squery/2, query_limited/3,
-         rows/2, rows/3, one/2, exec/2, status/1, sql_error/1]).
+         rows/2, rows/3, one/2, exec/2, status/1, sql_error/1, bulk_tables/1, analyze_later/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 
 -define(CACHE, ana_stmt_cache).
@@ -22,6 +22,8 @@
 %% L-030: after this many rows written, the connection's cached plans are stale (see replan_after/2).
 -define(REPLAN_ROWS, 5000).
 -define(CHECKOUT_TIMEOUT, 15000).
+%% Spec 083 (D8): the time limit of the analysis run after a transaction that wrote in volume.
+-define(ANALYZE_TIMEOUT_MS, 60000).
 
 -record(st, {
     name :: atom(),
@@ -201,8 +203,9 @@ transaction(Fun) ->
         {ok, [], []} = epgsql:squery(C, "BEGIN"),
         try Fun(C) of
             {ok, _} = Ok ->
+                Bulk = bulk_tables(C),
                 case epgsql:squery(C, "COMMIT") of
-                    {ok, [], []} -> Ok;
+                    {ok, [], []} -> analyze_later(Bulk), Ok;
                     {error, E} -> {error, sql_error(E)}
                 end;
             Other ->
@@ -479,6 +482,7 @@ find(C, Client, Busy) ->
 %% Hands the connection to the next waiter (if still alive) or keeps it.
 release(C, St = #st{queue = Q}) ->
     ets:delete(?CACHE, {C, '$written'}),            % L-030: rows are counted per loan, not forever
+    ets:delete(?CACHE, {C, '$bulk'}),
     case queue:out(Q) of
         {{value, {From, Client, Ref}}, Q2} ->
             case is_process_alive(Client) of
@@ -572,8 +576,63 @@ written(_, 0) -> ok;
 written(C, N) ->
     Key = {C, '$written'},
     case ets:update_counter(?CACHE, Key, {2, N, ?REPLAN_ROWS - 1, 0}, {Key, 0}) of
-        0 -> discard_plans(C);
+        0 -> ets:insert(?CACHE, {{C, '$bulk'}, true}), discard_plans(C);
         _ -> ok
+    end.
+
+%% Spec 083 (D8, RF-083-07): DISCARD PLANS renews the plans of this connection only; the other connections of the
+%% pools keep plans made while the tables were small until autovacuum analyzes them. So a transaction that wrote in
+%% volume (the counter above passed the limit in this loan) has its tables analyzed right after its commit. Before
+%% the commit it reads, from the transaction's own statistics, the tables it changed by at least the same limit —
+%% one cheap read, only in the loans that wrote in volume. A transaction undone analyzes nothing.
+-spec bulk_tables(pid()) -> [binary()].
+bulk_tables(C) ->
+    case ets:lookup(?CACHE, {C, '$bulk'}) of
+        [] -> [];
+        _ ->
+            Sql = ["SELECT format('%I.%I', schemaname, relname) FROM pg_stat_xact_user_tables "
+                   "WHERE n_tup_ins + n_tup_upd + n_tup_del >= ", integer_to_list(?REPLAN_ROWS), " ORDER BY 1"],
+            case epgsql:squery(C, Sql) of
+                {ok, _, Rows} -> [T || {T} <- Rows];
+                _ -> []
+            end
+    end.
+
+%% After the commit, out of the response's way: ANALYZE renews the statistics and invalidates the plans of every
+%% connection. It blocks no reading or writing — only another analysis or an index being made on the same table. One
+%% table at a time, with its own time limit; what it cost goes to the technical log (and, measured, to the writing
+%% budget of spec 063, P15). A failure is logged, never raised: the next autovacuum does the same work later.
+-spec analyze_later([binary()]) -> ok.
+analyze_later([]) -> ok;
+analyze_later(Tables) ->
+    _ = spawn(fun() -> analyze(Tables) end),
+    ok.
+
+analyze(Tables) ->
+    _ = with_connection(fun(C) ->
+        _ = epgsql:squery(C, ["SET statement_timeout = ", integer_to_list(?ANALYZE_TIMEOUT_MS)]),
+        lists:foreach(fun(T) -> analyze_one(C, T) end, Tables),
+        _ = epgsql:squery(C, "RESET statement_timeout")
+    end),
+    ok.
+
+analyze_one(C, Table) ->
+    T0 = erlang:monotonic_time(millisecond),
+    Lsn = case epgsql:squery(C, "SELECT pg_current_wal_lsn()::text") of
+        {ok, _, [{L}]} -> L;
+        _ -> undefined
+    end,
+    case epgsql:squery(C, ["ANALYZE ", Table]) of
+        {ok, [], []} ->
+            Wal = case Lsn =/= undefined andalso
+                       epgsql:squery(C, ["SELECT pg_wal_lsn_diff(pg_current_wal_lsn(), '", Lsn, "')::bigint"]) of
+                {ok, _, [{W}]} -> W;
+                _ -> <<"?">>
+            end,
+            logger:notice("ANALYZE ~s após gravação em volume: ~b ms, ~s B de WAL no período (spec 083, D8)",
+                          [Table, erlang:monotonic_time(millisecond) - T0, Wal]);
+        {error, E} ->
+            logger:warning("ANALYZE ~s após gravação em volume falhou (o autovacuum fará depois): ~0p", [Table, E])
     end.
 
 %% DISCARD PLANS writes nothing and practically never fails; if it does (the statement was cancelled, the time limit
