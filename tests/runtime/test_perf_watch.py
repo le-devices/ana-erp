@@ -130,7 +130,8 @@ def explain_log(query, steps, duration=812.5):
         if i + 1 < len(steps):
             n["Plans"] = [node(i + 1)]
         return n
-    plan = json.dumps({"Query Text": query, "Plan": node(0)}, indent=2)
+    # As the server writes it (L-077): every line of the message after the first starts with a tab.
+    plan = "\n".join("\t" + x for x in json.dumps({"Query Text": query, "Plan": node(0)}, indent=2).splitlines())
     return (f"2026-12-20 05:00:00.001 UTC [41] LOG:  checkpoint starting: time\n"
             f"2026-12-20 05:00:01.002 UTC [77] LOG:  duration: {duration} ms  plan:\n{plan}\n"
             f"2026-12-20 05:00:01.010 UTC [41] LOG:  checkpoint complete\n")
@@ -156,7 +157,7 @@ class TestPlanJump(unittest.TestCase):
                                                 "real": 100, "loops": 1}])
 
     def test_a_plan_cut_by_another_line_is_skipped_and_the_slowest_are_kept(self):
-        cut = explain_log(self.SQL, self.BAD).replace('  "Plan"', '2026-12-20 LOG:  other\n  "Plan"')
+        cut = explain_log(self.SQL, self.BAD).replace('\t  "Plan"', '2026-12-20 LOG:  other\n\t  "Plan"')
         self.assertEqual(sim.parse_plans(cut), {})
         log = "".join(explain_log(self.SQL, self.BAD, duration=d) for d in (300, 900, 500, 700))
         self.assertEqual([p["duration_ms"] for p in sim.parse_plans(log)[sim.statement_hash(self.SQL)]], [900, 700, 500])

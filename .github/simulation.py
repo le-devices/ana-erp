@@ -274,6 +274,7 @@ def parse_plans(log_text):
             continue
         if buf is None:
             continue
+        line = line[1:] if line.startswith("\t") else line      # the server indents each line of the message (L-077)
         buf.append(line)
         if line.rstrip() == "}":
             try:
