@@ -368,7 +368,7 @@ def _post_transit(verdicts, user):
         [v["row"]["occurred_at"].date() for v in verdicts],
         [f"Recebimento por {METHODS.get(v['row']['method'], v['row']['method'])} — {v['explanation']}"[:200] for v in verdicts],
         [f"REC-{v['id']}" for v in verdicts], user)}
-    done, settle, parties, jl = {}, [], set(), []
+    done, settle, parties, jl, by_bill = {}, [], set(), [], []
     for v in verdicts:
         r = v["row"]
         entry = entries[f"REC-{v['id']}"]
@@ -388,6 +388,7 @@ def _post_transit(verdicts, user):
             + ([("@sales_discounts", discount, Decimal(0))] if discount else [])
         jl += [[entry, a, d, c] for a, d, c in head + lines]
         settle += [b["id"] for b, _ in applied]
+        by_bill += [[v["id"], b["id"], amount] for b, amount in applied if amount > 0]
         for b, rest in residuals:
             banking.residual(b["id"], rest)
         if excess > 0:
@@ -399,6 +400,11 @@ def _post_transit(verdicts, user):
     n = ana.sql_exec("UPDATE finance.bill SET status = 'settled' WHERE id = ANY($1) AND status = 'open'", settle)
     if n != len(set(settle)):
         raise ana.Error("BILL_NOT_OPEN", "algum título já foi baixado por outro caminho; importe o retorno de novo")
+    # How much of each bill the receipt settled: the settlement on record (spec 042, M-01) without a statement line.
+    if by_bill:
+        ana.sql_exec("INSERT INTO finance.receipt_bill (receipt_id, bill_id, amount) "
+                     "SELECT * FROM unnest($1::bigint[], $2::bigint[], $3::numeric[])",
+                     [x[0] for x in by_bill], [x[1] for x in by_bill], [x[2] for x in by_bill])
     # The net the bank will credit, kept on the receipt: the statement's credit finds it there.
     ana.sql_exec("UPDATE finance.receipt SET net = amount - COALESCE(fee, 0) WHERE id = ANY($1) AND net IS NULL", list(done))
     if banking.policy()["auto_offset"]:

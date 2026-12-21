@@ -23,6 +23,7 @@
    que chegou antes); a entrada avulsa que o extrato tinha criado para aquela linha some (é movimento). O
    `finance.import_statement` manda para o retorno o CNAB 240 com segmento T (pasta e API do banco). Cenário da
    simulação: parte das vendas é paga por boleto (retorno e crédito do dia).
+   **1b. Controles** (migração 115, L-080): `finance.receipt_bill` registra quanto de cada título o recebimento baixou sem linha de extrato (a conferência M-01 e a navegação da etapa 5 leem); as contas de trânsito `collection_receivable` e `card_receivable` entram em `finance.reconciliation()`, com detalhe; desfazer a conciliação de uma linha de crédito solta o vínculo da cobrança, do recebimento e da parcela, e a conciliação seguinte o reconhece de novo.
 2. **Arquivo do cartão** (T-080-08, parte 2): vendas da credenciadora por CSV com leiaute (autorização, NSU,
    bruto, taxa, líquido, data prevista), conta `card_receivable`, a mesma baixa por trânsito e o mesmo
    reconhecimento do crédito.

@@ -87,8 +87,11 @@ def collection_payouts(bank_account, user, only=None):
     with that net up to the date; consecutive pending (oldest first) up to the date. A placeholder receipt the
     statement made of that line before the file came (money of unknown origin) is dropped by the line's trigger
     (finance.receipt_follow_line): the line is a movement."""
+    # Only what settled against the transit account (posted by the file, not by a statement line): the same set the
+    # reconciliation of "boletos liquidados a creditar" counts (finance.reconciliation).
     pending = ana.sql("SELECT id, net, credit_date FROM finance.receipt WHERE bank_account = $1 AND status = 'posted' "
-                      "AND net IS NOT NULL AND payout_line_id IS NULL ORDER BY credit_date, id", bank_account)
+                      "AND net IS NOT NULL AND payout_line_id IS NULL AND method = 'boleto' AND line_id IS NULL "
+                      "AND entry_id IS NOT NULL ORDER BY credit_date, id", bank_account)
     if not pending:
         return 0
     lines = ana.sql("SELECT id, bank_account, posted_on, amount, description FROM finance.bank_statement_line "

@@ -98,6 +98,7 @@ def detail(r):
             "WITH ev AS (SELECT bill_id, amount FROM finance.bank_match UNION ALL SELECT credit_bill, amount FROM finance.offset "
             "  UNION ALL SELECT debit_bill, amount FROM finance.offset "
             "  UNION ALL SELECT bill_id, amount FROM finance.charge WHERE status = 'paid' AND entry_id IS NOT NULL "
+            "  UNION ALL SELECT bill_id, amount FROM finance.receipt_bill "
             "  UNION ALL SELECT parent_bill_id, amount FROM finance.bill WHERE parent_bill_id IS NOT NULL) "
             "SELECT b.id, b.document, p.name, b.amount, b.amount - COALESCE((SELECT sum(amount) FROM ev WHERE ev.bill_id = b.id), 0) AS missing "
             "FROM finance.bill b JOIN base.party p ON p.id = b.party_id WHERE b.status = 'settled' AND b.account = $1 "
@@ -143,6 +144,23 @@ def detail(r):
                     "líquido": x["net"], "paga em": x["paid_at"]} for x in rows],
                   title="Cobranças pagas aguardando o repasse do gateway no extrato")
         return {"key": k, "charges": len(rows), "manual_entries": manual_entries(r["account"])}
+    if k == "collection_receivable":
+        rows = ana.sql("SELECT r.id, r.bank_account, r.our_number, r.reference, r.amount, r.net, r.credit_date FROM finance.receipt r "
+                       "WHERE r.method = 'boleto' AND r.status = 'posted' AND r.line_id IS NULL AND r.net IS NOT NULL "
+                       "AND r.payout_line_id IS NULL AND r.entry_id IS NOT NULL ORDER BY r.credit_date, r.id LIMIT 300")
+        ana.table([{"conta": x["bank_account"], "nosso número": x["our_number"], "seu número": x["reference"], "pago": x["amount"],
+                    "líquido": x["net"], "crédito previsto": x["credit_date"]} for x in rows],
+                  title="Boletos pagos no retorno do banco aguardando o crédito no extrato")
+        return {"key": k, "receipts": len(rows), "manual_entries": manual_entries(r["account"])}
+    if k == "card_receivable":
+        rows = ana.sql("SELECT r.bank_account, r.auth_code, r.reference, c.installment, c.net, c.credit_date "
+                       "FROM finance.receipt_credit c JOIN finance.receipt r ON r.id = c.receipt_id "
+                       "WHERE r.status = 'posted' AND r.entry_id IS NOT NULL AND c.payout_line_id IS NULL "
+                       "ORDER BY c.credit_date, r.id, c.installment LIMIT 300")
+        ana.table([{"conta": x["bank_account"], "autorização": x["auth_code"], "pedido": x["reference"], "parcela": x["installment"],
+                    "líquido": x["net"], "crédito previsto": x["credit_date"]} for x in rows],
+                  title="Parcelas de cartão aguardando o crédito da credenciadora no extrato")
+        return {"key": k, "installments": len(rows), "manual_entries": manual_entries(r["account"])}
     if k.startswith("bank:"):
         code = k[5:]
         rows = ana.sql("SELECT l.id, l.posted_on, l.description, l.document, l.amount FROM finance.bank_statement_line l "

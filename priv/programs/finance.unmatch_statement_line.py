@@ -2,7 +2,7 @@
 # ana:exposed yes
 # ana:category Financeiro/Conciliação bancária
 """RF-017-07. The settlement entry is reversed (never deleted); a line only linked to a
-gateway payment just loses the link."""
+gateway payment just loses the link; what a payout line cleared waits for the credit again."""
 
 PARAMS = {
     "line": {"type": "int", "required": True, "label": "linha do extrato"},
@@ -25,6 +25,11 @@ def main(line, reason):
         ana.sql_exec("UPDATE finance.bill SET status = 'open' WHERE id IN (SELECT bill_id FROM finance.bank_match "
                      "WHERE line_id = $1) AND status = 'settled'", line)
     ana.sql_exec("DELETE FROM finance.bank_match WHERE line_id = $1", line)
+    # The line was a payout (gateway, boletos, card installments): with its entry reversed, what it cleared waits for
+    # the credit again — the next reconciliation finds it (L-080).
+    ana.sql_exec("UPDATE finance.charge SET payout_line_id = NULL WHERE payout_line_id = $1", line)
+    ana.sql_exec("UPDATE finance.receipt SET payout_line_id = NULL, updated_at = now() WHERE payout_line_id = $1", line)
+    ana.sql_exec("UPDATE finance.receipt_credit SET payout_line_id = NULL WHERE payout_line_id = $1", line)
     ana.sql_exec("UPDATE finance.bank_statement_line SET status = 'open', entry_id = NULL, matched_by = NULL, "
                  "matched_at = NULL WHERE id = $1", line)
     return {"line": line, "status": "open", "reversed": bool(own)}

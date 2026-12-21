@@ -8919,6 +8919,18 @@ class TestIdentifiedReceipts(Base):
             out[k] = (Decimal(str(c["rows"][0][0])), Decimal(str(c["rows"][0][1])))
         return out
 
+    def rows(self, sql):
+        s, c, _ = http("POST", "/api/sql", {"sql": sql}, self.token)
+        self.assertEqual(s, 200, c)
+        return c["rows"]
+
+    def controls(self):
+        """The difference of the boletos' transit account against its subledger, and the bills settled without a
+        settlement on record — both of the whole database: a test compares them before and after, never with zero."""
+        items = self.ok("finance.reconciliations")["items"]
+        loose = self.ok("finance.reconciliations", key="customers")["settled_without_record"]
+        return Decimal(str(items["collection_receivable"])), loose
+
     def test_ca_080_06_the_return_of_boletos_settles_by_the_document_and_the_credit_clears_the_transit(self):
         cust = self.customer("Boleto", self.doc())
         a1, a2 = Decimal("150.00"), Decimal("280.00")
@@ -8936,8 +8948,13 @@ class TestIdentifiedReceipts(Base):
             # A boleto nobody here knows: stops with the reason, the rest goes on.
             ("06", f"9{SUFFIX}3", "XYZ-0", "1", stranger, "Pagador Estranho", "77.00", "2.50", "77.00", "74.50",
              {"paid_on": paid_on, "credit": credit}))
+        before, loose = self.controls()
         r = self.ok("finance.import_return", bank_account=bank, content=content, file_name="retorno.ret")
         self.assertEqual((r["payments"], r["new"], r["posted"], r["stopped"]), (3, 3, 2, {"payer_unknown": 1}), r)
+        # The transit account follows its subledger (spec 038), and each bill has its settlement on record (M-01).
+        self.assertEqual(self.controls(), (before, loose))
+        self.assertEqual(sorted((int(x[0]), Decimal(str(x[1]))) for x in self.rows(
+            f"SELECT bill_id, amount FROM finance.receipt_bill WHERE bill_id IN ({b1}, {b2})")), [(b1, a1), (b2, a2)])
         self.assertEqual((self.bill_status(b1), self.bill_status(b2)), ("settled", "settled"))
         rs = self.receipt(f"bank_account = '{bank}' AND txn_key LIKE 'boleto:%'")
         self.assertEqual(sorted((x["status"], x["layer"]) for x in rs),
@@ -8957,6 +8974,14 @@ class TestIdentifiedReceipts(Base):
         self.assertEqual(self.scalar(f"SELECT rule FROM finance.bank_statement_line WHERE id = {line}"), "collection")
         self.assertEqual(self.count("finance.receipt", f"payout_line_id = {line}"), 2)
         self.assertEqual(self.count("finance.receipt", f"line_id = {line}"), 0)            # a movement, not a receipt
+        self.assertEqual(self.controls(), (before, loose))
+        # The credit's reconciliation undone (L-080): the boletos wait for the credit again, the next one finds it.
+        self.ok("finance.unmatch_statement_line", line=line, reason="teste: conciliação desfeita")
+        self.assertEqual(self.count("finance.receipt", f"payout_line_id = {line}"), 0)
+        self.assertEqual(self.controls(), (before, loose))
+        self.ok("finance.reconcile", bank_account=bank)
+        self.assertEqual(self.count("finance.receipt", f"payout_line_id = {line}"), 2)
+        self.assertEqual(self.controls(), (before, loose))
 
     def test_ca_080_06_the_statement_first_then_the_return_file(self):
         cust = self.customer("Extrato antes", self.doc())

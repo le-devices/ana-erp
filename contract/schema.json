@@ -796,6 +796,18 @@
    "txn_key": "text not null",
    "updated_at": "timestamp with time zone not null"
   },
+  "finance.receipt_bill": {
+   "amount": "numeric(14,2) not null",
+   "bill_id": "bigint not null",
+   "receipt_id": "bigint not null"
+  },
+  "finance.receipt_credit": {
+   "credit_date": "date not null",
+   "installment": "smallint not null",
+   "net": "numeric(14,2) not null",
+   "payout_line_id": "bigint",
+   "receipt_id": "bigint not null"
+  },
   "finance.settlement_policy": {
    "auto_offset": "boolean not null",
    "id": "integer not null",
@@ -2216,7 +2228,7 @@
    "updated_by": "text not null"
   }
  },
- "migration": "114_receipt_return_files",
+ "migration": "115_receipt_controls",
  "values": {
   "analytics.refresh_state.fact_mode": [
    "appended",
