@@ -2611,6 +2611,43 @@
   },
   "writes": true
  },
+ "finance.import_return": {
+  "errors": [
+   "INVALID_FORMAT",
+   "LIMIT_EXCEEDED",
+   "NOT_FOUND"
+  ],
+  "headers": {
+   "command": "retorno",
+   "exposed": "yes"
+  },
+  "params": {
+   "bank_account": {
+    "required": true,
+    "type": "str"
+   },
+   "content": {
+    "required": true,
+    "type": "str"
+   },
+   "file_name": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "credited",
+    "file_name",
+    "new",
+    "other_movements",
+    "payments",
+    "posted",
+    "stopped"
+   ]
+  },
+  "writes": true
+ },
  "finance.import_statement": {
   "errors": [
    "BANK_ACCOUNT_NOT_FOUND",
@@ -2681,6 +2718,7 @@
     "lines",
     "receipts",
     "reconciled",
+    "return_file",
     "statement"
    ]
   },
@@ -3012,6 +3050,7 @@
   },
   "result": {
    "keys": [
+    "collected",
     "linked",
     "payouts",
     "pending",

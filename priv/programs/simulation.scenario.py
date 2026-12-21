@@ -22,6 +22,7 @@ first (`save`), never read when the plan is built (L-053)."""
 
 import datetime
 import random
+from decimal import Decimal
 
 PARAMS = {"state": {"type": "dict", "required": True, "label": "estado do cenário"}}
 # Spec 085 (T-085-04): what main returns, as contract — the reader of the contract cannot tell it from the code.
@@ -125,8 +126,59 @@ def venda(state, s, r):
         steps += [lambda: run("almoxarife", "logistics.register_return", {"customer": u["customer"], "order": n(),
                                                                            "items": [{"product": lines[0]["product"], "quantity": 1}],
                                                                            "reason": "simulação: cliente devolveu"})]
-    steps += [lambda: pay_doc(f"ORD-{n()}")]
+    if r.random() < 0.25:
+        # Spec 080 fase 2 (T-080-08): paid by boleto — the bank's return file settles the bill, then the bank's credit
+        # of the net clears the transit account.
+        steps += [lambda: pay_boleto(f"ORD-{n()}"), lambda: boleto_credit(f"ORD-{n()}")]
+    else:
+        steps += [lambda: pay_doc(f"ORD-{n()}")]
     return steps
+
+
+BOLETO_FEE = Decimal("2.50")
+
+
+def _cnab(line, start, text):
+    return line[:start - 1] + text + line[start - 1 + len(text):]
+
+
+def boleto_return(bills, day):
+    """A bank's return file of boletos (FEBRABAN CNAB 240, segments T and U): each bill paid on `day`, the bank's fee
+    taken from the credit of the same day. The "seu número" is the bill's document."""
+    blank = "34100013" + " " * 232
+    lines = [_cnab(blank, 8, "0"), _cnab(blank, 8, "1")]
+    money = lambda v, w=15: str(int(Decimal(v) * 100)).rjust(w, "0")              # noqa: E731
+    date = day.strftime("%d%m%Y")
+    for b in bills:
+        t = _cnab(_cnab(blank, 8, "3"), 14, "T")
+        for start, text in ((16, "06"), (38, str(b["id"]).rjust(20, "0")), (59, b["document"][:15].ljust(15)), (74, date),
+                            (82, money(b["amount"])), (133, "0"), (199, money(BOLETO_FEE))):
+            t = _cnab(t, start, text)
+        u = _cnab(_cnab(blank, 8, "3"), 14, "U")
+        for start, text in ((16, "06"), (78, money(b["amount"])), (93, money(Decimal(b["amount"]) - BOLETO_FEE)),
+                            (138, date), (146, date)):
+            u = _cnab(u, start, text)
+        lines += [t, u]
+    lines += [_cnab(blank, 8, "5"), _cnab(blank, 8, "9")]
+    return "\r\n".join(lines) + "\r\n"
+
+
+def pay_boleto(doc):
+    bills = ana.sql("SELECT id, document, amount FROM finance.bill WHERE status = 'open' AND kind = 'receivable' "
+                    "AND (document = $1 OR document LIKE $1 || '/%') AND amount > $2 ORDER BY id", doc, BOLETO_FEE)
+    if not bills:
+        return None
+    return run("financeiro", "finance.import_return",
+               {"bank_account": "CAIXA", "content": boleto_return(bills, datetime.date.today()), "file_name": f"{doc}.ret"})
+
+
+def boleto_credit(doc):
+    """The bank credits the nets of the day's boletos in one line: it finds them by the date and clears the transit."""
+    net = ana.sql_value("SELECT sum(net) FROM finance.receipt WHERE bank_account = 'CAIXA' AND status = 'posted' "
+                        "AND net IS NOT NULL AND payout_line_id IS NULL AND (reference = $1 OR reference LIKE $1 || '/%')", doc)
+    if not net:
+        return None
+    return run("financeiro", "finance.import_statement", statement([(f"CRED COBRANCA {doc}", net)]))
 
 
 def pay_doc(doc, twice=False):

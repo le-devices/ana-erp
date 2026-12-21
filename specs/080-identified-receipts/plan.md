@@ -9,6 +9,27 @@
   (autorização), pagamentos feitos pela empresa (RF-080-08), seleção em massa com ensaio, navegação título ↔
   recebimento nos dois sentidos (spec 035).
 
+## Fase 2 — etapas (uma PR cada)
+1. **Retorno de boletos** (T-080-08, parte 1; migração 114): `finance.return_files` lê o CNAB 240 de cobrança
+   (segmento T: movimento 16-17, nosso número 38-57, seu número 59-73, pagador 133-188, tarifa 199-213; segmento U:
+   juros 18-32, desconto e abatimento 33-62, pago 78-92, líquido 93-107, outras despesas 108-122, data do pagamento
+   138-145, data do crédito 146-153); só os movimentos de liquidação (06, 17) são dinheiro, os outros são contados.
+   `finance.import_return` grava um recebimento por boleto (`boleto:<conta>:<nosso número>`, com seu número,
+   tarifa, juros, desconto, líquido e data do crédito), identifica (camada nova: o título em aberto com o documento
+   igual ao seu número, qualquer valor) e baixa pela conta de trânsito `collection_receivable` (1.1.11): D trânsito
+   (líquido) + D tarifas + D descontos concedidos / C título + C juros recebidos. `finance.statement.collection_payouts`
+   reconhece o crédito do banco — todos os pendentes da data da linha, um pendente com aquele líquido, ou os
+   pendentes seguidos mais antigos — e roda na conciliação antes dos candidatos e na importação do retorno (extrato
+   que chegou antes); a entrada avulsa que o extrato tinha criado para aquela linha some (é movimento). O
+   `finance.import_statement` manda para o retorno o CNAB 240 com segmento T (pasta e API do banco). Cenário da
+   simulação: parte das vendas é paga por boleto (retorno e crédito do dia).
+2. **Arquivo do cartão** (T-080-08, parte 2): vendas da credenciadora por CSV com leiaute (autorização, NSU,
+   bruto, taxa, líquido, data prevista), conta `card_receivable`, a mesma baixa por trânsito e o mesmo
+   reconhecimento do crédito.
+3. **Saídas** (T-080-09): pagamentos feitos pela empresa no mesmo registro, `direction = 'out'`.
+4. **Seleção em massa com ensaio** (T-080-10, spec 056).
+5. **Título ↔ recebimento navegável** (T-080-11, spec 035).
+
 ## Lições aplicadas (P22)
 - L-011: `auth_code`, não `authorization` (palavra reservada); as migrações são aplicadas do zero antes do envio.
 - L-002: as regras do banco usam "CÓDIGO: mensagem" com `check_violation`.
