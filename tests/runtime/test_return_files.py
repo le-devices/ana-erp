@@ -26,7 +26,8 @@ def _load():
     sys.modules["ana"] = ana
     try:
         m = types.ModuleType("return_files")
-        src = open(os.path.join(PROGRAMS, "finance.return_files.py"), encoding="utf-8").read()
+        with open(os.path.join(PROGRAMS, "finance.return_files.py"), encoding="utf-8") as f:
+            src = f.read()
         exec(compile(src, "finance.return_files", "exec"), m.__dict__)
         return m
     finally:
@@ -135,12 +136,14 @@ class TestMovementRulesInOnePlace(unittest.TestCase):
         import ast
         import glob
         import re
-        src = open(os.path.join(PROGRAMS, "finance.receipt_rules.py"), encoding="utf-8").read()
+        with open(os.path.join(PROGRAMS, "finance.receipt_rules.py"), encoding="utf-8") as fh:
+            src = fh.read()
         rules = next(ast.literal_eval(n.value) for n in ast.parse(src).body
                      if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) == "MOVEMENT_RULES")
         last = None
         for f in sorted(glob.glob(os.path.join(HERE, "..", "..", "priv", "migrations", "*.sql"))):
-            m = re.findall(r"CREATE (?:OR REPLACE )?FUNCTION finance\.receipt_follow_line\(\).*?END \$\$;", open(f, encoding="utf-8").read(), re.S)
+            with open(f, encoding="utf-8") as fh:
+                m = re.findall(r"CREATE (?:OR REPLACE )?FUNCTION finance\.receipt_follow_line\(\).*?END \$\$;", fh.read(), re.S)
             last = m[-1] if m else last
         self.assertIsNotNone(last, "gatilho finance.receipt_follow_line não encontrado nas migrações")
         listed = re.search(r"NEW\.rule IN \(([^)]*)\)", last).group(1)
