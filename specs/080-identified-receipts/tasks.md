@@ -11,7 +11,7 @@ Plano em plan.md (fase 1: T-080-01..07; fase 2: T-080-08..11).
 - [x] T-080-07 Medição: 10 mil recebimentos na lista dentro da meta; webhook repetido sem escrita; orçamento de escrita (CA-080-04, P15)
 - [x] T-080-08a Arquivo de retorno de boleto (CNAB 240, nosso número e seu número), baixa por trânsito e crédito do banco (D6; etapa 1, PR #163, 21/12/2026, L-079)
 - [x] T-080-08a2 Controles do retorno: baixa registrada por título, trânsito na conferência, desfazer solta o vínculo do crédito (etapa 1b, PR #164, 21/12/2026, L-080)
-- [ ] T-080-08b Arquivo do cartão (leiaute por credenciadora, parcelas, taxa, líquido) no mesmo modelo (D6; etapa 2)
+- [x] T-080-08b Arquivo do cartão (leiaute por credenciadora, parcelas, taxa, líquido) no mesmo modelo (D6; etapa 2, PR #165, 21/12/2026, L-081, L-082)
 - [ ] T-080-09 Pagamentos feitos pela empresa (saídas) no mesmo registro (RF-080-08)
 - [ ] T-080-10 Seleção em massa com ensaio para casos excepcionais (D4, spec 056)
 - [ ] T-080-11 Título ↔ recebimento navegável nos dois sentidos (RF-080-07, spec 035)
