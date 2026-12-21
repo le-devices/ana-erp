@@ -5216,7 +5216,9 @@ class TestIntegratedFinance(Base):
         """Runs any program (exposed or not, e.g. portal and admin screens) as the administrator."""
         s, c, _ = self.run_program(program, params)
         if "error" in c:
-            raise AnaRemoteError(c["error"].get("code"), c["error"].get("message"), c["error"].get("data"))
+            # The program's code also in .code, as the client gives it (L-082).
+            raise AnaRemoteError(c["error"].get("code"), c["error"].get("message"),
+                                 {"code": c["error"].get("code"), **(c["error"].get("data") or {})})
         self.assertEqual(s, 200, c)
         return c["result"]
 
@@ -8705,7 +8707,9 @@ class TestIdentifiedReceipts(Base):
     def ok(self, program, **params):
         s, c, _ = self.run_program(program, params)
         if "error" in c:
-            raise AnaRemoteError(c["error"].get("code"), c["error"].get("message"), c["error"].get("data"))
+            # The program's code also in .code, as the client gives it (L-082).
+            raise AnaRemoteError(c["error"].get("code"), c["error"].get("message"),
+                                 {"code": c["error"].get("code"), **(c["error"].get("data") or {})})
         self.assertEqual(s, 200, c)
         return c["result"]
 
@@ -9084,6 +9088,7 @@ class TestIdentifiedReceipts(Base):
         with self.assertRaises(AnaRemoteError) as e:
             self.ok("finance.save_card_acquirer", code=code, name="x", bank_account=bank, layout={"columns": {"valor": "Bruto"}})
         self.assertEqual(e.exception.code, "INVALID_PARAMETER")
+        self.assertIn("valor", e.exception.message)
 
     def test_ca_080_04_ten_thousand_receipts_open_fast(self):
         bank = self.bank()

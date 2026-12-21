@@ -15,7 +15,8 @@ CREATE TABLE finance.card_acquirer (
     updated_by   text NOT NULL,
     updated_at   timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX card_acquirer_bank_idx ON finance.card_acquirer (bank_account) WHERE active;
+-- Whole, not partial: the foreign key's check on finance.bank_account uses it (L-026).
+CREATE INDEX card_acquirer_bank_idx ON finance.card_acquirer (bank_account);
 COMMENT ON TABLE finance.card_acquirer IS
     'Spec 080: credenciadora de cartão — conta onde credita e leiaute do arquivo de vendas (só o que difere do padrão)';
 GRANT SELECT, INSERT, UPDATE ON finance.card_acquirer TO ana_exec;
