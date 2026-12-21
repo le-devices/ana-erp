@@ -548,15 +548,16 @@ def indicator_value(data, code, day, doc_total=Decimal(0), depth=0):
     months = int(d.get("months", 12))
     start = _first_of_month(day)
     window_from = _add_months(start, -months)
-    sign = "l.credit - l.debit" if d.get("side", "credit") == "credit" else "l.debit - l.credit"
+    sign = 1 if d.get("side", "credit") == "credit" else -1        # credit - debit, or debit - credit
     prefixes = [str(p) + "%" for p in d.get("account_prefixes", [])]
     exclude = [str(p) + "%" for p in d.get("exclude_prefixes", [])] or ["~none~"]
 
     def total(f, t):
         return fx.dec(ana.sql_value(
-            f"SELECT COALESCE(sum({sign}), 0) FROM finance.journal_line l JOIN finance.journal_entry e ON e.id = l.entry_id "
+            "SELECT COALESCE(sum((l.credit - l.debit) * $5::int), 0) FROM finance.journal_line l "
+            "JOIN finance.journal_entry e ON e.id = l.entry_id "
             "WHERE l.account LIKE ANY($1::text[]) AND NOT l.account LIKE ANY($2::text[]) "
-            "  AND e.entry_date >= $3 AND e.entry_date < $4", prefixes, exclude, f, t))
+            "  AND e.entry_date >= $3 AND e.entry_date < $4", prefixes, exclude, f, t, sign))
     value = total(window_from, start)
     if d.get("start_rule") == "annualize":
         act = ana.sql_value("SELECT activity_start FROM base.company ORDER BY id LIMIT 1")

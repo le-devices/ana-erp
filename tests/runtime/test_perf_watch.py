@@ -98,6 +98,24 @@ class TestCompare(unittest.TestCase):
         hist = [night(2, [], advice=[a])] + [night(d, []) for d in range(3, 9)]
         self.assertEqual(sim.advice_keep(night(9, []), hist), [], "7 nights without it: the issue may close")
 
+    def test_l_078_a_program_checker_finding_that_moved_lines_is_not_new(self):
+        def lint(target, sev="warning"):
+            return {"rule": "lint", "target": target, "severity": sev, "title": target, "category": "performance"}
+        hist = [night(d, [], advice=[lint("tax.engine:530:dynamic_sql"), lint("master.core:12:sql_in_loop")])
+                for d in range(1, 8)]
+        # An edit above it: the same finding on another line, and the target's new format (fingerprint).
+        moved = night(9, [], advice=[lint("tax.engine:556:dynamic_sql"), lint("master.core:sql_in_loop:0123456789abcdef")])
+        self.assertEqual(sim.compare(moved, hist), [])
+        # One more of the same rule in the program is new.
+        more = night(9, [], advice=[lint("tax.engine:dynamic_sql:aaaaaaaaaaaaaaaa"),
+                                    lint("tax.engine:dynamic_sql:bbbbbbbbbbbbbbbb", "serious")])
+        found = sim.compare(more, hist)
+        self.assertEqual([(f["kind"], f["severity"]) for f in found], [("advice", "serious")])
+        self.assertEqual((found[0]["evidence"]["before"], found[0]["evidence"]["after"]), (1, 2))
+        self.assertIn("tax.engine, dynamic_sql (1 a mais", found[0]["title"])
+        # Its issue stays open while the program has the rule (the key is the program and the rule).
+        self.assertIn(found[0]["fingerprint"], sim.advice_keep(moved, hist + [more]))
+
     def test_l_044_checks_of_security_and_data_quality_are_not_performance(self):
         """The daily checks share the advice table (spec 033); the long nights trigger them — no performance issue."""
         checks = [{"rule": "example_secret", "target": "master_key", "severity": "critical", "title": "Chave de exemplo",

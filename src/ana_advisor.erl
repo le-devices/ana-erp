@@ -9,7 +9,7 @@
 -module(ana_advisor).
 -behaviour(gen_server).
 
--export([start_link/0, run/0, upsert/7, upsert/8, list/1, dismiss/3, category/1]).
+-export([start_link/0, run/0, upsert/7, upsert/8, list/1, dismiss/3, category/1, lint_target/4]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 -define(EVERY_MS, 15 * 60 * 1000).
@@ -218,11 +218,20 @@ lint_finding(Name, #{<<"rule">> := Rule, <<"severity">> := Sev, <<"line">> := Li
                                        lists:join(", ", [fmt("~ts (~b → ~b linhas em 6 meses)", [T, N, F]) || {T, N, F} <- Big]),
                                        "."])
             end,
-            {<<"lint">>, fmt("~ts:~b:~ts", [Name, Line, Rule]), Severity,
+            {<<"lint">>, lint_target(Name, Line, Rule, L), Severity,
              fmt("~ts, linha ~b: ~ts", [Name, Line, Msg]), <<Msg/binary, Extra/binary>>,
              maps:get(<<"suggestion">>, L, <<>>), L#{<<"program">> => Name}}
     end;
 lint_finding(_, _, _) -> none.
+
+%% The target of a finding of the program checker: its stable fingerprint (rule and the text of its line), not the line
+%% number — an edit above it would make a "new" finding of the same code and resolve the old one, and a dismissed
+%% finding would come back (L-078). Lint stored before the fingerprint keeps the line.
+-spec lint_target(binary(), integer(), binary(), map()) -> binary().
+lint_target(Name, _Line, Rule, #{<<"fingerprint">> := Fp}) when is_binary(Fp), Fp =/= <<>> ->
+    fmt("~ts:~ts:~ts", [Name, Rule, Fp]);
+lint_target(Name, Line, Rule, _) ->
+    fmt("~ts:~b:~ts", [Name, Line, Rule]).
 
 %% An index the reference check of a foreign key can use (L-026, spec 083 D5): the key's column first and no predicate,
 %% or only `col IS NOT NULL` (true for every row the check looks for). A partial index such as WHERE status = 'x' is
