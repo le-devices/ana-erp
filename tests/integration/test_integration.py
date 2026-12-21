@@ -8897,6 +8897,94 @@ class TestIdentifiedReceipts(Base):
         self.assertEqual(self.receipt(f"id = {rec['id']}")[0]["status"], "posted")
         self.assertEqual(sorted([self.bill_status(b1), self.bill_status(b2)]), ["open", "settled"])
 
+    # ---------------------------------------------------------------- fase 2, etapa 1 (T-080-08): return of boletos
+    def cnab(self, *boletos):
+        """The bank's return file, built at FEBRABAN's positions by the static test's builder."""
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("return_files_builder", os.path.join(REPO, "tests", "runtime", "test_return_files.py"))
+        b = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(b)
+        return b.build(*[b.boleto(*x[:10], **x[10] if len(x) > 10 else {}) for x in boletos])
+
+    def bill_document(self, bill):
+        return self.scalar(f"SELECT document FROM finance.bill WHERE id = {bill}")
+
+    def journal(self, entry, *keys):
+        """(debit, credit) of the entry on the account of each default key."""
+        out = {}
+        for k in keys:
+            s, c, _ = http("POST", "/api/sql", {"sql": "SELECT COALESCE(sum(debit), 0), COALESCE(sum(credit), 0) FROM finance.journal_line "
+                                                       f"WHERE entry_id = {entry} AND account = (SELECT account FROM finance.default_account WHERE key = '{k}')"}, self.token)
+            self.assertEqual(s, 200, c)
+            out[k] = (Decimal(str(c["rows"][0][0])), Decimal(str(c["rows"][0][1])))
+        return out
+
+    def test_ca_080_06_the_return_of_boletos_settles_by_the_document_and_the_credit_clears_the_transit(self):
+        cust = self.customer("Boleto", self.doc())
+        a1, a2 = Decimal("150.00"), Decimal("280.00")
+        b1, b2 = self.bill(cust, a1), self.bill(cust, a2)
+        d1, d2 = self.bill_document(b1), self.bill_document(b2)
+        bank = self.bank()
+        stranger = cpf(f"{SUFFIX[-6:]}950")
+        day = ana_today()
+        paid_on, credit = (day - datetime.timedelta(days=1)).strftime("%d%m%Y"), day.strftime("%d%m%Y")
+        content = self.cnab(
+            ("06", f"9{SUFFIX}1", d1, "1", "0", "", "150.00", "2.50", "150.00", "147.50", {"paid_on": paid_on, "credit": credit}),
+            # Paid late: R$ 3,00 of interest told by the bank — the bill settles by its value, the interest has its account.
+            ("06", f"9{SUFFIX}2", d2, "1", "0", "", "280.00", "2.50", "283.00", "280.50",
+             {"interest": "3.00", "paid_on": paid_on, "credit": credit}),
+            # A boleto nobody here knows: stops with the reason, the rest goes on.
+            ("06", f"9{SUFFIX}3", "XYZ-0", "1", stranger, "Pagador Estranho", "77.00", "2.50", "77.00", "74.50",
+             {"paid_on": paid_on, "credit": credit}))
+        r = self.ok("finance.import_return", bank_account=bank, content=content, file_name="retorno.ret")
+        self.assertEqual((r["payments"], r["new"], r["posted"], r["stopped"]), (3, 3, 2, {"payer_unknown": 1}), r)
+        self.assertEqual((self.bill_status(b1), self.bill_status(b2)), ("settled", "settled"))
+        rs = self.receipt(f"bank_account = '{bank}' AND txn_key LIKE 'boleto:%'")
+        self.assertEqual(sorted((x["status"], x["layer"]) for x in rs),
+                         [("posted", "document"), ("posted", "document"), ("stopped", None)], rs)
+        late = next(x for x in rs if x["bill_ids"] == [b2])
+        self.assertIn(d2, late["explanation"])
+        self.assertEqual(self.journal(late["entry_id"], "bank_fees", "collection_receivable", "customers", "interest_received"), {
+            "bank_fees": (Decimal("2.50"), Decimal("0")), "collection_receivable": (Decimal("280.50"), Decimal("0")),
+            "customers": (Decimal("0"), Decimal("280.00")), "interest_received": (Decimal("0"), Decimal("3.00"))})
+        # Imported again (the same file in the folder twice): nothing new, nothing written.
+        again = self.ok("finance.import_return", bank_account=bank, content=content)
+        self.assertEqual((again["new"], again["posted"]), (0, 0), again)
+        self.assertEqual(len(self.receipt(f"bank_account = '{bank}' AND txn_key LIKE 'boleto:%'")), 3)
+        # The bank's credit: one line with the sum of the nets of the day clears the transit (D bank / C transit).
+        self.pix(bank, (f"L{SUFFIX}CRED", Decimal("428.00"), {}))
+        line = int(self.scalar(f"SELECT id FROM finance.bank_statement_line WHERE dedup_key = 'id:L{SUFFIX}CRED'"))
+        self.assertEqual(self.scalar(f"SELECT rule FROM finance.bank_statement_line WHERE id = {line}"), "collection")
+        self.assertEqual(self.count("finance.receipt", f"payout_line_id = {line}"), 2)
+        self.assertEqual(self.count("finance.receipt", f"line_id = {line}"), 0)            # a movement, not a receipt
+
+    def test_ca_080_06_the_statement_first_then_the_return_file(self):
+        cust = self.customer("Extrato antes", self.doc())
+        b = self.bill(cust, Decimal("90.00"))
+        bank = self.bank()
+        day = ana_today()
+        # The bank's credit arrives first: money of unknown origin, a placeholder receipt stops.
+        self.pix(bank, (f"L{SUFFIX}EARLY", Decimal("88.00"), {}))
+        line = int(self.scalar(f"SELECT id FROM finance.bank_statement_line WHERE dedup_key = 'id:L{SUFFIX}EARLY'"))
+        self.assertEqual(self.count("finance.receipt", f"line_id = {line}"), 1)
+        content = self.cnab(("06", f"8{SUFFIX}1", self.bill_document(b), "1", "0", "", "90.00", "2.00", "90.00", "88.00",
+                             {"paid_on": day.strftime("%d%m%Y"), "credit": day.strftime("%d%m%Y")}))
+        r = self.ok("finance.import_return", bank_account=bank, content=content)
+        self.assertEqual((r["posted"], r["credited"]), (1, 1), r)
+        self.assertEqual(self.bill_status(b), "settled")
+        self.assertEqual(self.scalar(f"SELECT rule FROM finance.bank_statement_line WHERE id = {line}"), "collection")
+        self.assertEqual(self.count("finance.receipt", f"line_id = {line}"), 0)            # the placeholder is gone
+
+    def test_ca_080_06_a_return_dropped_with_the_statements_goes_to_its_own_import(self):
+        cust = self.customer("Pasta", self.doc())
+        b = self.bill(cust, Decimal("60.00"))
+        bank = self.bank()
+        content = self.cnab(("06", f"7{SUFFIX}1", self.bill_document(b), "1", "0", "", "60.00", "0", "60.00", "60.00"))
+        r = self.ok("finance.import_statement", bank_account=bank, content=content, format="auto", file_name="cob.ret")
+        self.assertEqual((r["format"], r["lines"], r["return_file"]["payments"], r["return_file"]["posted"]),
+                         ("cnab240_collection", 0, 1, 1), r)
+        self.assertEqual(self.bill_status(b), "settled")
+
     def test_ca_080_04_ten_thousand_receipts_open_fast(self):
         bank = self.bank()
         self.save(f"test.rec_many_{SUFFIX}", "def main(bank):\n"

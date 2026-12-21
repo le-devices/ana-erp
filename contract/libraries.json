@@ -771,6 +771,7 @@
  },
  "finance.receipt_rules": {
   "errors": [
+   "BILL_NOT_OPEN",
    "RECEIPT_KEY"
   ],
   "functions": {
@@ -866,6 +867,29 @@
    }
   }
  },
+ "finance.return_files": {
+  "errors": [
+   "INVALID_FILE"
+  ],
+  "functions": {
+   "is_collection_return": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "content"
+    ],
+    "varargs": false
+   },
+   "parse_cnab240_collection": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "content"
+    ],
+    "varargs": false
+   }
+  }
+ },
  "finance.statement": {
   "errors": [],
   "functions": {
@@ -873,6 +897,17 @@
     "kwargs": false,
     "optional": [
      "exclude",
+     "only"
+    ],
+    "required": [
+     "bank_account",
+     "user"
+    ],
+    "varargs": false
+   },
+   "collection_payouts": {
+    "kwargs": false,
+    "optional": [
      "only"
     ],
     "required": [

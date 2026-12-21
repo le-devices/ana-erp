@@ -1,6 +1,6 @@
 # 080 — Recebimentos identificados
 
-Situação: fase 1 implementada (PR #63, 05/12/2026); fase 2 (T-080-08..11: arquivo de retorno de boleto e cartão, saídas, seleção em massa, navegação título ↔ recebimento) a fazer.
+Situação: fase 1 implementada (PR #63, 05/12/2026); fase 2 (T-080-08..11: arquivo de retorno de boleto e cartão, saídas, seleção em massa, navegação título ↔ recebimento) em andamento, em etapas (uma PR cada), adiantada em 21/12/2026 enquanto o e-CPF da 072 fase 2 não existe.
 
 ## Problema
 A bancada de conciliação (specs 017 e 038, `finance.reconciliation`) parte
@@ -65,6 +65,12 @@ recalculada ao abrir, levando dezenas de segundos para poucas linhas.
   TED/DOC e depósito usam as mesmas situações e a mesma tela; só muda como o
   pagador é identificado. Pagamentos feitos pela empresa (saídas) usam o mesmo
   registro com o sentido invertido.
+  Detalhe (fase 2, 21/12/2026): o arquivo de retorno do boleto e o arquivo do cartão trazem o pagamento antes do
+  dinheiro, e o banco credita depois — em geral uma linha por dia com a soma dos líquidos. O recebimento identificado
+  baixa o título contra uma conta de trânsito ("boletos liquidados a creditar", "cartões a receber"), com a tarifa
+  em despesa e os juros e o desconto que o banco informou nas contas deles (o título baixa pelo valor dele); o crédito
+  do banco no extrato zera o trânsito, como o repasse do gateway (spec 038). Vale em qualquer ordem: extrato antes
+  ou depois do arquivo. O "seu número" (o documento que a empresa deu à cobrança) identifica o título.
 - **D7 — Registro da execução.** Cada identificação, parada e
   reprocessamento fica no registro da execução (spec 079), ligado ao
   recebimento.
@@ -86,6 +92,9 @@ recalculada ao abrir, levando dezenas de segundos para poucas linhas.
 - **RF-080-07** — Baixa do título com o recebimento como origem, navegável
   nos dois sentidos (spec 035).
 - **RF-080-08** — Pagamentos (saídas) no mesmo modelo.
+- **RF-080-09** — Arquivo de retorno de boletos (CNAB 240 da FEBRABAN, segmentos T e U) e arquivo do cartão:
+  um recebimento por boleto ou venda, baixa pela conta de trânsito, crédito do banco reconhecido no extrato;
+  o retorno deixado onde chegam os extratos (pasta, API do banco) vai para a importação certa pelo conteúdo.
 
 ## Critérios de aceite
 - **CA-080-01** — O mesmo PIX recebido três vezes (webhook repetido e
@@ -98,3 +107,7 @@ recalculada ao abrir, levando dezenas de segundos para poucas linhas.
 - **CA-080-04** — A lista com 10 mil recebimentos abre dentro da meta medida.
 - **CA-080-05** — Cada recebimento mostra como foi identificado ou por que
   parou, e a ação que resolve.
+- **CA-080-06** — Um retorno com três boletos pagos (um em dia, um com juros, um de pagador desconhecido) baixa
+  os dois títulos pelo seu número, com a tarifa e os juros nas contas deles, e para o terceiro com o motivo;
+  importado de novo, não grava nada; o crédito do banco com a soma dos líquidos zera o trânsito, chegue antes ou
+  depois do arquivo.

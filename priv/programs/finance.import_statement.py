@@ -18,7 +18,7 @@ import hashlib
 import re
 from decimal import Decimal, InvalidOperation
 
-from ana_lib.finance import receipt_rules
+from ana_lib.finance import receipt_rules, return_files
 
 PARAMS = {
     "bank_account": {"type": "str", "required": True, "label": "conta bancária", "order": 1,
@@ -51,6 +51,12 @@ def main(bank_account, content=None, format="auto", file_name=None, csv_layout=N
         raise ana.Error("INVALID_PARAMETER", "informe o conteúdo do arquivo")
     if format == "auto":
         format = detect(content)
+    if format in ("auto", "cnab240") and return_files.is_collection_return(content):
+        # Spec 080 fase 2 (T-080-08): a return of boletos dropped where the statements arrive (a folder, the bank's
+        # API) is not a statement — it goes to its own import, by the content.
+        r = ana.call("finance.import_return", bank_account=acc["code"], content=content, file_name=file_name)
+        return {"statement": None, "format": "cnab240_collection", "lines": 0, "duplicates": 0, "closing_balance": None,
+                "reconciled": None, "receipts": None, "return_file": r}
     if format == "lines":
         rows = parse_lines(lines or [])
     elif format == "cnab240":

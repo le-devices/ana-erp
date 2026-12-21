@@ -80,6 +80,60 @@ def own_transfers(user, only=None):
     return n
 
 
+def collection_payouts(bank_account, user, only=None):
+    """Spec 080 fase 2 (T-080-08): the bank's credit of paid boletos — one line with the sum of the nets of one credit
+    date, or one line per boleto — clears "boletos liquidados a creditar": D bank / C transit; the receipts point to the
+    line. Tried in this order, each only when exactly one set fits: all the pending of the line's date; one pending
+    with that net up to the date; consecutive pending (oldest first) up to the date. A placeholder receipt the
+    statement made of that line before the file came (money of unknown origin) is dropped: the line is a movement."""
+    pending = ana.sql("SELECT id, net, credit_date FROM finance.receipt WHERE bank_account = $1 AND status = 'posted' "
+                      "AND net IS NOT NULL AND payout_line_id IS NULL ORDER BY credit_date, id", bank_account)
+    if not pending:
+        return 0
+    lines = ana.sql("SELECT id, bank_account, posted_on, amount, description FROM finance.bank_statement_line "
+                    "WHERE bank_account = $1 AND status = 'open' AND amount > 0 AND posted_on >= $2 "
+                    "AND ($3::bigint[] IS NULL OR id IN (SELECT unnest($3::bigint[]))) ORDER BY posted_on, id FOR UPDATE SKIP LOCKED",
+                    bank_account, min(p["credit_date"] for p in pending), list(only) if only is not None else None)
+    transit = ana.sql_value("SELECT finance.account_for('collection_receivable')")
+    taken, matched, by_receipt = set(), [], []
+    for l in lines:
+        amount = Decimal(l["amount"])
+        free = [p for p in pending if p["id"] not in taken and p["credit_date"] <= l["posted_on"]]
+        same_day = [p for p in free if p["credit_date"] == l["posted_on"]]
+        take = None
+        if same_day and abs(sum(Decimal(p["net"]) for p in same_day) - amount) < CENT:
+            take = same_day
+        else:
+            single = [p for p in free if abs(Decimal(p["net"]) - amount) < CENT]
+            if len(single) == 1:
+                take = single
+            else:
+                total, run = Decimal(0), []
+                for p in free:
+                    total += Decimal(p["net"])
+                    run.append(p)
+                    if abs(total - amount) < CENT:
+                        take = run
+                        break
+                    if total > amount:
+                        break
+        if not take:
+            continue
+        post_line(l, transit, None, f"Crédito de {len(take)} boleto(s) pago(s) — {l['description'] or ''}"[:200], "collection", user)
+        taken.update(p["id"] for p in take)
+        matched.append(l["id"])
+        by_receipt += [[p["id"], l["id"]] for p in take]
+    if by_receipt:
+        ana.sql_exec("UPDATE finance.receipt r SET payout_line_id = x.line, updated_at = now() "
+                     "FROM unnest($1::bigint[], $2::bigint[]) AS x(id, line) WHERE r.id = x.id",
+                     [b[0] for b in by_receipt], [b[1] for b in by_receipt])
+        gone = ana.sql_exec("DELETE FROM finance.receipt WHERE line_id = ANY($1) AND status = 'stopped' "
+                            "AND sources = ARRAY['statement'] AND txn_key LIKE 'line:%'", matched)
+        if gone:
+            ana.log(f"{gone} entrada(s) do extrato eram crédito de boletos, não recebimentos avulsos", "info")
+    return len(matched)
+
+
 def gateway_payouts(bank_account, user, only=None):
     """A payout (money in) equal to the net of the oldest paid charges of one gateway not yet paid out, up to its date:
     D bank / C gateway receivable; the charges point to the line. Two gateways that fit the same line: a person decides."""
