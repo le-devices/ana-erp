@@ -126,5 +126,28 @@ class TestCollectionReturn(unittest.TestCase):
             RF.parse_cnab240_collection(broken)
 
 
+class TestMovementRulesInOnePlace(unittest.TestCase):
+    """L-079: a statement line consumed as a movement (gateway payout, own transfer, bank's credit of boletos) is not a
+    customer's receipt. The rule names live in finance.receipt_rules.MOVEMENT_RULES (what the statement records) and in
+    the trigger finance.receipt_follow_line (what it drops when the line is matched): both lists are the same."""
+
+    def test_l_079_the_trigger_and_the_library_name_the_same_movements(self):
+        import ast
+        import glob
+        import re
+        src = open(os.path.join(PROGRAMS, "finance.receipt_rules.py"), encoding="utf-8").read()
+        rules = next(ast.literal_eval(n.value) for n in ast.parse(src).body
+                     if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) == "MOVEMENT_RULES")
+        last = None
+        for f in sorted(glob.glob(os.path.join(HERE, "..", "..", "priv", "migrations", "*.sql"))):
+            m = re.findall(r"CREATE (?:OR REPLACE )?FUNCTION finance\.receipt_follow_line\(\).*?END \$\$;", open(f, encoding="utf-8").read(), re.S)
+            last = m[-1] if m else last
+        self.assertIsNotNone(last, "gatilho finance.receipt_follow_line não encontrado nas migrações")
+        listed = re.search(r"NEW\.rule IN \(([^)]*)\)", last).group(1)
+        self.assertEqual(sorted(re.findall(r"'([^']+)'", listed)), sorted(rules),
+                         "regra de movimento nova: ponha no gatilho finance.receipt_follow_line (migração nova) e em "
+                         "MOVEMENT_RULES de finance.receipt_rules")
+
+
 if __name__ == "__main__":
     unittest.main()

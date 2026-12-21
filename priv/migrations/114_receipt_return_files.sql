@@ -31,3 +31,29 @@ COMMENT ON COLUMN finance.receipt.net IS
 CREATE INDEX receipt_payout_pending_idx ON finance.receipt (bank_account, credit_date)
     WHERE status = 'posted' AND net IS NOT NULL AND payout_line_id IS NULL;
 CREATE INDEX receipt_payout_line_idx ON finance.receipt (payout_line_id) WHERE payout_line_id IS NOT NULL;
+
+-- The bank's credit of boletos (rule 'collection') is a movement like a gateway payout: the placeholder receipt the
+-- statement made of that line goes away (L-079: the movement rules live here and in finance.receipt_rules.MOVEMENT_RULES,
+-- kept equal by a test).
+CREATE OR REPLACE FUNCTION finance.receipt_follow_line() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE n bigint;
+BEGIN
+    IF NEW.status = 'matched' AND NEW.rule IS NOT NULL
+       AND (NEW.rule IN ('gateway', 'transfer', 'collection') OR NEW.rule LIKE 'rule:%') THEN
+        DELETE FROM finance.receipt WHERE line_id = NEW.id AND sources = ARRAY['statement'] AND status <> 'posted';
+    ELSIF NEW.status = 'matched' THEN
+        UPDATE finance.receipt SET status = 'posted', reason = NULL, entry_id = NEW.entry_id, recheck = false,
+               layer = COALESCE(layer, CASE WHEN NEW.rule IN ('charge', 'document', 'amount_date') THEN NEW.rule ELSE 'manual' END),
+               explanation = CASE WHEN status = 'stopped' OR explanation IS NULL
+                                  THEN 'baixado pela conciliação (' || COALESCE(NEW.rule, 'manual') || ')' ELSE explanation END,
+               updated_at = now()
+         WHERE line_id = NEW.id AND status IN ('stopped', 'identified');
+    ELSIF NEW.status = 'open' AND OLD.status = 'matched' THEN
+        UPDATE finance.receipt SET status = 'stopped', reason = 'payer_unknown', entry_id = NULL, recheck = true,
+               explanation = 'a baixa foi desfeita: identificando de novo', updated_at = now()
+         WHERE line_id = NEW.id AND status = 'posted';
+        GET DIAGNOSTICS n = ROW_COUNT;
+        PERFORM finance.receipts_wake(n);
+    END IF;
+    RETURN NULL;
+END $$;

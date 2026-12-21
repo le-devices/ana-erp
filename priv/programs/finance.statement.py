@@ -85,7 +85,8 @@ def collection_payouts(bank_account, user, only=None):
     date, or one line per boleto — clears "boletos liquidados a creditar": D bank / C transit; the receipts point to the
     line. Tried in this order, each only when exactly one set fits: all the pending of the line's date; one pending
     with that net up to the date; consecutive pending (oldest first) up to the date. A placeholder receipt the
-    statement made of that line before the file came (money of unknown origin) is dropped: the line is a movement."""
+    statement made of that line before the file came (money of unknown origin) is dropped by the line's trigger
+    (finance.receipt_follow_line): the line is a movement."""
     pending = ana.sql("SELECT id, net, credit_date FROM finance.receipt WHERE bank_account = $1 AND status = 'posted' "
                       "AND net IS NOT NULL AND payout_line_id IS NULL ORDER BY credit_date, id", bank_account)
     if not pending:
@@ -127,10 +128,6 @@ def collection_payouts(bank_account, user, only=None):
         ana.sql_exec("UPDATE finance.receipt r SET payout_line_id = x.line, updated_at = now() "
                      "FROM unnest($1::bigint[], $2::bigint[]) AS x(id, line) WHERE r.id = x.id",
                      [b[0] for b in by_receipt], [b[1] for b in by_receipt])
-        gone = ana.sql_exec("DELETE FROM finance.receipt WHERE line_id = ANY($1) AND status = 'stopped' "
-                            "AND sources = ARRAY['statement'] AND txn_key LIKE 'line:%'", matched)
-        if gone:
-            ana.log(f"{gone} entrada(s) do extrato eram crédito de boletos, não recebimentos avulsos", "info")
     return len(matched)
 
 
