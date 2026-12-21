@@ -559,11 +559,28 @@ def compare(current, history):
     #    they are no worsening of performance. A night without the category (before L-044) is read as it was.
     #    "New" is against every night of the baseline, not only the last one (L-070): an advice shows up only on the
     #    nights whose drawn scenarios run its program, so one absent night made the same advice "new" again.
-    had = {(a["rule"], a["target"]) for night in baseline for a in severe_advice(night)}
+    #    The program checker's advice (rule "lint") counts by program and rule (L-078): its target carried the line
+    #    number, so an edit above a finding made it "new"; now it carries a fingerprint, and the change of format
+    #    must not make every one of them new either. A finding is new when its program has more of that rule tonight
+    #    than in any night of the baseline.
+    had = {(a["rule"], a["target"]) for night in baseline for a in severe_advice(night) if a["rule"] != "lint"}
     for a in severe_advice(current):
-        if (a["rule"], a["target"]) not in had:
+        if a["rule"] != "lint" and (a["rule"], a["target"]) not in had:
             finding("advice", f"{a['rule']}:{a['target']}", a["severity"], f"Dica nova: {a['title']}", a,
                     "Veja a dica em Administração → Dicas; ela traz a sugestão.")
+    most = {}
+    for night in baseline:
+        for key, items in lint_counts(night).items():
+            most[key] = max(most.get(key, 0), len(items))
+    for key, items in sorted(lint_counts(current).items()):
+        if len(items) > most.get(key, 0):
+            program, rule = key
+            worst = max(items, key=lambda a: SEVERE.index(a["severity"]))
+            finding("advice", f"lint:{program}:{rule}", worst["severity"],
+                    f"Dica nova: {program}, {rule} ({len(items) - most.get(key, 0)} a mais que nas noites anteriores)",
+                    {"program": program, "lint_rule": rule, "before": most.get(key, 0), "after": len(items),
+                     "findings": [a["title"] for a in items][:20]},
+                    "Veja as dicas do programa em Administração → Dicas; a linha nova está entre as listadas.")
     out, seen = [], set()
     for f in findings:                               # one finding per fingerprint (a plan jump seen by two signals)
         if f["fingerprint"] not in seen:
@@ -658,6 +675,27 @@ def refresh(ev, st, plans):
     return ev
 
 
+def lint_parts(target):
+    """(program, rule) of the target of a program checker's advice: "program:line:rule" (before L-078) or
+    "program:rule:fingerprint"."""
+    parts = target.split(":")
+    if len(parts) < 3:
+        return target, ""
+    return (parts[0], parts[2]) if parts[1].isdigit() else (parts[0], parts[1])
+
+
+def lint_counts(night):
+    out = {}
+    for a in severe_advice(night):
+        if a["rule"] == "lint":
+            out.setdefault(lint_parts(a["target"]), []).append(a)
+    return out
+
+
+def advice_fingerprint(a):
+    return fingerprint("advice", "lint:%s:%s" % lint_parts(a["target"]) if a["rule"] == "lint" else f"{a['rule']}:{a['target']}")
+
+
 def severe_advice(night):
     return [a for a in night.get("advice") or [] if a.get("category", "performance") == "performance"
             and a.get("severity") in SEVERE]
@@ -671,7 +709,7 @@ def advice_keep(current, history):
     one of the last ADVICE_NIGHTS - 1 nights (absent only because no drawn scenario ran its program)."""
     recent = sorted([h for h in history if h.get("at") and h.get("at") < current.get("at", "~")],
                     key=lambda h: h["at"])[-(ADVICE_NIGHTS - 1):]
-    return sorted({fingerprint("advice", f"{a['rule']}:{a['target']}") for n in recent + [current] for a in severe_advice(n)})
+    return sorted({advice_fingerprint(a) for n in recent + [current] for a in severe_advice(n)})
 
 
 def perf_compare(current_file, history_dir, out):

@@ -177,7 +177,7 @@ class TestCleanPrograms(unittest.TestCase):
     """21c6k and 21c6l: the programs the night's watch flagged stay without a warning of the program checker (an
     accepted finding needs its `ana:lint-ok` right above the call, with the reason)."""
     PROGRAMS = ("base.find", "base.save_party", "master.import", "projects.access", "projects.consulting",
-                "projects.finance", "projects.portfolio")
+                "projects.finance", "projects.portfolio", "tax.engine")
 
     def test_no_warning_left(self):
         import ast
@@ -189,6 +189,22 @@ class TestCleanPrograms(unittest.TestCase):
             found = [(x["line"], x["rule"]) for x in ana_runtime.lint_program(ast.parse(src), src)
                      if x.get("severity") in ("warning", "serious", "critical")]
             self.assertEqual(found, [], name)
+
+    def test_issue_160_the_indicator_sum_is_fixed_text_with_the_side_as_a_parameter(self):
+        seen = []
+        real = FAKE.sql_value
+        FAKE.sql_value = lambda sql, *args: seen.append((sql, args)) or Decimal("100")
+        try:
+            for side, sign in (("credit", 1), ("debit", -1)):
+                data = types.SimpleNamespace(indicators={"x": {"kind": "account_sum", "definition": {
+                    "account_prefixes": ["4.1"], "side": side, "months": 12}}})
+                self.assertEqual(ENGINE.indicator_value(data, "x", datetime.date(2026, 12, 21)), Decimal("100"))
+                sql, args = seen[-1]
+                self.assertIn("sum((l.credit - l.debit) * $5::int)", sql)
+                self.assertEqual(args[0], ["4.1%"])
+                self.assertEqual(args[-1], sign, side)
+        finally:
+            FAKE.sql_value = real
 
     def test_save_party_names_only_its_own_columns(self):
         with open(os.path.join(PROGRAMS, "base.save_party.py"), encoding="utf-8") as f:
