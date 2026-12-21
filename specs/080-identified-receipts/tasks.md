@@ -10,7 +10,7 @@ Plano em plan.md (fase 1: T-080-01..07; fase 2: T-080-08..11).
 - [x] T-080-06 Tela "Recebimentos": contadores por situação e motivo que filtram, filtros, lista lida da situação gravada, pagador mascarado para quem não é do financeiro; registro da execução (D5, D7, D8, RF-080-06, CA-080-04)
 - [x] T-080-07 Medição: 10 mil recebimentos na lista dentro da meta; webhook repetido sem escrita; orçamento de escrita (CA-080-04, P15)
 - [x] T-080-08a Arquivo de retorno de boleto (CNAB 240, nosso número e seu número), baixa por trânsito e crédito do banco (D6; etapa 1, PR #163, 21/12/2026, L-079)
-- [x] T-080-08a2 Controles do retorno: baixa registrada por título, trânsito na conferência, desfazer solta o vínculo do crédito (etapa 1b, L-080)
+- [x] T-080-08a2 Controles do retorno: baixa registrada por título, trânsito na conferência, desfazer solta o vínculo do crédito (etapa 1b, PR #164, 21/12/2026, L-080)
 - [ ] T-080-08b Arquivo do cartão (autorização, NSU, taxa, líquido) no mesmo modelo (D6; etapa 2)
 - [ ] T-080-09 Pagamentos feitos pela empresa (saídas) no mesmo registro (RF-080-08)
 - [ ] T-080-10 Seleção em massa com ensaio para casos excepcionais (D4, spec 056)
