@@ -614,6 +614,15 @@
    "payment_term": "text",
    "status": "text not null"
   },
+  "finance.card_acquirer": {
+   "active": "boolean not null",
+   "bank_account": "text not null",
+   "code": "text not null",
+   "layout": "jsonb not null",
+   "name": "text not null",
+   "updated_at": "timestamp with time zone not null",
+   "updated_by": "text not null"
+  },
   "finance.charge": {
    "amount": "numeric(14,2) not null",
    "bill_id": "bigint not null",
@@ -2228,7 +2237,7 @@
    "updated_by": "text not null"
   }
  },
- "migration": "115_receipt_controls",
+ "migration": "116_card_acquirer",
  "values": {
   "analytics.refresh_state.fact_mode": [
    "appended",

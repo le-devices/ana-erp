@@ -111,3 +111,8 @@ recalculada ao abrir, levando dezenas de segundos para poucas linhas.
   os dois títulos pelo seu número, com a tarifa e os juros nas contas deles, e para o terceiro com o motivo;
   importado de novo, não grava nada; o crédito do banco com a soma dos líquidos zera o trânsito, chegue antes ou
   depois do arquivo.
+- **CA-080-07** — O arquivo de vendas da credenciadora, lido pelo leiaute salvo com ela (nomes de coluna próprios),
+  baixa a venda em 3 parcelas pelo pedido, com a taxa na conta dela, e para a venda de pedido desconhecido; a linha
+  cancelada não vira recebimento; importado de novo, não grava nada; o crédito do dia baixa só a parcela do dia, e as
+  outras esperam as datas delas; desfeita a conciliação, a conciliação seguinte a acha de novo; o arquivo deixado com
+  os extratos da conta vai para a importação do cartão.

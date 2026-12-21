@@ -30,7 +30,9 @@ STATUS = {"identified": "identificado", "posted": "lançado", "stopped": "parado
 METHODS = {"pix": "PIX", "boleto": "boleto", "card": "cartão", "transfer": "TED/DOC", "deposit": "depósito", "other": "outro"}
 # Spec 080 fase 2 (T-080-08): what a return file brings before the money settles against a transit account, cleared by
 # the bank's credit in the statement (finance.statement.collection_payouts).
-TRANSIT = {"boleto": "collection_receivable"}
+TRANSIT = {"boleto": "collection_receivable", "card": "card_receivable"}
+# What the bank or the acquirer kept of the payment (paid minus net).
+FEE_ACCOUNT = {"boleto": "bank_fees", "card": "card_fees"}
 LAYERS = {"charge": "cobrança emitida pelo ERP", "payer": "documento do pagador", "document": "documento do título no extrato",
           "amount_date": "valor e data", "manual": "escolha manual"}
 TOLERANCE_DAYS = 3
@@ -55,7 +57,7 @@ def masked(doc):
 
 
 def txn_key(method, end_to_end_id=None, connector=None, charge_ref=None, our_number=None, auth_code=None,
-            bank_account=None, line_key=None):
+            bank_account=None, line_key=None, acquirer=None, sale_id=None, sold_on=None):
     """The transaction's own identity (D1), the strongest one it has."""
     if end_to_end_id:
         return f"pix:{str(end_to_end_id).strip()}"
@@ -64,6 +66,9 @@ def txn_key(method, end_to_end_id=None, connector=None, charge_ref=None, our_num
     if our_number:
         # The bank numbers its boletos per account (agreement): the same "nosso número" in two banks is two boletos.
         return f"boleto:{bank_account}:{str(our_number).strip()}" if bank_account else f"boleto:{str(our_number).strip()}"
+    if acquirer and sale_id and sold_on:
+        # The acquirer's id of the sale (NSU, TID) repeats across days and terminals: with the date, per acquirer.
+        return f"card:{acquirer}:{sold_on:%Y%m%d}:{str(sale_id).strip()}"
     if auth_code:
         return f"card:{str(auth_code).strip()}"
     if line_key and bank_account:
@@ -353,7 +358,7 @@ def _post(verdicts, user):
 
 def _post_transit(verdicts, user):
     """T-080-08: a receipt from a return file, identified, before the bank credits the money: one entry each —
-    D transit account (net) + D bank fees (the bank's fee) / C the bills (with interest, a fee within the tolerance,
+    D transit account (net) + D the bank's or the acquirer's fee / C the bills (with interest, a fee within the tolerance,
     a residual or a customer credit, as any settlement). The bank's credit in the statement clears the transit account
     (finance.statement.collection_payouts). Returns {receipt id: entry}."""
     if not verdicts:
@@ -383,7 +388,7 @@ def _post_transit(verdicts, user):
         interest, discount = Decimal(r["interest"] or 0), Decimal(r["discount"] or 0)
         applied, residuals, _, adjustment, excess = banking.allocate(bills, paid - interest + discount, tol)
         lines = banking.journal_lines(transit, paid, applied, adjustment, excess, "receivable")[1:]
-        head = [(transit, net, Decimal(0))] + ([("@bank_fees", paid - net, Decimal(0))] if paid > net else []) \
+        head = [(transit, net, Decimal(0))] + ([("@" + FEE_ACCOUNT[r["method"]], paid - net, Decimal(0))] if paid > net else []) \
             + ([("@interest_received", Decimal(0), interest)] if interest else []) \
             + ([("@sales_discounts", discount, Decimal(0))] if discount else [])
         jl += [[entry, a, d, c] for a, d, c in head + lines]
@@ -427,7 +432,7 @@ def _log(v, status):
                 object="receipt", key=str(v["id"]))
 
 
-MOVEMENT_RULES = ("gateway", "transfer", "collection")
+MOVEMENT_RULES = ("gateway", "transfer", "collection", "card")
 
 
 def from_lines(line_ids, extra, user, post=True):

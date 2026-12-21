@@ -2611,6 +2611,44 @@
   },
   "writes": true
  },
+ "finance.import_card_file": {
+  "errors": [
+   "LIMIT_EXCEEDED",
+   "NOT_FOUND"
+  ],
+  "headers": {
+   "command": "cartao",
+   "exposed": "yes"
+  },
+  "params": {
+   "acquirer": {
+    "required": true,
+    "type": "str"
+   },
+   "content": {
+    "required": true,
+    "type": "str"
+   },
+   "file_name": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "acquirer",
+    "credited",
+    "file_name",
+    "installments",
+    "new",
+    "other_lines",
+    "posted",
+    "sales",
+    "stopped"
+   ]
+  },
+  "writes": true
+ },
  "finance.import_return": {
   "errors": [
    "INVALID_FORMAT",
@@ -2712,6 +2750,7 @@
   },
   "result": {
    "keys": [
+    "card_file",
     "closing_balance",
     "duplicates",
     "format",
@@ -2770,6 +2809,7 @@
     "choices": [
      "accounts",
      "bank_accounts",
+     "card_acquirers",
      "cost_centers",
      "payment_terms",
      "rules"
@@ -3050,6 +3090,7 @@
   },
   "result": {
    "keys": [
+    "card_credited",
     "collected",
     "linked",
     "payouts",
@@ -3338,6 +3379,46 @@
     "removed",
     "saved",
     "version"
+   ]
+  },
+  "writes": true
+ },
+ "finance.save_card_acquirer": {
+  "errors": [
+   "INVALID_PARAMETER",
+   "NOT_FOUND"
+  ],
+  "headers": {
+   "role": "admin"
+  },
+  "params": {
+   "active": {
+    "default": true,
+    "required": false,
+    "type": "bool"
+   },
+   "bank_account": {
+    "required": true,
+    "type": "str"
+   },
+   "code": {
+    "required": true,
+    "type": "str"
+   },
+   "layout": {
+    "required": false,
+    "type": "dict"
+   },
+   "name": {
+    "required": true,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "bank_account",
+    "code",
+    "layout"
    ]
   },
   "writes": true

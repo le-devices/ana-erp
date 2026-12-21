@@ -835,13 +835,16 @@
    "txn_key": {
     "kwargs": false,
     "optional": [
+     "acquirer",
      "auth_code",
      "bank_account",
      "charge_ref",
      "connector",
      "end_to_end_id",
      "line_key",
-     "our_number"
+     "our_number",
+     "sale_id",
+     "sold_on"
     ],
     "required": [
      "method"
@@ -869,14 +872,41 @@
  },
  "finance.return_files": {
   "errors": [
-   "INVALID_FILE"
+   "INVALID_FILE",
+   "LIMIT_EXCEEDED"
   ],
   "functions": {
+   "card_layout": {
+    "kwargs": false,
+    "optional": [
+     "saved"
+    ],
+    "required": [],
+    "varargs": false
+   },
+   "is_card_file": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "content",
+     "layout"
+    ],
+    "varargs": false
+   },
    "is_collection_return": {
     "kwargs": false,
     "optional": [],
     "required": [
      "content"
+    ],
+    "varargs": false
+   },
+   "parse_card_csv": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "content",
+     "layout"
     ],
     "varargs": false
    },
@@ -897,6 +927,17 @@
     "kwargs": false,
     "optional": [
      "exclude",
+     "only"
+    ],
+    "required": [
+     "bank_account",
+     "user"
+    ],
+    "varargs": false
+   },
+   "card_payouts": {
+    "kwargs": false,
+    "optional": [
      "only"
     ],
     "required": [

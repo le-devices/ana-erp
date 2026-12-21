@@ -5,6 +5,7 @@ the automatic reconciliation of each subledger against the ledger (spec 038) and
 reconciliation (RF-017-07). Checked on the code, with no core."""
 import ast
 import glob
+import json
 import os
 import re
 import unittest
@@ -57,6 +58,40 @@ class TestReceiptControls(unittest.TestCase):
         for source in ("finance.bank_match", "finance.offset", "finance.charge", "finance.receipt_bill"):
             self.assertIn(f"FROM {source}", src)
         self.assertIn("INSERT INTO finance.receipt_bill", read("priv", "programs", "finance.receipt_rules.py"))
+
+
+class TestForeignKeyIndexes(unittest.TestCase):
+    """L-082 (repeat of L-026): a partial index on a foreign key's column cannot serve the key's check — found by the
+    integration battery 35 minutes later; here on the migrations' text, in a second."""
+
+    def test_l_082_a_foreign_key_column_with_only_a_partial_index(self):
+        fks, indexes, dropped = set(), {}, set()
+        for text in migrations():
+            dropped |= set(re.findall(r"ALTER TABLE ([\w.]+) DROP CONSTRAINT (?:IF EXISTS )?(\w+_fkey)\b", text))
+            for table, body in re.findall(r"CREATE TABLE (?:IF NOT EXISTS )?([\w.]+) \((.*?)\n\);", text, re.S):
+                for col in re.findall(r"^\s+(\w+)\s+[^\n]*?\bREFERENCES\b", body, re.M):
+                    fks.add((table, col))
+                # Primary keys and unique constraints are indexes too (their first column).
+                for col in re.findall(r"^\s+(\w+)\s+[^\n]*?\b(?:PRIMARY KEY|UNIQUE)\b", body, re.M):
+                    indexes.setdefault((table, col), set()).add(True)
+                for cols in re.findall(r"(?:PRIMARY KEY|UNIQUE)\s*\(([^)]*)\)", body):
+                    indexes.setdefault((table, cols.split(",")[0].strip()), set()).add(True)
+            for table, cols in re.findall(r"ALTER TABLE ([\w.]+)[^;]*?ADD (?:CONSTRAINT \w+ )?(?:PRIMARY KEY|UNIQUE)\s*\(([^)]*)\)", text, re.S):
+                indexes.setdefault((table, cols.split(",")[0].strip()), set()).add(True)
+            for table, col in re.findall(r"ALTER TABLE ([\w.]+)[^;]*?ADD COLUMN (\w+) [^,;]*?\bREFERENCES\b", text, re.S):
+                fks.add((table, col))
+            for table, cols, rest in re.findall(r"CREATE (?:UNIQUE )?INDEX (?:IF NOT EXISTS )?\w+ ON ([\w.]+)"
+                                                r"(?: USING \w+)? \(([^)]*)\)([^;]*);", text):
+                first = cols.split(",")[0].strip().split(" ")[0]
+                where = re.search(r"WHERE (.*)", rest, re.S)
+                usable = not where or where.group(1).strip() == f"{first} IS NOT NULL"
+                indexes.setdefault((table, first), set()).add(usable)
+        with open(os.path.join(ROOT, "tests", "fixtures", "fk_without_index.json"), encoding="utf-8") as f:
+            listed = {k.split(" -> ")[0] for k in json.load(f)["references"]}
+        fks = {(t, c) for t, c in fks if (t, f"{t.split('.')[-1]}_{c}_fkey") not in dropped}   # the default name
+        partial_only = sorted(f"{t}.{c}" for (t, c) in fks if indexes.get((t, c)) == {False} and f"{t}.{c}" not in listed)
+        self.assertEqual(partial_only, [], "coluna de chave estrangeira só com índice parcial: a conferência da chave não o "
+                                           "usa — crie o índice inteiro (L-026)")
 
 
 if __name__ == "__main__":
