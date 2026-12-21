@@ -7,7 +7,10 @@ completes the same record and writes nothing when nothing changed (P15). Identif
 3. the bill's document in the statement text, with the same amount;
 4. amount and date within the tolerance.
 What is not identified stops with a reason of a closed list (D2), and the screen offers the action that resolves it.
-Posting uses the same settlement as the reconciliation (finance.banking.settle_lines): no second way of settling."""
+Posting uses the same settlement as the reconciliation (finance.banking.settle_lines): no second way of settling.
+Fase 2 (T-080-09, RF-080-08): the money the company pays is the same record with direction 'out' — the payer_* columns
+hold who received it (the payee), the bills are the payable ones, and a payment that gives back a receipt marked as
+returned settles against that receipt's own line."""
 
 import datetime
 from decimal import Decimal
@@ -17,7 +20,7 @@ from ana_lib.finance import banking
 
 FIELDS = ["method", "txn_key", "occurred_at", "amount", "bank_account", "payer_document", "payer_name", "payer_bank",
           "end_to_end_id", "charge_ref", "our_number", "auth_code", "source", "line_id", "charge_id",
-          "reference", "fee", "net", "credit_date", "interest", "discount"]
+          "reference", "fee", "net", "credit_date", "interest", "discount", "direction"]
 REASONS = {
     "payer_unknown": "pagador não encontrado",
     "customer_blocked": "cliente bloqueado",
@@ -26,6 +29,9 @@ REASONS = {
     "amount_differs": "valor diferente do título",
     "already_paid": "título já pago",
 }
+# The same closed list, in the words of a payment made by the company (direction 'out').
+REASONS_OUT = {**REASONS, "payer_unknown": "favorecido não encontrado", "no_bill": "nenhum título a pagar em aberto"}
+KIND = {"in": "receivable", "out": "payable"}
 STATUS = {"identified": "identificado", "posted": "lançado", "stopped": "parado", "returned": "devolvido"}
 METHODS = {"pix": "PIX", "boleto": "boleto", "card": "cartão", "transfer": "TED/DOC", "deposit": "depósito", "other": "outro"}
 # Spec 080 fase 2 (T-080-08): what a return file brings before the money settles against a transit account, cleared by
@@ -34,8 +40,12 @@ TRANSIT = {"boleto": "collection_receivable", "card": "card_receivable"}
 # What the bank or the acquirer kept of the payment (paid minus net).
 FEE_ACCOUNT = {"boleto": "bank_fees", "card": "card_fees"}
 LAYERS = {"charge": "cobrança emitida pelo ERP", "payer": "documento do pagador", "document": "documento do título no extrato",
-          "amount_date": "valor e data", "manual": "escolha manual"}
+          "amount_date": "valor e data", "manual": "escolha manual", "refund": "devolução de um recebimento"}
 TOLERANCE_DAYS = 3
+
+
+def reason_text(direction, reason):
+    return (REASONS_OUT if direction == "out" else REASONS)[reason]
 
 
 def doc_key(d):
@@ -57,8 +67,12 @@ def masked(doc):
 
 
 def txn_key(method, end_to_end_id=None, connector=None, charge_ref=None, our_number=None, auth_code=None,
-            bank_account=None, line_key=None, acquirer=None, sale_id=None, sold_on=None):
+            bank_account=None, line_key=None, acquirer=None, sale_id=None, sold_on=None, direction="in"):
     """The transaction's own identity (D1), the strongest one it has."""
+    if end_to_end_id and direction == "out":
+        # A PIX between two accounts of the company has one end-to-end id and two sides: the money that left is not
+        # the money that came in.
+        return f"out:pix:{str(end_to_end_id).strip()}"
     if end_to_end_id:
         return f"pix:{str(end_to_end_id).strip()}"
     if charge_ref and connector:
@@ -91,20 +105,22 @@ def record(items, recheck=False):
             v = it.get(f)
             if f == "payer_document":
                 v = doc_key(v)
+            elif f == "direction":
+                v = v or "in"
             cols[f].append(v)
     ana.sql_exec(
         "INSERT INTO finance.receipt AS r (method, txn_key, occurred_at, amount, bank_account, payer_document, payer_name, "
         "  payer_bank, end_to_end_id, charge_ref, our_number, auth_code, sources, line_id, charge_id, reference, fee, net, "
-        "  credit_date, interest, discount, status, reason, explanation, recheck) "
+        "  credit_date, interest, discount, direction, status, reason, explanation, recheck) "
         "SELECT x.method, x.txn_key, x.occurred_at, x.amount, x.bank_account, x.payer_document, left(x.payer_name, 200), "
         "  left(x.payer_bank, 100), x.e2e, x.charge_ref, x.our_number, x.auth, ARRAY[x.source], x.line_id, x.charge_id, "
-        "  left(x.reference, 60), x.fee, x.net, x.credit_date, x.interest, x.discount, 'stopped', 'payer_unknown', "
-        "  'aguardando identificação', $22::boolean "
+        "  left(x.reference, 60), x.fee, x.net, x.credit_date, x.interest, x.discount, x.direction, 'stopped', "
+        "  'payer_unknown', 'aguardando identificação', $23::boolean "
         "FROM unnest($1::text[], $2::text[], $3::timestamptz[], $4::numeric[], $5::text[], $6::text[], $7::text[], $8::text[], "
         "  $9::text[], $10::text[], $11::text[], $12::text[], $13::text[], $14::bigint[], $15::bigint[], $16::text[], "
-        "  $17::numeric[], $18::numeric[], $19::date[], $20::numeric[], $21::numeric[]) "
+        "  $17::numeric[], $18::numeric[], $19::date[], $20::numeric[], $21::numeric[], $22::text[]) "
         "  AS x(method, txn_key, occurred_at, amount, bank_account, payer_document, payer_name, payer_bank, e2e, charge_ref, "
-        "       our_number, auth, source, line_id, charge_id, reference, fee, net, credit_date, interest, discount) "
+        "       our_number, auth, source, line_id, charge_id, reference, fee, net, credit_date, interest, discount, direction) "
         "ON CONFLICT (txn_key) DO UPDATE SET "
         "  payer_document = COALESCE(r.payer_document, EXCLUDED.payer_document), "
         "  payer_name = COALESCE(r.payer_name, EXCLUDED.payer_name), payer_bank = COALESCE(r.payer_bank, EXCLUDED.payer_bank), "
@@ -137,14 +153,83 @@ def record(items, recheck=False):
         "SELECT id, txn_key FROM finance.receipt WHERE txn_key = ANY($1)", sorted({k for k in cols["txn_key"]}))}
 
 
-def _bills_open_of(parties):
+def _bills_open_of(parties, kind):
+    """The open bills of these parties, by party. The kind is a literal in each query (L-008): the partial indexes of
+    the open bills to receive and to pay serve it."""
     if not parties:
         return {}
+    if kind == "receivable":
+        rows = ana.sql("SELECT id, party_id, document, amount, due_date FROM finance.bill "
+                       "WHERE kind = 'receivable' AND status = 'open' AND party_id = ANY($1)", sorted(parties))
+    else:
+        rows = ana.sql("SELECT id, party_id, document, amount, due_date FROM finance.bill "
+                       "WHERE kind = 'payable' AND status = 'open' AND party_id = ANY($1)", sorted(parties))
     out = {}
-    for b in ana.sql("SELECT id, party_id, document, amount, due_date FROM finance.bill "
-                     "WHERE kind = 'receivable' AND status = 'open' AND party_id = ANY($1)", sorted(parties)):
+    for b in rows:
         out.setdefault(b["party_id"], []).append(b)
     return out
+
+
+def _context(rs, direction):
+    """What the layers need to decide the receipts of one direction, read in sets (never receipt by receipt)."""
+    kind = KIND[direction]
+    # Layer 1: the charge (by its external id, or the charge already linked).
+    charges = {}
+    refs = sorted({r["charge_ref"] for r in rs if r["charge_ref"]})
+    cids = sorted({r["charge_id"] for r in rs if r["charge_id"]})
+    if direction == "in" and (refs or cids):
+        for c in ana.sql("SELECT c.id, c.external_id, c.bill_id, c.status, b.status AS bill_status, b.party_id "
+                         "FROM finance.charge c JOIN finance.bill b ON b.id = c.bill_id "
+                         "WHERE c.external_id = ANY($1) OR c.id = ANY($2)", refs, cids):
+            charges[("id", c["id"])] = c
+            charges[("ref", c["external_id"])] = c
+    # Layer 2: the document of who paid (or was paid) → the party (own record or a link; each direction has its own
+    # links: who pays for a customer is not who receives for a supplier).
+    docs = sorted({r["payer_document"] for r in rs if r["payer_document"]})
+    by_doc = {}
+    if docs:
+        for p in ana.sql("SELECT finance.doc_key(tax_id) AS doc, id, name FROM base.party "
+                         "WHERE finance.doc_key(tax_id) = ANY($1) AND active", docs):
+            by_doc[p["doc"]] = (p["id"], p["name"], "cadastro")
+        links = ana.sql("SELECT l.payer_document AS doc, p.id, p.name FROM finance.payer_link l "
+                        "JOIN base.party p ON p.id = l.party_id WHERE l.payer_document = ANY($1)", docs) if direction == "in" else \
+            ana.sql("SELECT l.payee_document AS doc, p.id, p.name FROM finance.payee_link l "
+                    "JOIN base.party p ON p.id = l.party_id WHERE l.payee_document = ANY($1)", docs)
+        for p in links:
+            by_doc.setdefault(p["doc"], (p["id"], p["name"], "associação"))
+    # Layer 1b: the document the company gave the charge ("seu número" of the boleto), when the return file brings it —
+    # the bill with that document, open, whatever the amount (a boleto paid late carries interest).
+    refs = sorted({r["reference"] for r in rs if r["reference"]}) if direction == "in" else []
+    by_ref = {}
+    if refs:
+        for b in ana.sql("SELECT b.id, b.party_id, b.document, b.amount, b.due_date, p.name FROM finance.bill b "
+                         "JOIN base.party p ON p.id = b.party_id "
+                         "WHERE b.kind = 'receivable' AND b.status = 'open' AND b.document = ANY($1)", refs):
+            by_ref.setdefault(b["document"], []).append(b)
+    parties = ({v[0] for v in by_doc.values()} | {c["party_id"] for c in charges.values()}
+               | {b["party_id"] for bs in by_ref.values() for b in bs})
+    # A credit block (spec 031) stops selling to a customer; it never stops recognizing what the company already paid.
+    blocked = {b["party_id"] for b in ana.sql(
+        "SELECT DISTINCT party_id FROM finance.credit_block WHERE released_at IS NULL AND (until IS NULL OR until >= current_date) "
+        "AND party_id = ANY($1)", sorted(parties))} if parties and direction == "in" else set()
+    # Layers 3 and 4 for the receipts without a payer: open bills with the same amount.
+    amounts = sorted({r["amount"] for r in rs if not (r["payer_document"] and r["payer_document"] in by_doc)})
+    same_amount = {}
+    if amounts:
+        for b in ana.sql("SELECT b.id, b.party_id, b.document, b.amount, b.due_date, p.name FROM finance.bill b "
+                         "JOIN base.party p ON p.id = b.party_id "
+                         "WHERE b.kind = $2 AND b.status = 'open' AND b.amount = ANY($1::numeric[])", amounts, kind):
+            same_amount.setdefault(b["amount"], []).append(b)
+    # What was received and marked "returned", still open in the statement: the payment that gives it back.
+    returned = {}
+    if direction == "out":
+        for x in ana.sql("SELECT r.id, r.amount, r.payer_document, r.party_id, p.name, l.posted_on FROM finance.receipt r "
+                         "JOIN finance.bank_statement_line l ON l.id = r.line_id LEFT JOIN base.party p ON p.id = r.party_id "
+                         "WHERE r.status = 'returned' AND r.direction = 'in' AND l.status = 'open' AND r.amount = ANY($1::numeric[]) "
+                         "ORDER BY l.posted_on, r.id", sorted({r["amount"] for r in rs})):
+            returned.setdefault(x["amount"], []).append(x)
+    return {"charges": charges, "by_doc": by_doc, "by_ref": by_ref, "blocked": blocked, "same_amount": same_amount,
+            "open_of": _bills_open_of(parties, kind), "returned": returned}
 
 
 def identify(ids, user, post=True):
@@ -152,7 +237,8 @@ def identify(ids, user, post=True):
     have a statement line. Returns {"identified", "posted", "stopped": {reason: n}, "receipts": [...]}."""
     rs = ana.sql(
         "SELECT r.id, r.amount, r.occurred_at, r.payer_document, r.payer_name, r.charge_ref, r.charge_id, r.line_id, r.status, "
-        "  r.bank_account, r.method, r.reference, r.fee, r.net, r.interest, r.discount, r.sources, l.description, "
+        "  r.bank_account, r.method, r.reference, r.fee, r.net, r.interest, r.discount, r.sources, r.direction, "
+        "  l.description, "
         "  l.document AS line_document, "
         "  l.status AS line_status, "
         "  l.posted_on, l.bank_account AS line_account "
@@ -162,63 +248,24 @@ def identify(ids, user, post=True):
     if not rs:
         return {"identified": 0, "posted": 0, "stopped": {}, "receipts": []}
     tol = Decimal(banking.policy()["tolerance"])
-    # Layer 1: the charge (by its external id, or the charge already linked).
-    charges = {}
-    refs = sorted({r["charge_ref"] for r in rs if r["charge_ref"]})
-    cids = sorted({r["charge_id"] for r in rs if r["charge_id"]})
-    if refs or cids:
-        for c in ana.sql("SELECT c.id, c.external_id, c.bill_id, c.status, b.status AS bill_status, b.party_id "
-                         "FROM finance.charge c JOIN finance.bill b ON b.id = c.bill_id "
-                         "WHERE c.external_id = ANY($1) OR c.id = ANY($2)", refs, cids):
-            charges[("id", c["id"])] = c
-            charges[("ref", c["external_id"])] = c
-    # Layer 2: the payer's document → customer (own record or a link).
-    docs = sorted({r["payer_document"] for r in rs if r["payer_document"]})
-    by_doc = {}
-    if docs:
-        for p in ana.sql("SELECT finance.doc_key(tax_id) AS doc, id, name FROM base.party "
-                         "WHERE finance.doc_key(tax_id) = ANY($1) AND active", docs):
-            by_doc[p["doc"]] = (p["id"], p["name"], "cadastro")
-        for p in ana.sql("SELECT l.payer_document AS doc, p.id, p.name FROM finance.payer_link l "
-                         "JOIN base.party p ON p.id = l.party_id WHERE l.payer_document = ANY($1)", docs):
-            by_doc.setdefault(p["doc"], (p["id"], p["name"], "associação"))
-    # Layer 1b: the document the company gave the charge ("seu número" of the boleto), when the return file brings it —
-    # the bill with that document, open, whatever the amount (a boleto paid late carries interest).
-    refs = sorted({r["reference"] for r in rs if r["reference"]})
-    by_ref = {}
-    if refs:
-        for b in ana.sql("SELECT b.id, b.party_id, b.document, b.amount, b.due_date, p.name FROM finance.bill b "
-                         "JOIN base.party p ON p.id = b.party_id "
-                         "WHERE b.kind = 'receivable' AND b.status = 'open' AND b.document = ANY($1)", refs):
-            by_ref.setdefault(b["document"], []).append(b)
-    parties = ({v[0] for v in by_doc.values()} | {c["party_id"] for c in charges.values()}
-               | {b["party_id"] for bs in by_ref.values() for b in bs})
-    blocked = {b["party_id"] for b in ana.sql(
-        "SELECT DISTINCT party_id FROM finance.credit_block WHERE released_at IS NULL AND (until IS NULL OR until >= current_date) "
-        "AND party_id = ANY($1)", sorted(parties))} if parties else set()
-    open_of = _bills_open_of(parties)
-    # Layers 3 and 4 for the receipts without a payer: open bills with the same amount.
-    amounts = sorted({r["amount"] for r in rs if not (r["payer_document"] and r["payer_document"] in by_doc)})
-    same_amount = {}
-    if amounts:
-        for b in ana.sql("SELECT b.id, b.party_id, b.document, b.amount, b.due_date, p.name FROM finance.bill b "
-                         "JOIN base.party p ON p.id = b.party_id "
-                         "WHERE b.kind = 'receivable' AND b.status = 'open' AND b.amount = ANY($1::numeric[])", amounts):
-            same_amount.setdefault(b["amount"], []).append(b)
+    ctx = {d: _context([r for r in rs if r["direction"] == d], d) for d in sorted({r["direction"] for r in rs})}
     names = {}
-    used = set()
+    used, given_back = set(), set()
     out, updates = [], []
     for r in rs:
         day = r["posted_on"] or r["occurred_at"].date()
-        verdict = _decide(r, day, charges, by_doc, blocked, open_of, same_amount, used, tol, by_ref)
+        c = ctx[r["direction"]]
+        verdict = _refund(r, day, c, given_back) or _decide(r, day, c["charges"], c["by_doc"], c["blocked"], c["open_of"],
+                                                            c["same_amount"], used, tol, c["by_ref"])
         if verdict["status"] == "identified":
-            used.update(verdict["bill_ids"])
+            used.update(verdict.get("bill_ids") or [])
         if verdict.get("party_name"):
             names[verdict.get("party_id")] = verdict["party_name"]
         out.append({**verdict, "id": r["id"], "row": r})
-    posted = _post([v for v in out if v["status"] == "identified" and v["row"]["line_id"] and v["row"]["line_status"] == "open"],
-                   user) if post else {}
+    ready = [v for v in out if v["status"] == "identified" and v["row"]["line_id"] and v["row"]["line_status"] == "open"]
+    posted = _post([v for v in ready if v["layer"] != "refund"], user) if post else {}
     if post:
+        posted.update(_post_refunds([v for v in ready if v["layer"] == "refund"], user))
         # A return file's receipt has no statement line yet: settled against the transit account (T-080-08).
         posted.update(_post_transit([v for v in out if v["status"] == "identified" and not v["row"]["line_id"]
                                      and v["row"]["method"] in TRANSIT and "return_file" in (v["row"]["sources"] or [])],
@@ -249,8 +296,30 @@ def identify(ids, user, post=True):
             "receipts": [{"id": u[0], "status": u[1], "reason": u[2]} for u in updates]}
 
 
+def _refund(r, day, c, given_back):
+    """T-080-09: the money the company gives back — a receipt marked "returned" (D2) whose line is still open, with the
+    same amount and the same person; without the payee's document, only when nothing else has this amount."""
+    if r["direction"] != "out":
+        return None
+    doc = r["payer_document"]
+    party = c["by_doc"].get(doc, (None,))[0] if doc else None
+    free = [x for x in c["returned"].get(r["amount"], []) if x["id"] not in given_back and x["posted_on"] <= day]
+    if doc:
+        free = [x for x in free if x["payer_document"] == doc or (party and x["party_id"] == party)]
+    elif len(free) != 1 or c["same_amount"].get(r["amount"]):
+        return None
+    if not free:
+        return None
+    given_back.add(free[0]["id"])
+    return {"status": "identified", "layer": "refund", "party_id": free[0]["party_id"], "party_name": free[0]["name"],
+            "refund_of": free[0]["id"],
+            "explanation": f"devolução do recebimento de {free[0]['posted_on']:%d/%m/%Y} marcado como devolvido"
+                           + (f" ({free[0]['name']})" if free[0]["name"] else "")}
+
+
 def _decide(r, day, charges, by_doc, blocked, open_of, same_amount, used, tol, by_ref=None):
     amount = Decimal(r["amount"])
+    out = r["direction"] == "out"
     # 1. The charge issued by the ERP: certain, even when another customer paid the same amount that day (CA-080-03).
     c = charges.get(("id", r["charge_id"])) or charges.get(("ref", r["charge_ref"]))
     if c:
@@ -292,9 +361,9 @@ def _decide(r, day, charges, by_doc, blocked, open_of, same_amount, used, tol, b
         if bills:
             return {"status": "stopped", "reason": "amount_differs", "layer": "payer", "party_id": party, "party_name": name,
                     "bill_ids": [b["id"] for b in sorted(bills, key=lambda b: (b["due_date"], b["id"]))[:10]],
-                    "explanation": f"{why}: nenhum título em aberto com R$ {amount:.2f} ({len(bills)} em aberto com outros valores)"}
+                    "explanation": f"{why}: nenhum título {'a pagar ' if out else ''}em aberto com R$ {amount:.2f} ({len(bills)} em aberto com outros valores)"}
         return {"status": "stopped", "reason": "no_bill", "layer": "payer", "party_id": party, "party_name": name,
-                "explanation": f"{why}: o cliente não tem título em aberto"}
+                "explanation": f"{why}: " + ("não há título a pagar em aberto" if out else "o cliente não tem título em aberto")}
     # 3. The bill's document in the statement text, with the same amount.
     cands = [b for b in same_amount.get(r["amount"], []) if b["id"] not in used]
     text = f"{r.get('description') or ''} {r.get('line_document') or ''}".lower()
@@ -307,8 +376,11 @@ def _decide(r, day, charges, by_doc, blocked, open_of, same_amount, used, tol, b
                 "bill_ids": [b["id"]], "explanation": f"pelo documento {b['document']} no histórico do extrato, com o mesmo valor"}
     # 4. Amount and date.
     near = [b for b in cands if abs((b["due_date"] - day).days) <= TOLERANCE_DAYS]
-    who = f"pagador {masked(doc)} não cadastrado" if doc else "pagador sem documento"
-    if len(near) == 1 and not doc:
+    whom = "favorecido" if out else "pagador"
+    who = f"{whom} {masked(doc)} não cadastrado" if doc else f"{whom} sem documento"
+    # What comes in without a bill is rare; what goes out without one is not (salaries, taxes, withdrawals): a payment
+    # is never settled by amount and date alone — the bill is offered, the person confirms with one click.
+    if len(near) == 1 and not doc and not out:
         b = near[0]
         if b["party_id"] in blocked:
             return _blocked(b["party_id"], "amount_date", b["name"])
@@ -316,11 +388,12 @@ def _decide(r, day, charges, by_doc, blocked, open_of, same_amount, used, tol, b
                 "bill_ids": [b["id"]], "explanation": f"pelo valor e pela data: único título de R$ {amount:.2f} vencendo perto de {day:%d/%m/%Y}"}
     if near:
         near.sort(key=lambda b: (abs((b["due_date"] - day).days), b["id"]))
-        return {"status": "stopped", "reason": "payer_unknown" if doc else "ambiguous", "layer": "amount_date",
+        return {"status": "stopped", "reason": "ambiguous" if not doc and len(near) > 1 else "payer_unknown",
+                "layer": "amount_date",
                 "bill_ids": [b["id"] for b in near[:10]],
                 "explanation": f"{who}; {len(near)} título(s) com este valor e vencimento próximo — confira e escolha"}
     return {"status": "stopped", "reason": "payer_unknown",
-            "explanation": f"{who}; nenhum título em aberto com R$ {amount:.2f} perto de {day:%d/%m/%Y}"}
+            "explanation": f"{who}; nenhum título {'a pagar ' if out else ''}em aberto com R$ {amount:.2f} perto de {day:%d/%m/%Y}"}
 
 
 def _blocked(party, layer, name=None):
@@ -353,6 +426,41 @@ def _post(verdicts, user):
     charges = [v["charge_id"] for v in verdicts if v.get("charge_id") and v["id"] in done]
     if charges:
         ana.sql_exec("UPDATE finance.charge SET status = 'paid', paid_at = now() WHERE id = ANY($1) AND status = 'issued'", charges)
+    return done
+
+
+def _post_refunds(verdicts, user):
+    """T-080-09: the payment gives back a receipt marked "returned": one entry — D the account the money came into /
+    C the account it left — and both statement lines are reconciled with it (as an own transfer). Returns
+    {receipt id: entry}; a pair another path took meanwhile stays for the next identification."""
+    if not verdicts:
+        return {}
+    back = {x["id"]: x for x in ana.sql(
+        "SELECT r.id, l.id AS line, l.amount, a.account FROM finance.receipt r JOIN finance.bank_statement_line l ON l.id = r.line_id "
+        "JOIN finance.bank_account a ON a.code = l.bank_account "
+        "WHERE r.id = ANY($1) AND r.status = 'returned' AND l.status = 'open' ORDER BY l.id FOR UPDATE OF l",
+        [v["refund_of"] for v in verdicts])}
+    paid = {x["id"]: x for x in ana.sql(
+        "SELECT l.id, l.posted_on, a.account FROM finance.bank_statement_line l JOIN finance.bank_account a ON a.code = l.bank_account "
+        "WHERE l.id = ANY($1) AND l.status = 'open' ORDER BY l.id FOR UPDATE OF l", [v["row"]["line_id"] for v in verdicts])}
+    pairs = [(v, back[v["refund_of"]], paid[v["row"]["line_id"]]) for v in verdicts
+             if v["refund_of"] in back and v["row"]["line_id"] in paid]
+    if not pairs:
+        return {}
+    entries = {e["document"]: e["id"] for e in ana.sql(
+        "INSERT INTO finance.journal_entry (entry_date, memo, document, created_by) "
+        "SELECT d, m, doc, $4 FROM unnest($1::date[], $2::text[], $3::text[]) AS x(d, m, doc) RETURNING id, document",
+        [o["posted_on"] for _, _, o in pairs], [f"Pagamento — {v['explanation']}"[:200] for v, _, _ in pairs],
+        [f"DEVR-{i['line']}-{o['id']}" for _, i, o in pairs], user)}
+    done, jl, lines = {}, [], []
+    for v, i, o in pairs:
+        entry = done[v["id"]] = entries[f"DEVR-{i['line']}-{o['id']}"]
+        jl += [[entry, i["account"], i["amount"], 0], [entry, o["account"], 0, i["amount"]]]
+        lines += [(i["line"], entry), (o["id"], entry)]
+    ana.sql_batch("INSERT INTO finance.journal_line (entry_id, account, debit, credit) VALUES ($1, $2, $3, $4)", jl)
+    ana.sql_exec("UPDATE finance.bank_statement_line l SET status = 'matched', entry_id = x.entry, matched_by = $3, "
+                 "matched_at = now(), rule = 'refund' FROM unnest($1::bigint[], $2::bigint[]) AS x(id, entry) WHERE l.id = x.id",
+                 [x[0] for x in lines], [x[1] for x in lines], user)
     return done
 
 
@@ -422,34 +530,37 @@ def _post_transit(verdicts, user):
 def _log(v, status):
     """D7: every identification and stop in the execution's log (spec 079), about the receipt."""
     r = v["row"]
+    noun = "Pagamento" if r["direction"] == "out" else "Recebimento"
     what = f"R$ {Decimal(r['amount']):.2f} de {r['occurred_at']:%d/%m/%Y %H:%M} ({METHODS.get(r['method'], r['method'])})"
     if status == "posted":
-        ana.log(f"Recebimento {what} lançado — {v['explanation']}", "success", object="receipt", key=str(v["id"]))
+        ana.log(f"{noun} {what} lançado — {v['explanation']}", "success", object="receipt", key=str(v["id"]))
     elif status == "identified":
-        ana.log(f"Recebimento {what} identificado — {v['explanation']}", "info", object="receipt", key=str(v["id"]))
+        ana.log(f"{noun} {what} identificado — {v['explanation']}", "info", object="receipt", key=str(v["id"]))
     else:
-        ana.log(f"Recebimento {what} parado: {REASONS[v['reason']]} — {v['explanation']}", "warning",
+        ana.log(f"{noun} {what} parado: {reason_text(r['direction'], v['reason'])} — {v['explanation']}", "warning",
                 object="receipt", key=str(v["id"]))
 
 
 MOVEMENT_RULES = ("gateway", "transfer", "collection", "card")
 
 
-def from_lines(line_ids, extra, user, post=True):
-    """The money that came in on these statement lines becomes receipts (RF-080-01), after the reconciliation took what
+def from_lines(line_ids, extra, user, post=True, direction="in"):
+    """The money that came in (or, with direction 'out', that the company paid) on these statement lines becomes receipts (RF-080-01), after the reconciliation took what
     is a movement (gateway payout, own transfer, posting rule): the payer and the transaction's identifiers come from
-    `extra` {line_id: {payer_document, payer_name, payer_bank, end_to_end_id, method, time}}. Lines already settled by a
+    `extra` {line_id: {payer_document, payer_name, payer_bank, end_to_end_id, method, time}} — of a payment, who received
+    it: {payee_document, payee_name, payee_bank} (the payer there is the company itself). Lines already settled by a
     bill become posted receipts; the open ones are identified now."""
     if not line_ids:
         return {"receipts": 0}
     lines = ana.sql("SELECT id, bank_account, posted_on, amount, description, document, dedup_key, status, rule, entry_id "
-                    "FROM finance.bank_statement_line WHERE id = ANY($1) AND amount > 0", sorted(set(line_ids)))
+                    "FROM finance.bank_statement_line WHERE id = ANY($1) AND (amount > 0) = $2", sorted(set(line_ids)), direction == "in")
+    who = "payer" if direction == "in" else "payee"
     # A movement line (gateway payout, own transfer, posting rule) is not a receipt — except the money of a PIX whose
     # receipt the gateway already created (same end-to-end id): the line completes that receipt (one per transaction).
     movement = {l["id"] for l in lines if l["status"] == "matched"
                 and (l["rule"] in MOVEMENT_RULES or (l["rule"] or "").startswith("rule:"))}
     e2e = sorted({f"pix:{str((extra.get(i) or {}).get('end_to_end_id')).strip()}" for i in movement
-                  if (extra.get(i) or {}).get("end_to_end_id")})
+                  if (extra.get(i) or {}).get("end_to_end_id")}) if direction == "in" else []
     known = {r["txn_key"] for r in ana.sql("SELECT txn_key FROM finance.receipt WHERE txn_key = ANY($1)", e2e)} if e2e else set()
     items = []
     for l in lines:
@@ -462,10 +573,10 @@ def from_lines(line_ids, extra, user, post=True):
                     else datetime.datetime.combine(l["posted_on"], datetime.time(0, 0)))
         items.append({"method": x.get("method") or ("pix" if x.get("end_to_end_id") else "other"),
                       "txn_key": txn_key(None, end_to_end_id=x.get("end_to_end_id"), bank_account=l["bank_account"],
-                                         line_key=l["dedup_key"]),
-                      "occurred_at": occurred, "amount": l["amount"], "bank_account": l["bank_account"],
-                      "payer_document": x.get("payer_document"), "payer_name": x.get("payer_name"),
-                      "payer_bank": x.get("payer_bank"), "end_to_end_id": x.get("end_to_end_id"),
+                                         line_key=l["dedup_key"], direction=direction),
+                      "occurred_at": occurred, "amount": abs(l["amount"]), "bank_account": l["bank_account"], "direction": direction,
+                      "payer_document": x.get(who + "_document"), "payer_name": x.get(who + "_name"),
+                      "payer_bank": x.get(who + "_bank"), "end_to_end_id": x.get("end_to_end_id"),
                       "charge_ref": x.get("charge_ref"), "source": "statement", "line_id": l["id"], "_line": l})
     # Bounded work inside the import (robustness): a statement of 100 thousand lines is recorded at once and identified
     # by the core's worker in batches, never in the request that brought it.
@@ -487,7 +598,7 @@ def from_lines(line_ids, extra, user, post=True):
     open_keys = {ids[i["txn_key"]]: i["_line"] for i in items if i["_line"]["status"] == "open"}
     via_gateway = ana.sql("SELECT r.id, r.charge_id FROM finance.receipt r JOIN finance.charge c ON c.id = r.charge_id "
                           "WHERE r.id = ANY($1) AND r.status = 'posted' AND c.net IS NOT NULL AND c.payout_line_id IS NULL "
-                          "FOR UPDATE OF c", sorted(open_keys)) if open_keys else []
+                          "FOR UPDATE OF c", sorted(open_keys)) if open_keys and direction == "in" else []
     if via_gateway:
         from ana_lib.finance import statement
         gateway = ana.sql_value("SELECT finance.account_for('gateway_receivable')")
@@ -499,7 +610,7 @@ def from_lines(line_ids, extra, user, post=True):
     if background:
         ana.sql_exec("UPDATE finance.receipt SET recheck = true WHERE id = ANY($1) AND status = 'stopped' AND NOT recheck", open_ids)
         ana.sql_value("SELECT pg_notify('ana_wake', 'receipts')")          # delivered after the COMMIT
-        ana.log(f"{len(open_ids)} recebimento(s) registrado(s); a identificação continua em segundo plano", "info")
+        ana.log(f"{len(open_ids)} {'recebimento' if direction == 'in' else 'pagamento'}(s) registrado(s); a identificação continua em segundo plano", "info")
         return {"receipts": len(items), "already_posted": len(settled), "identified": 0, "posted": 0, "stopped": {},
                 "queued": len(open_ids)}
     result = identify(open_ids, user, post=post) if open_ids else {"identified": 0, "posted": 0, "stopped": {}}

@@ -743,6 +743,12 @@
    "party_id": "integer not null",
    "term": "text not null"
   },
+  "finance.payee_link": {
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "party_id": "integer not null",
+   "payee_document": "text not null"
+  },
   "finance.payer_link": {
    "created_at": "timestamp with time zone not null",
    "created_by": "text not null",
@@ -2237,7 +2243,7 @@
    "updated_by": "text not null"
   }
  },
- "migration": "116_card_acquirer",
+ "migration": "117_payments_made",
  "values": {
   "analytics.refresh_state.fact_mode": [
    "appended",
@@ -2621,7 +2627,8 @@
    "charge",
    "document",
    "manual",
-   "payer"
+   "payer",
+   "refund"
   ],
   "finance.receipt.method": [
    "boleto",

@@ -786,6 +786,7 @@
    "from_lines": {
     "kwargs": false,
     "optional": [
+     "direction",
      "post"
     ],
     "required": [
@@ -822,6 +823,15 @@
     "required": [],
     "varargs": false
    },
+   "reason_text": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "direction",
+     "reason"
+    ],
+    "varargs": false
+   },
    "record": {
     "kwargs": false,
     "optional": [
@@ -840,6 +850,7 @@
      "bank_account",
      "charge_ref",
      "connector",
+     "direction",
      "end_to_end_id",
      "line_key",
      "our_number",
