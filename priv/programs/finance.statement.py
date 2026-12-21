@@ -80,58 +80,86 @@ def own_transfers(user, only=None):
     return n
 
 
-def collection_payouts(bank_account, user, only=None):
-    """Spec 080 fase 2 (T-080-08): the bank's credit of paid boletos — one line with the sum of the nets of one credit
-    date, or one line per boleto — clears "boletos liquidados a creditar": D bank / C transit; the receipts point to the
-    line. Tried in this order, each only when exactly one set fits: all the pending of the line's date; one pending
-    with that net up to the date; consecutive pending (oldest first) up to the date. A placeholder receipt the
-    statement made of that line before the file came (money of unknown origin) is dropped by the line's trigger
-    (finance.receipt_follow_line): the line is a movement."""
-    # Only what settled against the transit account (posted by the file, not by a statement line): the same set the
-    # reconciliation of "boletos liquidados a creditar" counts (finance.reconciliation).
-    pending = ana.sql("SELECT id, net, credit_date FROM finance.receipt WHERE bank_account = $1 AND status = 'posted' "
-                      "AND net IS NOT NULL AND payout_line_id IS NULL AND method = 'boleto' AND line_id IS NULL "
-                      "AND entry_id IS NOT NULL ORDER BY credit_date, id", bank_account)
-    if not pending:
-        return 0
+def _fit(line, free):
+    """Which pending credits one statement line is: all of the line's date (the usual daily credit), else exactly one
+    with that net up to the date, else the oldest ones in a row. None when nothing fits."""
+    amount = Decimal(line["amount"])
+    same_day = [p for p in free if p["credit_date"] == line["posted_on"]]
+    if same_day and abs(sum(Decimal(p["net"]) for p in same_day) - amount) < CENT:
+        return same_day
+    single = [p for p in free if abs(Decimal(p["net"]) - amount) < CENT]
+    if len(single) == 1:
+        return single
+    total, run = Decimal(0), []
+    for p in free:
+        total += Decimal(p["net"])
+        run.append(p)
+        if abs(total - amount) < CENT:
+            return run
+        if total > amount:
+            return None
+    return None
+
+
+def _credit_lines(bank_account, pending, only, transit_key, rule, what, user):
+    """Posts each statement line that is the credit of some pending items (D bank / C transit) and returns
+    [(item, line id)]."""
     lines = ana.sql("SELECT id, bank_account, posted_on, amount, description FROM finance.bank_statement_line "
                     "WHERE bank_account = $1 AND status = 'open' AND amount > 0 AND posted_on >= $2 "
                     "AND ($3::bigint[] IS NULL OR id IN (SELECT unnest($3::bigint[]))) ORDER BY posted_on, id FOR UPDATE SKIP LOCKED",
                     bank_account, min(p["credit_date"] for p in pending), list(only) if only is not None else None)
-    transit = ana.sql_value("SELECT finance.account_for('collection_receivable')")
-    taken, matched, by_receipt = set(), [], []
+    transit = ana.sql_value("SELECT finance.account_for($1)", transit_key)
+    taken, out = set(), []
     for l in lines:
-        amount = Decimal(l["amount"])
-        free = [p for p in pending if p["id"] not in taken and p["credit_date"] <= l["posted_on"]]
-        same_day = [p for p in free if p["credit_date"] == l["posted_on"]]
-        take = None
-        if same_day and abs(sum(Decimal(p["net"]) for p in same_day) - amount) < CENT:
-            take = same_day
-        else:
-            single = [p for p in free if abs(Decimal(p["net"]) - amount) < CENT]
-            if len(single) == 1:
-                take = single
-            else:
-                total, run = Decimal(0), []
-                for p in free:
-                    total += Decimal(p["net"])
-                    run.append(p)
-                    if abs(total - amount) < CENT:
-                        take = run
-                        break
-                    if total > amount:
-                        break
+        free = [p for p in pending if p["key"] not in taken and p["credit_date"] <= l["posted_on"]]
+        take = _fit(l, free)
         if not take:
             continue
-        post_line(l, transit, None, f"Crédito de {len(take)} boleto(s) pago(s) — {l['description'] or ''}"[:200], "collection", user)
-        taken.update(p["id"] for p in take)
-        matched.append(l["id"])
-        by_receipt += [[p["id"], l["id"]] for p in take]
-    if by_receipt:
+        post_line(l, transit, None, f"Crédito de {len(take)} {what} — {l['description'] or ''}"[:200], rule, user)
+        taken.update(p["key"] for p in take)
+        out += [(p, l["id"]) for p in take]
+    return out
+
+
+def collection_payouts(bank_account, user, only=None):
+    """Spec 080 fase 2 (T-080-08): the bank's credit of paid boletos — one line with the sum of the nets of one credit
+    date, or one line per boleto — clears "boletos liquidados a creditar": D bank / C transit; the receipts point to the
+    line. A placeholder receipt the statement made of that line before the file came (money of unknown origin) is
+    dropped by the line's trigger (finance.receipt_follow_line): the line is a movement."""
+    # Only what settled against the transit account (posted by the file, not by a statement line): the same set the
+    # reconciliation of "boletos liquidados a creditar" counts (finance.reconciliation).
+    pending = ana.sql("SELECT id AS key, net, credit_date FROM finance.receipt WHERE bank_account = $1 AND status = 'posted' "
+                      "AND net IS NOT NULL AND payout_line_id IS NULL AND method = 'boleto' AND line_id IS NULL "
+                      "AND entry_id IS NOT NULL ORDER BY credit_date, id", bank_account)
+    if not pending:
+        return 0
+    done = _credit_lines(bank_account, pending, only, "collection_receivable", "collection", "boleto(s) pago(s)", user)
+    if done:
         ana.sql_exec("UPDATE finance.receipt r SET payout_line_id = x.line, updated_at = now() "
                      "FROM unnest($1::bigint[], $2::bigint[]) AS x(id, line) WHERE r.id = x.id",
-                     [b[0] for b in by_receipt], [b[1] for b in by_receipt])
-    return len(matched)
+                     [p["key"] for p, _ in done], [lid for _, lid in done])
+    return len({lid for _, lid in done})
+
+
+def card_payouts(bank_account, user, only=None):
+    """Spec 080 fase 2 (T-080-08b): the acquirer's credit of card sales — usually one line per day with the sum of the
+    installments due that day — clears "cartões a receber": D bank / C transit; each installment points to the line.
+    The same set the reconciliation of "cartões a receber" counts: installments of posted receipts not yet credited."""
+    pending = ana.sql("SELECT c.receipt_id, c.installment, c.net, c.credit_date FROM finance.receipt_credit c "
+                      "JOIN finance.receipt r ON r.id = c.receipt_id "
+                      "WHERE r.bank_account = $1 AND r.status = 'posted' AND r.entry_id IS NOT NULL AND c.payout_line_id IS NULL "
+                      "ORDER BY c.credit_date, c.receipt_id, c.installment", bank_account)
+    if not pending:
+        return 0
+    for p in pending:
+        p["key"] = (p["receipt_id"], p["installment"])
+    done = _credit_lines(bank_account, pending, only, "card_receivable", "card", "parcela(s) de cartão", user)
+    if done:
+        ana.sql_exec("UPDATE finance.receipt_credit c SET payout_line_id = x.line "
+                     "FROM unnest($1::bigint[], $2::smallint[], $3::bigint[]) AS x(receipt, installment, line) "
+                     "WHERE c.receipt_id = x.receipt AND c.installment = x.installment",
+                     [p["receipt_id"] for p, _ in done], [p["installment"] for p, _ in done], [lid for _, lid in done])
+    return len({lid for _, lid in done})
 
 
 def gateway_payouts(bank_account, user, only=None):

@@ -57,6 +57,15 @@ def main(bank_account, content=None, format="auto", file_name=None, csv_layout=N
         r = ana.call("finance.import_return", bank_account=acc["code"], content=content, file_name=file_name)
         return {"statement": None, "format": "cnab240_collection", "lines": 0, "duplicates": 0, "closing_balance": None,
                 "reconciled": None, "receipts": None, "return_file": r}
+    if format in ("auto", "csv") and content:
+        # Etapa 2 (T-080-08b): the acquirer's file of card sales dropped with the statements of the account it credits
+        # goes to its own import, recognized by the header of the acquirer's layout.
+        for a in ana.sql("SELECT code, layout FROM finance.card_acquirer WHERE bank_account = $1 AND active ORDER BY code",
+                         acc["code"]):
+            if return_files.is_card_file(content, return_files.card_layout(a["layout"])):
+                r = ana.call("finance.import_card_file", acquirer=a["code"], content=content, file_name=file_name)
+                return {"statement": None, "format": "card_sales", "lines": 0, "duplicates": 0, "closing_balance": None,
+                        "reconciled": None, "receipts": None, "card_file": r}
     if format == "lines":
         rows = parse_lines(lines or [])
     elif format == "cnab240":

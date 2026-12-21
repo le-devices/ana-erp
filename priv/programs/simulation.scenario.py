@@ -89,6 +89,9 @@ def setup(state, s, r):
         lambda: run("admin", "supply.save_supplier_item", {"product": goods[0], "supplier": s["supplier"]["id"], "price": "20",
                                                             "lead_time_days": 3, "preferred": True}),
         run("admin", "supply.settings", {"limit_kind": "group", "limit_target": "sim_aprovadores"}),
+        # Spec 080 fase 2 (T-080-08b): the card acquirer the sales paid by card come from (the same for every run).
+        run("admin", "finance.save_card_acquirer", {"code": CARD_ACQUIRER, "name": "Credenciadora da simulação",
+                                                     "bank_account": "CAIXA"}),
         # D12: a customer blocked for credit, for the seller's mistake of selling to it
         run("admin", "base.save_party", {"name": f"Cliente Bloqueado Simulado {tag}", "state": "SP"}, "blocked"),
         lambda: run("admin", "finance.credit_block", {"customer": s["blocked"]["id"], "action": "block",
@@ -126,10 +129,14 @@ def venda(state, s, r):
         steps += [lambda: run("almoxarife", "logistics.register_return", {"customer": u["customer"], "order": n(),
                                                                            "items": [{"product": lines[0]["product"], "quantity": 1}],
                                                                            "reason": "simulação: cliente devolveu"})]
-    if r.random() < 0.25:
+    paid_by = r.random()
+    if paid_by < 0.25:
         # Spec 080 fase 2 (T-080-08): paid by boleto — the bank's return file settles the bill, then the bank's credit
         # of the net clears the transit account.
         steps += [lambda: pay_boleto(f"ORD-{n()}"), lambda: boleto_credit(f"ORD-{n()}")]
+    elif paid_by < 0.40:
+        # T-080-08b: paid by card — the acquirer's file settles the bill, then its credit clears "cartões a receber".
+        steps += [lambda: pay_card(f"ORD-{n()}"), lambda: card_credit(f"ORD-{n()}")]
     else:
         steps += [lambda: pay_doc(f"ORD-{n()}")]
     return steps
@@ -179,6 +186,42 @@ def boleto_credit(doc):
     if not net:
         return None
     return run("financeiro", "finance.import_statement", statement([(f"CRED COBRANCA {doc}", net)]))
+
+
+CARD_ACQUIRER = "SIMULACAO"
+CARD_FEE = Decimal("0.03")
+
+
+def card_sales(bills, day):
+    """The acquirer's export of the day (default layout): each bill paid at once by card, credited the same day."""
+    money = lambda v: f"{Decimal(v):.2f}".replace(".", ",")                       # noqa: E731
+    date = day.strftime("%d/%m/%Y")
+    rows = ["NSU;Autorização;Data da venda;Parcela;Valor bruto;Taxa;Valor líquido;Data prevista;Pedido;Status;Bandeira"]
+    for b in bills:
+        gross = Decimal(b["amount"])
+        fee = (gross * CARD_FEE).quantize(Decimal("0.01"))
+        rows.append(f"{b['id']};A{b['id']};{date};1/1;{money(gross)};{money(fee)};{money(gross - fee)};{date};{b['document']};"
+                    "Aprovada;Visa")
+    return "\n".join(rows) + "\n"
+
+
+def pay_card(doc):
+    bills = ana.sql("SELECT id, document, amount FROM finance.bill WHERE status = 'open' AND kind = 'receivable' "
+                    "AND (document = $1 OR document LIKE $1 || '/%') ORDER BY id", doc)
+    if not bills:
+        return None
+    return run("financeiro", "finance.import_card_file",
+               {"acquirer": CARD_ACQUIRER, "content": card_sales(bills, datetime.date.today()), "file_name": f"{doc}.csv"})
+
+
+def card_credit(doc):
+    """The acquirer credits the day's installments in one line: found by the date, it clears the transit."""
+    net = ana.sql_value("SELECT sum(c.net) FROM finance.receipt_credit c JOIN finance.receipt r ON r.id = c.receipt_id "
+                        "WHERE r.bank_account = 'CAIXA' AND r.status = 'posted' AND c.payout_line_id IS NULL "
+                        "AND (r.reference = $1 OR r.reference LIKE $1 || '/%')", doc)
+    if not net:
+        return None
+    return run("financeiro", "finance.import_statement", statement([(f"CRED CARTAO {doc}", net)]))
 
 
 def pay_doc(doc, twice=False):

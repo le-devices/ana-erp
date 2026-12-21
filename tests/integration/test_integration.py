@@ -9010,6 +9010,81 @@ class TestIdentifiedReceipts(Base):
                          ("cnab240_collection", 0, 1, 1), r)
         self.assertEqual(self.bill_status(b), "settled")
 
+    # ---------------------------------------------------------------- fase 2, etapa 2 (T-080-08b): the card acquirer's file
+    def acquirer(self, bank, layout=None):
+        type(self).seq += 1
+        code = f"C{SUFFIX}{self.seq:03d}"
+        self.ok("finance.save_card_acquirer", code=code, name=f"Credenciadora {code}", bank_account=bank, layout=layout)
+        return code
+
+    def card_controls(self):
+        items = self.ok("finance.reconciliations")["items"]
+        return Decimal(str(items["card_receivable"])), self.ok("finance.reconciliations", key="customers")["settled_without_record"]
+
+    def test_ca_080_07_card_sales_in_installments_settle_the_bill_and_each_credit_clears_its_installment(self):
+        cust = self.customer("Cartão", self.doc())
+        b = self.bill(cust, Decimal("300.00"))
+        doc = self.bill_document(b)
+        bank = self.bank()
+        # The acquirer's own export: its column names, saved once with it (only what differs from the default).
+        code = self.acquirer(bank, {"columns": {"sale_id": "Código da venda", "sold_on": "Data", "gross": "Bruto",
+                                                "fee": "Tarifa", "net": "Líquido", "credit_date": "Pagamento previsto",
+                                                "status": "Situação"}})
+        day = ana_today()
+        d = [(day + datetime.timedelta(days=30 * i)).strftime("%d/%m/%Y") for i in range(3)]
+        content = ("Código da venda;Data;Parcela;Bruto;Tarifa;Líquido;Pagamento previsto;Pedido;Situação\n"
+                   + "".join(f"{SUFFIX}1;{day:%d/%m/%Y};{i + 1}/3;100,00;3,00;97,00;{d[i]};{doc};Aprovada\n" for i in range(3))
+                   + f"{SUFFIX}2;{day:%d/%m/%Y};1/1;77,00;2,31;74,69;{d[0]};XYZ-{SUFFIX};Aprovada\n"
+                   + f"{SUFFIX}3;{day:%d/%m/%Y};1/1;40,00;1,20;38,80;{d[0]};;Cancelada\n")
+        before = self.card_controls()
+        r = self.ok("finance.import_card_file", acquirer=code, content=content, file_name="vendas.csv")
+        self.assertEqual((r["sales"], r["installments"], r["new"], r["posted"], r["other_lines"]),
+                         (2, 4, 2, 1, {"Cancelada": 1}), r)
+        self.assertEqual(sum(r["stopped"].values()), 1, r)
+        self.assertEqual(self.bill_status(b), "settled")
+        rec = self.receipt(f"bill_ids = ARRAY[{b}]::bigint[] AND method = 'card'")
+        self.assertEqual((len(rec), rec[0]["status"], rec[0]["layer"]), (1, "posted", "document"), rec)
+        self.assertEqual(self.journal(rec[0]["entry_id"], "card_receivable", "card_fees", "customers"), {
+            "card_receivable": (Decimal("291.00"), Decimal("0")), "card_fees": (Decimal("9.00"), Decimal("0")),
+            "customers": (Decimal("0"), Decimal("300.00"))})
+        self.assertEqual(self.count("finance.receipt_credit", f"receipt_id = {rec[0]['id']}"), 3)
+        self.assertEqual(self.card_controls(), before)
+        # Imported again: nothing new.
+        again = self.ok("finance.import_card_file", acquirer=code, content=content)
+        self.assertEqual((again["new"], again["posted"], again["installments"]), (0, 0, 4), again)
+        self.assertEqual(self.count("finance.receipt_credit", f"receipt_id = {rec[0]['id']}"), 3)
+        # The acquirer credits today's installment: it clears that one, the other two wait for their dates.
+        self.pix(bank, (f"L{SUFFIX}CARD", Decimal("97.00"), {}))
+        line = int(self.scalar(f"SELECT id FROM finance.bank_statement_line WHERE dedup_key = 'id:L{SUFFIX}CARD'"))
+        self.assertEqual(self.scalar(f"SELECT rule FROM finance.bank_statement_line WHERE id = {line}"), "card")
+        self.assertEqual([tuple(x) for x in self.rows(f"SELECT installment, payout_line_id IS NOT NULL FROM finance.receipt_credit "
+                                                      f"WHERE receipt_id = {rec[0]['id']} ORDER BY installment")],
+                         [(1, True), (2, False), (3, False)])
+        self.assertEqual(self.count("finance.receipt", f"line_id = {line}"), 0)            # a movement, not a receipt
+        self.assertEqual(self.card_controls(), before)
+        # Undone and reconciled again (L-080): the installment waits and is found again.
+        self.ok("finance.unmatch_statement_line", line=line, reason="teste: conciliação desfeita")
+        self.assertEqual(self.count("finance.receipt_credit", f"payout_line_id = {line}"), 0)
+        self.ok("finance.reconcile", bank_account=bank)
+        self.assertEqual(self.count("finance.receipt_credit", f"payout_line_id = {line}"), 1)
+        self.assertEqual(self.card_controls(), before)
+
+    def test_ca_080_07_a_card_file_dropped_with_the_statements_goes_to_its_own_import(self):
+        cust = self.customer("Cartão pasta", self.doc())
+        b = self.bill(cust, Decimal("45.00"))
+        bank = self.bank()
+        code = self.acquirer(bank)
+        day = ana_today().strftime("%d/%m/%Y")
+        content = ("NSU;Autorização;Data da venda;Parcela;Valor bruto;Taxa;Valor líquido;Data prevista;Pedido;Status;Bandeira\n"
+                   f"{SUFFIX}9;X1;{day};1;45,00;1,35;43,65;{day};{self.bill_document(b)};Aprovada;Visa\n")
+        r = self.ok("finance.import_statement", bank_account=bank, content=content, format="auto", file_name="cartao.csv")
+        self.assertEqual((r["format"], r["lines"], r["card_file"]["acquirer"], r["card_file"]["posted"]), ("card_sales", 0, code, 1), r)
+        self.assertEqual(self.bill_status(b), "settled")
+        # A mistake in the layout is refused when saved, not when the file comes.
+        with self.assertRaises(AnaRemoteError) as e:
+            self.ok("finance.save_card_acquirer", code=code, name="x", bank_account=bank, layout={"columns": {"valor": "Bruto"}})
+        self.assertEqual(e.exception.code, "INVALID_PARAMETER")
+
     def test_ca_080_04_ten_thousand_receipts_open_fast(self):
         bank = self.bank()
         self.save(f"test.rec_many_{SUFFIX}", "def main(bank):\n"

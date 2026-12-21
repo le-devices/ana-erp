@@ -1,12 +1,12 @@
 # ana:description Opções para campos de escolha do financeiro
 # ana:kind program
 # ana:menu no
-"""Lookup for forms: [{"value", "label"}]. kind: cost_centers | accounts | rules | bank_accounts | connectors."""
+"""Lookup for forms: [{"value", "label"}]. kind: cost_centers | accounts | rules | bank_accounts | payment_terms | card_acquirers."""
 
 from ana_lib.master import core  # spec 040: the single lookup of master records
 
 PARAMS = {
-    "kind": {"type": "str", "required": True, "label": "tipo", "choices": ["cost_centers", "accounts", "rules", "bank_accounts", "payment_terms"]},
+    "kind": {"type": "str", "required": True, "label": "tipo", "choices": ["cost_centers", "accounts", "rules", "bank_accounts", "payment_terms", "card_acquirers"]},
 }
 
 
@@ -25,5 +25,8 @@ def main(kind):
         return core.options("payment_term")
     if kind == "bank_accounts":
         return core.options("bank_account")
+    if kind == "card_acquirers":
+        rows = ana.sql("SELECT code, name, bank_account FROM finance.card_acquirer WHERE active ORDER BY code")
+        return [{"value": r["code"], "label": f"{r['code']} — {r['name']} (credita em {r['bank_account']})"} for r in rows]
     rows = ana.sql("SELECT code, name FROM finance.allocation_rule WHERE active ORDER BY code")
     return [{"value": r["code"], "label": f"{r['code']} — {r['name']}"} for r in rows]

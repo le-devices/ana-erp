@@ -127,6 +127,64 @@ class TestCollectionReturn(unittest.TestCase):
             RF.parse_cnab240_collection(broken)
 
 
+def card_csv(rows, header="NSU;Autorização;Data da venda;Parcela;Valor bruto;Taxa;Valor líquido;Data prevista;Pedido;Status;Bandeira"):
+    """The acquirer's export with the default layout's columns."""
+    return "\n".join([header] + [";".join(r) for r in rows]) + "\n"
+
+
+class TestCardFile(unittest.TestCase):
+    """Etapa 2 (T-080-08b): the acquirer's file of card sales, read by the layout saved with the acquirer."""
+
+    def test_installments_of_one_sale_are_one_sale_with_one_credit_each(self):
+        content = card_csv([
+            ["000123", "A1B2", "21/12/2026 14:03", "1/3", "100,00", "3,00", "97,00", "20/01/2027", "ORD-7", "Aprovada", "Visa"],
+            ["000123", "A1B2", "21/12/2026 14:03", "2/3", "100,00", "3,00", "97,00", "19/02/2027", "ORD-7", "Aprovada", "Visa"],
+            ["000123", "A1B2", "21/12/2026 14:03", "3/3", "100,00", "3,00", "97,00", "21/03/2027", "ORD-7", "Aprovada", "Visa"],
+            ["000124", "C3D4", "21/12/2026", "1", "1.050,00", "", "1.018,50", "22/12/2026", "", "Aprovada", "Master"],
+            ["000125", "E5F6", "21/12/2026", "1", "40,00", "1,20", "38,80", "22/12/2026", "", "Cancelada", "Elo"]])
+        sales, others = RF.parse_card_csv(content, None)
+        self.assertEqual(others, {"Cancelada": 1})
+        a, b = sorted(sales, key=lambda x: x["sale_id"])
+        self.assertEqual((a["sale_id"], a["auth_code"], a["reference"], a["sold_on"]), ("123", "A1B2", "ORD-7", datetime.date(2026, 12, 21)))
+        self.assertEqual((a["gross"], a["fee"], a["net"], a["credit_date"]), (Decimal("300"), Decimal("9"), Decimal("291"),
+                                                                             datetime.date(2027, 1, 20)))
+        self.assertEqual([(c["installment"], c["net"]) for c in a["credits"]], [(1, Decimal("97")), (2, Decimal("97")), (3, Decimal("97"))])
+        # No fee column filled: the fee is gross minus net; thousands separator read.
+        self.assertEqual((b["gross"], b["fee"], b["net"], b["reference"]), (Decimal("1050"), Decimal("31.50"), Decimal("1018.50"), None))
+
+    def test_an_acquirers_own_header_and_positions(self):
+        layout = {"delimiter": ",", "decimal": ".", "date_format": "%Y-%m-%d",
+                  "columns": {"sale_id": "Codigo da Venda", "sold_on": 0, "gross": "Bruto", "net": "Liquido",
+                              "credit_date": "Pagamento", "fee": "MDR", "reference": "Pedido Loja"}}
+        content = "Data,Codigo da Venda,Bruto,MDR,Liquido,Pagamento,Pedido Loja\n2026-12-21,X9,50.00,1.50,48.50,2026-12-22,ORD-9\n"
+        self.assertTrue(RF.is_card_file(content, RF.card_layout(layout)))
+        self.assertFalse(RF.is_card_file(content, RF.card_layout(None)))
+        sales, _ = RF.parse_card_csv(content, layout)
+        self.assertEqual([(x["sale_id"], x["net"], x["reference"], x["sold_on"]) for x in sales],
+                         [("X9", Decimal("48.50"), "ORD-9", datetime.date(2026, 12, 21))])
+
+    def test_a_statement_csv_is_not_a_card_file_and_a_broken_line_says_where(self):
+        self.assertFalse(RF.is_card_file("data;histórico;valor\n21/12/2026;PIX;10,00\n", RF.card_layout(None)))
+        with self.assertRaises(_Error) as e:
+            RF.parse_card_csv(card_csv([["1", "", "21/12/2026", "1", "10,00", "1,00", "8,00", "22/12/2026", "", "", ""]]), None)
+        self.assertIn("linha 2", str(e.exception))
+        with self.assertRaises(_Error) as e:
+            RF.parse_card_csv(card_csv([["1", "", "21/12/2026", "1", "10,00", "1,00", "9,00", "22/12/2026", "", "", ""]] * 2), None)
+        self.assertIn("duas vezes", str(e.exception))
+        with self.assertRaises(_Error) as e:
+            RF.parse_card_csv("Venda;Valor\n1;2\n", None)
+        self.assertEqual(e.exception.code, "INVALID_FILE")
+
+    def test_the_acquirers_form_lists_every_field_of_the_layout(self):
+        import ast
+        with open(os.path.join(PROGRAMS, "finance.save_card_acquirer.py"), encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        params = next(ast.literal_eval(n.value) for n in tree.body
+                      if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) == "PARAMS")
+        listed = params["layout"]["help"].split("Campos: ")[1]
+        self.assertEqual([x.strip() for x in listed.split(",")], list(RF.CARD_FIELDS))
+
+
 class TestMovementRulesInOnePlace(unittest.TestCase):
     """L-079: a statement line consumed as a movement (gateway payout, own transfer, bank's credit of boletos) is not a
     customer's receipt. The rule names live in finance.receipt_rules.MOVEMENT_RULES (what the statement records) and in

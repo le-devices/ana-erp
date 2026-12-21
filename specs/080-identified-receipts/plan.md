@@ -24,9 +24,18 @@
    `finance.import_statement` manda para o retorno o CNAB 240 com segmento T (pasta e API do banco). Cenário da
    simulação: parte das vendas é paga por boleto (retorno e crédito do dia).
    **1b. Controles** (migração 115, L-080): `finance.receipt_bill` registra quanto de cada título o recebimento baixou sem linha de extrato (a conferência M-01 e a navegação da etapa 5 leem); as contas de trânsito `collection_receivable` e `card_receivable` entram em `finance.reconciliation()`, com detalhe; desfazer a conciliação de uma linha de crédito solta o vínculo da cobrança, do recebimento e da parcela, e a conciliação seguinte o reconhece de novo.
-2. **Arquivo do cartão** (T-080-08, parte 2): vendas da credenciadora por CSV com leiaute (autorização, NSU,
-   bruto, taxa, líquido, data prevista), conta `card_receivable`, a mesma baixa por trânsito e o mesmo
-   reconhecimento do crédito.
+2. **Arquivo do cartão** (T-080-08b; migração 116): cada credenciadora exporta o próprio CSV. `finance.card_acquirer`
+   guarda a conta onde ela credita e o leiaute (só o que difere do padrão: separador, decimal, formato da data,
+   situações que não são dinheiro e, por campo, o nome da coluna no cabeçalho ou o número dela), conferido ao salvar
+   (`finance.save_card_acquirer`). `finance.return_files.parse_card_csv` lê uma linha por parcela (ou por venda à
+   vista); as linhas da mesma venda (identificador e data) são um recebimento (`card:<credenciadora>:<data>:<venda>`,
+   bruto, taxa, líquido, pedido) com um crédito por parcela em `finance.receipt_credit`. `finance.import_card_file`
+   grava, identifica (pedido = documento do título; senão valor e data) e baixa contra `card_receivable` (1.1.12):
+   D trânsito (líquido) + D taxas de cartão (5.2.2) / C título. `finance.statement.card_payouts` reconhece o crédito
+   da credenciadora (regra `card`, a mesma escolha do boleto: as parcelas da data da linha, uma com aquele líquido, ou
+   as mais antigas seguidas), na conciliação e na importação do arquivo. O `finance.import_statement` manda para o
+   cartão o CSV cujo cabeçalho é o leiaute de uma credenciadora ativa daquela conta. Cenário: parte das vendas é paga
+   no cartão (arquivo e crédito do dia). Fora desta etapa: antecipação de recebíveis e cancelamento depois da baixa.
 3. **Saídas** (T-080-09): pagamentos feitos pela empresa no mesmo registro, `direction = 'out'`.
 4. **Seleção em massa com ensaio** (T-080-10, spec 056).
 5. **Título ↔ recebimento navegável** (T-080-11, spec 035).

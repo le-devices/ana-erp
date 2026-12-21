@@ -34,6 +34,7 @@ def main(bank_account, threshold="0.9", tolerance_days=3, auto=True, lines=None)
     # Spec 080 fase 2 (T-080-08): the bank's credit of boletos already settled by the return file is a movement, never a
     # bill to settle again — taken before the candidates.
     collected = statement.collection_payouts(account, ana.context.user, only) if auto else 0
+    card = statement.card_payouts(account, ana.context.user, only) if auto else 0
     best = reconcile_rules.candidates(account, tolerance_days, only)
     contested = set()
     if only:
@@ -96,6 +97,7 @@ def main(bank_account, threshold="0.9", tolerance_days=3, auto=True, lines=None)
     ana.metrics([{"label": "Baixadas agora", "value": settled, "status": "ok"},
                  {"label": "Repasses do gateway", "value": linked + payouts},
                  {"label": "Créditos de boletos (retorno do banco)", "value": collected},
+                 {"label": "Créditos de cartão (credenciadora)", "value": card},
                  {"label": "Pelas regras (tarifas, IOF…)", "value": by_rule},
                  {"label": "Transferências entre contas", "value": transfers},
                  {"label": "Com sugestão para conferir", "value": len(pending), "status": "warn" if pending else "ok"},
@@ -104,6 +106,6 @@ def main(bank_account, threshold="0.9", tolerance_days=3, auto=True, lines=None)
                   "params": {"bank_account": account}, "open": True, "style": "primary"}], title="Próximo passo")
     # The answer stays small with any backlog: up to 10 suggestions of the newest lines (the workbench shows all).
     shown = sorted(pending, reverse=True)[:SUGGESTIONS_MAX]
-    return {"settled": settled, "linked": linked, "payouts": payouts, "collected": collected, "rules": by_rule, "transfers": transfers,
+    return {"settled": settled, "linked": linked, "payouts": payouts, "collected": collected, "card_credited": card, "rules": by_rule, "transfers": transfers,
             "pending": len(pending), "suggestions": {str(lid): [{"bill": c["bill_id"], "rule": c["rule"], "confidence": c["confidence"]}
                                                                for c in best[lid][:10]] for lid in shown}}
