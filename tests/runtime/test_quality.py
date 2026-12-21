@@ -101,6 +101,38 @@ class Rules(unittest.TestCase):
         b = lint("# comentário novo\n\n\ndef main():\n    eval('2 + 2')\n")[0]["fingerprint"]
         self.assertEqual(a, b)                                            # the line moved; same finding
 
+    def test_l_071_an_acceptance_that_accepts_nothing_is_a_finding(self):
+        # Away from the call: a line between the marker and the query (valid only on the call's lines or the one above).
+        src = ("def main(ids):\n"
+               "    for i in ids:\n"
+               "        # ana:lint-ok sql_in_loop — poucos itens\n"
+               "        x = i + 1\n"
+               "        ana.sql_one('SELECT id FROM s.t WHERE id = $1', x)\n")
+        self.assertEqual([(f["line"], f["rule"]) for f in lint(src)], [(3, "orphan_acceptance"), (5, "sql_in_loop")])
+        # Right above the call it accepts the query, and it is no finding itself.
+        ok = src.replace("        x = i + 1\n", "").replace("', x)", "', i)")
+        self.assertEqual(lint(ok), [])
+        # A rule that never fires there (a call of another routine is not SQL written in the loop).
+        other = ("def main(ids):\n"
+                 "    for i in ids:\n"
+                 "        # ana:lint-ok sql_in_loop — uma rotina por item\n"
+                 "        ana.call('x.y', id=i)\n")
+        self.assertEqual([(f["line"], f["rule"], f["severity"]) for f in lint(other)], [(3, "orphan_acceptance", "warning")])
+
+    def test_l_071_a_write_in_a_loop_is_accepted_by_either_name(self):
+        for name in ("sql_in_loop", "write_in_loop"):
+            src = ("def main(ids):\n"
+                   "    for i in ids:\n"
+                   f"        # ana:lint-ok {name} — um por item, poucos\n"
+                   "        ana.sql_exec('UPDATE s.t SET n = n + 1 WHERE id = $1', i)\n")
+            self.assertEqual(lint(src), [], name)
+        # write_in_loop does not accept a read: the marker accepted nothing.
+        read = ("def main(ids):\n"
+                "    for i in ids:\n"
+                "        # ana:lint-ok write_in_loop — um por item\n"
+                "        ana.sql_one('SELECT id FROM s.t WHERE id = $1', i)\n")
+        self.assertEqual(sorted(f["rule"] for f in lint(read)), ["orphan_acceptance", "sql_in_loop"])
+
     def test_rnf_064_01_thousand_lines_fast(self):
         body = "".join(f"    x{i} = ana.sql_one('SELECT id FROM s.t WHERE id = $1', {i})\n" for i in range(1000))
         src = "def main():\n" + body
@@ -121,6 +153,15 @@ class ProductThroughTheGate(unittest.TestCase):
                 if rt.SEVERITY_ORDER[f["severity"]] >= rt.SEVERITY_ORDER["serious"]:
                     bad.append(f"{os.path.basename(path)}:{f['line']} {f['rule']} — {f['message']}")
         self.assertEqual(bad, [])
+
+    def test_l_071_every_acceptance_accepts_something(self):
+        bad = []
+        for path in sorted(glob.glob(os.path.join(ROOT, "priv", "programs", "*.py"))):
+            with open(path, encoding="utf-8") as fh:
+                src = fh.read()
+            bad += [f"{os.path.basename(path)}:{f['line']}" for f in lint(src) if f["rule"] == "orphan_acceptance"]
+        self.assertEqual(bad, [], "aceitação ana:lint-ok que não aceita nada: ponha-a logo acima da chamada, corrija a "
+                                  "regra, ou troque por um comentário comum")
 
     def test_every_acceptance_has_a_reason(self):
         bad = []

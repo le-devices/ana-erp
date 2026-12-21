@@ -106,7 +106,7 @@ def main(requests=None, send=True, notes=None):
                                                  "lines": len(rows[k])})
     if send:
         for c in created:
-            # ana:lint-ok sql_in_loop — one PDF per purchase order sent to its supplier
+            # one PDF per purchase order sent to its supplier
             pdfs.publish_quietly("purchase_order", c["ordem"])
     ana.table(created, title="Ordens de compra geradas")
     return {"orders": [c["ordem"] for c in created], "requests": [r["number"] for r in reqs]}

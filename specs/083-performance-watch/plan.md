@@ -51,9 +51,18 @@
     uma vez) e o commit usa a leitura de `pg_stat_xact_user_tables` da etapa 1; `analytics.refresh` passa a rodar
     numa transação para isso.
 - Vigia (D10):
-  - a simulação noturna sobe o banco com `ANA_PG_EXPLAIN_MS` e `log_timing=off` (como a bateria, 21c4b);
-  - `perf-compare` marca "plano" quando a versão não mudou e o tempo médio ou as linhas por chamada saltam;
-  - a issue traz o trecho do log do `auto_explain` com aquela impressão.
+  - a simulação noturna sobe o banco com `ANA_PG_EXPLAIN_MS=200`, `ANA_PG_EXPLAIN_FORMAT=json` e `log_timing=off`
+    (como a bateria, 21c4b); `perf` lê o log do banco (`PG_LOG`), separa os planos pela impressão do núcleo (SHA-1
+    do texto com os espaços juntados) e guarda os 3 mais lentos de cada comando com as etapas de estimativa errada;
+  - `perf-compare` marca "plano" (`plan_jump`) com o mesmo commit da noite anterior: linhas por chamada que saltam
+    dela; tempo que sobe com plano registrado e chamada mais lenta 5 vezes maior; e, com qualquer commit, estimativa
+    errada nova contra as noites da base que registraram planos (a primeira noite só registra);
+  - a issue traz o plano registrado, com as linhas estimadas e reais de cada etapa.
+- Notas de L-070 e L-071 (etapa 3):
+  - `carry`: os achados de comando da noite anterior (e os mantidos) seguem achados enquanto a piora persiste contra
+    a referência guardada neles; sem medida nesta noite, a issue fica aberta sem comentário por até 7 noites;
+  - verificador de programas: aceitação `ana:lint-ok` que não aceita nada vira o achado `orphan_acceptance`
+    (aviso); `write_in_loop` passa a aceitar a gravação em laço, como `sql_in_loop`.
 
 ## Lições aplicadas (P22)
 - L-026: a regra de chave estrangeira e o teste da bateria usam a mesma condição.

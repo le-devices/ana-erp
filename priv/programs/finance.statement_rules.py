@@ -44,7 +44,7 @@ def simulation(pattern, direction, bank_account):
     """Open statement lines the rule would post (same test as finance.statement.apply_rules), nothing saved."""
     if not (pattern and len(pattern.strip()) >= 2):
         raise ana.Error("INVALID_PARAMETER", "informe o texto (2+ letras) para simular")
-    # ana:lint-ok leading_wildcard — open lines only (the reconciliation's working set)
+    # open lines only (the reconciliation's working set)
     where = ("FROM finance.bank_statement_line l WHERE l.status = 'open' AND ($1::text IS NULL OR l.bank_account = $1) "
              "AND strpos(lower(COALESCE(l.description, '') || ' ' || COALESCE(l.document, '')), lower($2)) > 0 "
              "AND ($3 = 'any' OR ($3 = 'in') = (l.amount > 0)) ")

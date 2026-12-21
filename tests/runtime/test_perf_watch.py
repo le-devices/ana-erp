@@ -50,8 +50,9 @@ class TestCompare(unittest.TestCase):
         self.assertEqual(sim.compare(night(9, [stmt(scans=[("base.uom", 12)])]), self.history()), [])
 
     def test_rows_per_call_rise(self):
-        self.assertEqual(kinds(sim.compare(night(9, [stmt(rpc=500.0)]), self.history(rpc=200.0))), ["rows"])
-        self.assertEqual(sim.compare(night(9, [stmt(rpc=50.0)]), self.history(rpc=20.0)), [])     # +150 %, only 30 rows
+        # With a change of code it is the code's (the same code is the plan's: D10, below).
+        self.assertEqual(kinds(sim.compare(night(9, [stmt(rpc=500.0)], sha="bbb"), self.history(rpc=200.0))), ["rows"])
+        self.assertEqual(sim.compare(night(9, [stmt(rpc=50.0)], sha="bbb"), self.history(rpc=20.0)), [])  # only 30 rows
 
     def test_calls_per_execution_rise_is_n_plus_one(self):
         found = sim.compare(night(9, [stmt(calls=2000)]), self.history(calls=100))
@@ -115,6 +116,190 @@ class TestCompare(unittest.TestCase):
         self.assertEqual(sim.compare(cur, [old] + recent), [])
         fp = {f["fingerprint"] for f in sim.compare(night(20, [stmt(rpc=900.0)]), [old] + recent)}
         self.assertEqual(len(fp), 1)
+
+
+def explain_log(query, steps, duration=812.5):
+    """A database log as the nightly simulation writes it: auto_explain in JSON, one plan after the other, with lines
+    of other processes in between."""
+    def node(i):
+        kind, rel, est, real, loops = steps[i]
+        n = {"Node Type": kind, "Plan Rows": est, "Actual Rows": real, "Actual Loops": loops}
+        if rel:
+            n.update({"Relation Name": rel.split(".")[1], "Schema": rel.split(".")[0], "Filter": "(status = $1)",
+                      "Rows Removed by Filter": 99900})
+        if i + 1 < len(steps):
+            n["Plans"] = [node(i + 1)]
+        return n
+    # As the server writes it (L-077): every line of the message after the first starts with a tab.
+    plan = "\n".join("\t" + x for x in json.dumps({"Query Text": query, "Plan": node(0)}, indent=2).splitlines())
+    return (f"2026-12-20 05:00:00.001 UTC [41] LOG:  checkpoint starting: time\n"
+            f"2026-12-20 05:00:01.002 UTC [77] LOG:  duration: {duration} ms  plan:\n{plan}\n"
+            f"2026-12-20 05:00:01.010 UTC [41] LOG:  checkpoint complete\n")
+
+
+class TestPlanJump(unittest.TestCase):
+    """Spec 083 fase 2, T-083-09 (D10, RF-083-09, CA-083-07): a jump with the same code is classified "plano", with
+    the plan auto_explain recorded; the clock alone never says it (CA-083-04)."""
+    SQL = "SELECT id FROM sales.sales_order WHERE status = $1"
+    BAD = [("Seq Scan", "sales.sales_order", 50000, 100, 1)]          # a generic plan: estimated half the table
+
+    def plans(self, steps=None, query=None):
+        return sim.parse_plans(explain_log(query or self.SQL, steps or self.BAD))
+
+    def test_the_log_gives_the_plan_by_the_cores_fingerprint(self):
+        found = self.plans()
+        h = sim.statement_hash("SELECT id   FROM sales.sales_order\n WHERE status = $1")
+        self.assertEqual(list(found), [h])
+        rec = found[h][0]
+        self.assertEqual(rec["duration_ms"], 812.5)
+        self.assertIn("Seq Scan em sales.sales_order — estimou 50000, real 100 × 1, o filtro descartou 99900", rec["plan"])
+        self.assertEqual(rec["misestimates"], [{"step": "Seq Scan", "table": "sales.sales_order", "estimated": 50000,
+                                                "real": 100, "loops": 1}])
+
+    def test_a_plan_cut_by_another_line_is_skipped_and_the_slowest_are_kept(self):
+        cut = explain_log(self.SQL, self.BAD).replace('\t  "Plan"', '2026-12-20 LOG:  other\n\t  "Plan"')
+        self.assertEqual(sim.parse_plans(cut), {})
+        log = "".join(explain_log(self.SQL, self.BAD, duration=d) for d in (300, 900, 500, 700))
+        self.assertEqual([p["duration_ms"] for p in sim.parse_plans(log)[sim.statement_hash(self.SQL)]], [900, 700, 500])
+
+    def test_without_verbose_the_table_has_no_schema(self):
+        log = explain_log(self.SQL, self.BAD).replace('"Schema": "sales",', "")
+        rec = next(iter(sim.parse_plans(log).values()))[0]
+        self.assertIn("Seq Scan em sales_order — estimou 50000", rec["plan"])
+        self.assertEqual(rec["misestimates"][0]["table"], "sales_order")
+
+    def test_a_good_estimate_is_no_misestimate(self):
+        good = self.plans([("Index Scan", "sales.sales_order", 120, 100, 1)])
+        self.assertEqual(next(iter(good.values()))[0]["misestimates"], [])
+        small = self.plans([("Seq Scan", "sales.sales_order", 5000, 1, 1)])       # 5 000 rows: below the floor
+        self.assertEqual(next(iter(small.values()))[0]["misestimates"], [])
+
+    def nights(self, n=7, **kw):
+        h = sim.statement_hash(self.SQL)
+        return [dict(night(d, [stmt(h=h, **kw)]), plans={}) for d in range(1, n + 1)], h
+
+    def test_ca_083_07_a_bad_generic_plan_is_classified_plano_with_its_plan(self):
+        hist, h = self.nights()
+        cur = dict(night(9, [stmt(h=h)]), plans=self.plans())
+        found = sim.compare(cur, hist)
+        self.assertEqual(kinds(found), ["plan_jump"])
+        f = found[0]
+        self.assertEqual(f["evidence"]["signal"], "estimate")
+        self.assertIn("estimativa errada em sales.sales_order (estimou 50000, leu 100)", f["title"])
+        self.assertIn("estimou 50000, real 100", f["evidence"]["plans"][0]["plan"])
+        body = sim.perf_body(f, cur, "http://run")
+        self.assertIn("**Plano**", body)
+        self.assertIn("Plano registrado (auto_explain, 812 ms", body)
+        self.assertIn("plano genérico ruim", body)
+        # Before the nights recorded plans there is nothing to compare with: no finding on the first night.
+        old = [{k: v for k, v in n.items() if k != "plans"} for n in hist]
+        self.assertEqual(sim.compare(cur, old), [])
+
+    def test_a_wrong_estimate_the_baseline_had_is_not_new(self):
+        hist, h = self.nights()
+        hist[2]["plans"] = self.plans()
+        self.assertEqual(sim.compare(dict(night(9, [stmt(h=h)]), plans=self.plans()), hist), [])
+
+    def test_rows_jump_with_the_same_code_is_plano(self):
+        hist, h = self.nights(rpc=200.0)
+        found = sim.compare(dict(night(9, [stmt(h=h, rpc=500.0)]), plans={}), hist)
+        self.assertEqual(kinds(found), ["plan_jump"])
+        self.assertEqual(found[0]["evidence"]["signal"], "rows")
+        self.assertIn("sem mudança de código", found[0]["title"])
+        self.assertIn("Nenhuma chamada passou do limite", sim.perf_body(found[0], night(9, []), "u"))
+
+    def test_time_jump_with_the_same_code_needs_a_recorded_plan_and_a_big_jump(self):
+        hist, h = self.nights(mean=10.0)
+        slow = stmt(h=h, mean=40.0)
+        slow["max_ms"] = "900"                                                     # previous night: 30 ms
+        rec = self.plans([("Index Scan", "sales.sales_order", 120, 100, 1)])      # a recorded plan, good estimate
+        found = sim.compare(dict(night(9, [slow]), plans=rec), hist)
+        self.assertEqual(kinds(found), ["plan_jump"])
+        self.assertEqual(found[0]["evidence"]["signal"], "time")
+        # CA-083-04: without a recorded plan the clock alone opens nothing...
+        self.assertEqual(sim.compare(dict(night(9, [slow]), plans={}), hist), [])
+        # ...nor with a plan when the slowest call grew less than PLAN_MAX_JUMP times (machine noise).
+        slow["max_ms"] = "120"
+        self.assertEqual(sim.compare(dict(night(9, [slow]), plans=rec), hist), [])
+
+
+class TestCarry(unittest.TestCase):
+    """L-070 (where else): a worsening that persists stays a finding against the reference measured before it began —
+    the rolling median of 7 nights took it in after ~4 nights and the issue closed without a fix."""
+
+    def run_nights(self, values, sha_change_at=8, field="rpc"):
+        """Nights 1..7 at 200 rows per call, then `values`; each night compared with the earlier ones and given the
+        findings it produced, as the nightly job does with the artifacts."""
+        hist = [night(d, [stmt(rpc=200.0)]) for d in range(1, 8)]
+        out = []
+        for i, v in enumerate(values):
+            d = 8 + i
+            cur = night(d, [stmt(**{field: v})], sha="bbb" if d >= sha_change_at else "aaa")
+            found = sim.compare(cur, hist)
+            carried = [f for f in found if f.get("carried") and f.get("absent")]
+            cur["findings"] = [f for f in found if f not in carried]
+            cur["carried"] = carried
+            out.append(cur)
+            hist.append(cur)
+        return out
+
+    def test_l_070_a_persistent_worsening_stays_a_finding_until_it_is_undone(self):
+        nights = self.run_nights([500.0] * 9 + [200.0])
+        for n in nights[:-1]:
+            self.assertEqual(kinds(n["findings"]), ["rows"], n["at"])
+            self.assertEqual(n["findings"][0]["evidence"]["rows_per_call_before"], 200.0)
+        self.assertTrue(nights[5]["findings"][0].get("carried"))      # the median took it in: carried, not new
+        self.assertEqual(nights[-1]["findings"], [])                  # undone: gone, and its issue closes
+
+    def test_a_night_without_the_statement_keeps_the_issue_open(self):
+        hist = [night(d, [stmt(rpc=200.0)]) for d in range(1, 8)]
+        first = night(8, [stmt(rpc=500.0)], sha="bbb")
+        first["findings"] = sim.compare(first, hist)
+        empty = night(9, [], sha="bbb")
+        found = sim.compare(empty, hist + [first])
+        self.assertEqual([(f["kind"], f["absent"]) for f in found], [("rows", 1)])
+
+    def test_a_plan_change_that_persists_keeps_its_issue(self):
+        hist = [night(d, [stmt()]) for d in range(1, 8)]
+        first = night(8, [stmt(scans=[("sales.sales_order", 50000)])])
+        first["findings"] = sim.compare(first, hist)
+        self.assertEqual(kinds(first["findings"]), ["plan"])
+        again = sim.compare(night(9, [stmt(scans=[("sales.sales_order", 50000)])]), hist + [first])
+        self.assertEqual(kinds(again), ["plan"])
+        self.assertEqual(again[0]["evidence"]["plan_before"], [])
+
+    def test_perf_compare_keeps_the_unmeasured_without_a_comment(self):
+        import tempfile
+        hist = [night(d, [stmt(rpc=200.0)]) for d in range(1, 8)]
+        first = night(8, [stmt(rpc=500.0)], sha="bbb")
+        with tempfile.TemporaryDirectory() as d:
+            for i, n in enumerate(hist + [first]):
+                os.makedirs(os.path.join(d, "h", str(i)))
+                json.dump(n, open(os.path.join(d, "h", str(i), "perf.json"), "w"))
+            json.dump({"findings": sim.compare(first, hist)}, open(os.path.join(d, "h", "7", "perf-findings.json"), "w"))
+            json.dump(night(9, [], sha="bbb"), open(os.path.join(d, "cur.json"), "w"))
+            sim.perf_compare(os.path.join(d, "cur.json"), os.path.join(d, "h"), os.path.join(d, "out.json"))
+            out = json.load(open(os.path.join(d, "out.json")))
+        self.assertEqual(out["findings"], [])
+        self.assertEqual(len(out["carried"]), 1)
+        self.assertIn(out["carried"][0]["fingerprint"], out["keep"])
+
+
+class TestWiring(unittest.TestCase):
+    """D10: the nightly simulation starts the database with auto_explain in JSON and hands its log to "perf"."""
+
+    def test_the_night_records_plans_and_reads_them_back(self):
+        root = os.path.join(HERE, "..", "..")
+        wf = open(os.path.join(root, ".github", "workflows", "simulation.yml"), encoding="utf-8").read()
+        compose = open(os.path.join(root, "docker-compose.yml"), encoding="utf-8").read()
+        self.assertIn('ANA_PG_EXPLAIN_MS: "200"', wf)
+        self.assertIn("ANA_PG_EXPLAIN_FORMAT: json", wf)
+        self.assertIn('ANA_PG_EXPLAIN_VERBOSE: "on"', wf)
+        self.assertIn("auto_explain.log_verbose=${ANA_PG_EXPLAIN_VERBOSE:-off}", compose)
+        self.assertIn("PG_LOG: db.log", wf)
+        self.assertIn("docker compose logs --no-log-prefix db > db.log", wf)
+        self.assertIn("auto_explain.log_format=${ANA_PG_EXPLAIN_FORMAT:-text}", compose)
+        self.assertIn("auto_explain.log_timing=off", compose)         # D7: no step timed, the measure unchanged
 
 
 class TestIssues(unittest.TestCase):

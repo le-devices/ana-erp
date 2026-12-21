@@ -42,6 +42,10 @@ A regra de chave estrangeira sem índice do motor de dicas tem a mesma falha que
   últimas e a última da versão anterior), não só na noite anterior; a issue de uma dica só fecha depois de 7 noites
   seguidas sem ela (a dica só aparece nas noites em que um cenário sorteado roda o programa). Achado que volta
   reabre a mesma issue; issue fechada por uma pessoa como "não planejado" fica fechada.
+  Revisão de 20/12/2026 (etapa 3 da fase 2, L-070 "onde mais", L-076): os achados de comando (plano trocado, linhas,
+  chamadas, tempo, plano) continuam achados enquanto a piora persiste contra a referência medida antes dela, guardada
+  no achado da noite anterior — não contra a mediana das 7 noites, que absorvia a piora em ~4 noites (o plano trocado
+  já sumia na noite seguinte). Noite em que o comando não rodou mantém a issue aberta sem comentário, por até 7 noites.
 - **D4 — Metas para as operações críticas.** Criar pedido, faturar, importar extrato, identificar recebimentos,
   baixar títulos, fechar período e abrir o visualizador de documentos têm meta de tempo e de linhas lidas com
   volume conhecido. A meta fica num arquivo do repositório e é medida na bateria. Passar da meta reprova o PR;
@@ -75,6 +79,12 @@ A regra de chave estrangeira sem índice do motor de dicas tem a mesma falha que
   estatística velha. A vigia aponta isso como "plano". A simulação noturna roda com `auto_explain` sem cronometrar
   cada etapa (`log_timing=off`, como a bateria): cronometrar tudo mudaria o que a vigia mede (D7). A issue traz o
   plano registrado, com as linhas reais de cada etapa.
+  Detalhe (etapa 3, 20/12/2026): o relógio sozinho nunca diz "plano" (CA-083-04). A vigia classifica como "plano":
+  (a) linhas por chamada que saltam da noite anterior para esta com o mesmo commit; (b) tempo médio que sobe 30 %
+  com o mesmo commit só quando há plano registrado nesta noite e a chamada mais lenta é 5 vezes a da noite anterior
+  (as máquinas variam ~2 vezes); (c) plano registrado com uma etapa que lê tabela e errou a estimativa 100 vezes, com
+  10 000 linhas ou mais de um dos lados — o retrato do plano genérico ruim e da estatística velha — e que nenhuma noite
+  da base com planos registrados teve. O `auto_explain` grava em JSON (limite de 200 ms) só na simulação noturna.
 
 ## Requisitos
 - **RF-083-01** Regra de chave estrangeira do motor de dicas corrigida (D5), com teste. As outras regras ganham
@@ -94,7 +104,7 @@ A regra de chave estrangeira sem índice do motor de dicas tem a mesma falha que
 - **RF-083-08** Varredura das funções e gatilhos que gravam (D9): lista `priv/bulk_writing_functions.json` (vai no
   pacote: o núcleo lê dela as funções de volume), com o tipo e o motivo de cada uma, e o teste da bateria.
 - **RF-083-09** A vigia classifica como "plano" o salto sem mudança de código (D10) e anexa o plano do
-  `auto_explain`.
+  `auto_explain` (os 3 mais lentos de cada comando, até 200 comandos, em `perf.json`).
 
 ## Requisitos não funcionais
 - **RNF-083-01** A coleta leva menos de 30 s e não grava no banco simulado.

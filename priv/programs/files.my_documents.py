@@ -21,7 +21,7 @@ def main(party=None):
     rows = []
     for sub in dict.fromkeys(pdfs.SUBFOLDER.values()):
         try:
-            # ana:lint-ok sql_in_loop — one folder per kind of document (a handful)
+            # one folder per kind of document (a handful)
             folder = ana.files.folder(entity=("party", int(party)), subfolder=sub, create=False)
             files = ana.files.list(folder)["files"]
         except ana.Error:

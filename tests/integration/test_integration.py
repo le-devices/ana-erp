@@ -8389,10 +8389,10 @@ class PsqlSession:
     """A second connection that stays open (the core's pools are not reachable from here): a psql process reading
     statements from its input, each command answered up to a marker."""
 
-    def __init__(self):
+    def __init__(self, user="ana"):
         import subprocess
-        cmd = ("command -v stdbuf >/dev/null && exec stdbuf -oL psql -U ana -d ana -At -v ON_ERROR_STOP=1 "
-               "|| exec psql -U ana -d ana -At -v ON_ERROR_STOP=1")
+        cmd = (f"command -v stdbuf >/dev/null && exec stdbuf -oL psql -U {user} -d ana -At -v ON_ERROR_STOP=1 "
+               f"|| exec psql -U {user} -d ana -At -v ON_ERROR_STOP=1")
         self.p = subprocess.Popen(["docker", "compose", "exec", "-T", "db", "sh", "-c", cmd], cwd=REPO,
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
         self.n, self.buf = 0, ""
@@ -8495,6 +8495,73 @@ class TestStalePlans(Base):
         s, c, _ = self.run_program(self.write, {"n": 1000})
         self.assertEqual(s, 200, c)
         self.assertFalse(self.wait_analyses(n0, 4))
+
+
+class TestPlanJumpRecorded(unittest.TestCase):
+    """Spec 083 fase 2, T-083-09 (D10, RF-083-09, CA-083-07): a statement with a bad generic plan, run with auto_explain
+    as the nightly simulation runs it (JSON, rows per step, no step timed), is read back from the real database log
+    and classified "plano" by the watch, with the plan recorded. The session sets auto_explain for itself (superuser):
+    the battery's database logs plans only past 20 s, in text."""
+
+    def setUp(self):
+        if not psql_available():
+            self.skipTest("psql no contêiner indisponível")
+        self.schema = f"plan_jump_{SUFFIX}"
+        self.t = f"{self.schema}.uneven"
+        # Uneven values: 100 rows 'open', 99 900 'done'. A generic plan for "status = $1" estimates half the table.
+        psql(f"DROP SCHEMA IF EXISTS {self.schema} CASCADE; CREATE SCHEMA {self.schema}; "
+             f"CREATE TABLE {self.t} (id serial PRIMARY KEY, status text NOT NULL) WITH (autovacuum_enabled = false); "
+             f"INSERT INTO {self.t} (status) SELECT CASE WHEN g <= 100 THEN 'open' ELSE 'done' END "
+             f"FROM generate_series(1, 100000) g; CREATE INDEX uneven_status ON {self.t} (status); ANALYZE {self.t}")
+
+    def tearDown(self):
+        psql(f"DROP SCHEMA IF EXISTS {self.schema} CASCADE")
+
+    def test_ca_083_07_a_bad_generic_plan_is_read_from_the_log_and_classified_plano(self):
+        import importlib.util
+        import subprocess
+        spec = importlib.util.spec_from_file_location("simulation_watch", os.path.join(REPO, ".github", "simulation.py"))
+        sim = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sim)
+        since = str(int(time.time()) - 2)
+        s = PsqlSession(user="postgres")
+        try:
+            for sql in ("SET auto_explain.log_min_duration = 0", "SET auto_explain.log_format = 'json'",
+                        "SET auto_explain.log_verbose = on",
+                        "SET auto_explain.log_analyze = on", "SET auto_explain.log_timing = off",
+                        "SET plan_cache_mode = force_generic_plan",
+                        f"PREPARE by_status(text) AS SELECT id FROM {self.t} WHERE status = $1",
+                        "EXECUTE by_status('open')"):
+                s.run(sql)
+        finally:
+            s.close()
+        plans, end, text = {}, time.time() + 10, ""
+        while time.time() < end:
+            log = subprocess.run(["docker", "compose", "logs", "--no-log-prefix", "--since", since, "db"], cwd=REPO,
+                                 capture_output=True, text=True, timeout=60)
+            text = log.stdout + log.stderr
+            plans = {h: recs for h, recs in sim.parse_plans(text).items() if any("uneven" in r["plan"] for r in recs)}
+            if plans:
+                break
+            time.sleep(0.5)
+        at = text.find("plan:")
+        self.assertTrue(plans, "o plano do auto_explain não apareceu no log do banco; "
+                               f"{text.count('plan:')} plano(s) no log, o primeiro: {text[max(0, at - 200):at + 1500]!r}")
+        (h, recs), = plans.items()
+        print(f"\nplano registrado: {recs[0]['plan'].splitlines()[0]}")
+        self.assertTrue(recs[0]["misestimates"], recs[0]["plan"])
+        # The watch: 7 nights that recorded plans without this wrong estimate, then tonight's.
+        stmt = {"hash": h, "sql": recs[0]["query"], "calls": 50, "total_ms": "50", "mean_ms": "1", "max_ms": "2",
+                "rows": 5000, "rows_per_call": "100", "programs": ["test.plano"], "seq_scans": []}
+        nights = [{"at": f"2026-12-{d:02d}T05:00:00Z", "sha": "a", "version": "1", "statements": [stmt],
+                   "executions": [], "advice": [], "plans": {}} for d in range(1, 8)]
+        tonight = dict(nights[0], at="2026-12-09T05:00:00Z", plans=plans)
+        found = sim.compare(tonight, nights)
+        self.assertEqual([(f["kind"], f["evidence"]["signal"]) for f in found], [("plan_jump", "estimate")])
+        body = sim.perf_body(found[0], tonight, "http://execucao")
+        self.assertIn("**Plano**", body)
+        self.assertIn("Plano registrado (auto_explain", body)
+        self.assertIn("uneven", body)
 
 
 class TestDatabaseCostClasses(unittest.TestCase):

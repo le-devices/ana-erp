@@ -198,7 +198,13 @@ ROWS_RISE, ROWS_FLOOR = 1.5, 100                 # rows per call +50 % and at le
 CALLS_RISE, CALLS_FLOOR = 2.0, 5                 # calls per execution +100 % and at least 5 more (N+1)
 TIME_RISE, TIME_FLOOR_MS = 1.3, 5.0              # mean time +30 %, in 2 nights in a row, and at least 5 ms (D2)
 KIND = {"plan": "Plano trocado", "rows": "Linhas por chamada", "calls": "Chamadas por execução (N+1)", "time": "Tempo",
-        "advice": "Dica nova"}
+        "advice": "Dica nova", "plan_jump": "Plano"}
+# D10 (T-083-09): a jump with the same code is the plan's doing — a generic plan bad for uneven values, or old
+# statistics. The clock alone never says it (CA-083-04): it needs the rows, a recorded plan, or a wrong estimate.
+PLAN_MAX_JUMP = 5.0                              # the slowest call 5 times the previous night's (machines vary ~2x)
+ESTIMATE_RATIO, ESTIMATE_ROWS = 100.0, 10000     # a step estimated 100 times off, with at least 10 000 rows either way
+PLANS_PER_STATEMENT, PLANS_MAX = 3, 200          # the slowest recorded plans kept per statement, and statements
+CARRY_ABSENT_NIGHTS = 7                          # a worsening not measurable tonight stays open this many nights
 
 
 def num(v):
@@ -209,6 +215,82 @@ def product_version():
     m = re.search(r'\{vsn,\s*"([^"]+)"\}', open(os.path.join(os.path.dirname(__file__), "..", "src", "ana.app.src"),
                                                   encoding="utf-8").read())
     return m.group(1) if m else None
+
+
+def statement_hash(sql):
+    """The core's fingerprint of a statement (ana_sql_stats: spaces collapsed, SHA-1, 16 hex digits)."""
+    return hashlib.sha1(re.sub(r"\s+", " ", sql).strip().encode()).hexdigest()[:16]
+
+
+PLAN_HEAD_RE = re.compile(r"duration: ([0-9.]+) ms\s+plan:\s*$")
+
+
+def plan_nodes(node, depth=0):
+    yield depth, node
+    for child in node.get("Plans") or []:
+        yield from plan_nodes(child, depth + 1)
+
+
+def misestimates(plan):
+    """D10: the steps reading a table whose estimate was 100 times off the real rows, with at least 10 000 rows on one
+    side — what a generic plan for uneven values, or old statistics, look like in a real plan."""
+    out = []
+    for _, n in plan_nodes(plan):
+        loops = num(n.get("Actual Loops"))
+        if not n.get("Relation Name") or not loops:
+            continue
+        real, est = num(n.get("Actual Rows")) * loops, num(n.get("Plan Rows")) * loops
+        ratio = max(real, 1.0) / max(est, 1.0)
+        if max(real, est) >= ESTIMATE_ROWS and (ratio >= ESTIMATE_RATIO or ratio <= 1 / ESTIMATE_RATIO):
+            out.append({"step": n.get("Node Type"), "table": f"{n.get('Schema', '')}.{n['Relation Name']}".lstrip("."),
+                        "estimated": int(est), "real": int(real), "loops": int(loops)})
+    return out
+
+
+def plan_text(plan, limit=3000):
+    lines = []
+    for depth, n in plan_nodes(plan):
+        rel = f" em {n.get('Schema', '')}.{n['Relation Name']}".replace(" em .", " em ") if n.get("Relation Name") else ""
+        idx = f" pelo índice {n['Index Name']}" if n.get("Index Name") else ""
+        removed = f", o filtro descartou {int(num(n['Rows Removed by Filter']))}" if n.get("Rows Removed by Filter") else ""
+        lines.append(f"{'  ' * depth}{n.get('Node Type')}{rel}{idx} — estimou {int(num(n.get('Plan Rows')))}, "
+                     f"real {int(num(n.get('Actual Rows')))} × {int(num(n.get('Actual Loops')))}{removed}")
+        for key in ("Index Cond", "Filter", "Hash Cond", "Join Filter"):
+            if n.get(key):
+                lines.append(f"{'  ' * depth}  {key}: {n[key]}")
+    text = "\n".join(lines)
+    return text if len(text) <= limit else text[:limit] + "\n…"
+
+
+def parse_plans(log_text):
+    """D10, RF-083-09: the plans auto_explain wrote to the database log (JSON format), by statement: the slowest
+    PLANS_PER_STATEMENT of each, for the PLANS_MAX statements with the slowest call. A plan cut by another process's
+    line is skipped."""
+    by_hash, buf, dur = {}, None, None
+    for line in log_text.splitlines():
+        m = PLAN_HEAD_RE.search(line)
+        if m:
+            buf, dur = [], float(m.group(1))
+            continue
+        if buf is None:
+            continue
+        line = line[1:] if line.startswith("\t") else line      # the server indents each line of the message (L-077)
+        buf.append(line)
+        if line.rstrip() == "}":
+            try:
+                doc = json.loads("\n".join(buf))
+            except ValueError:
+                doc = None
+            if isinstance(doc, dict) and isinstance(doc.get("Plan"), dict):
+                q = doc.get("Query Text") or ""
+                by_hash.setdefault(statement_hash(q), []).append(
+                    {"duration_ms": dur, "query": " ".join(q.split())[:300], "plan": plan_text(doc["Plan"]),
+                     "misestimates": misestimates(doc["Plan"])})
+            buf = None
+        elif len(buf) > 20000:
+            buf = None
+    keep = sorted(by_hash, key=lambda h: -max(p["duration_ms"] for p in by_hash[h]))[:PLANS_MAX]
+    return {h: sorted(by_hash[h], key=lambda p: -p["duration_ms"])[:PLANS_PER_STATEMENT] for h in keep}
 
 
 def perf(out):
@@ -223,6 +305,11 @@ def perf(out):
     if s != 200:
         sys.exit(f"a coleta de desempenho falhou: {snap}")
     snap["coverage"] = coverage_of(snap.get("programs") or [], os.environ.get("REPORT", "report.json"))
+    if os.environ.get("PG_LOG"):                      # D10: the plans auto_explain recorded during the night
+        try:
+            snap["plans"] = parse_plans(open(os.environ["PG_LOG"], encoding="utf-8", errors="replace").read())
+        except OSError as e:
+            print(f"log do banco ilegível ({e}): noite sem planos registrados", file=sys.stderr)
     snap.update(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), sha=os.environ.get("GITHUB_SHA"),
                 version=product_version(), run_url=os.environ.get("RUN_URL"), collect_seconds=round(time.time() - t0, 1))
     with open(out, "w", encoding="utf-8") as f:
@@ -378,11 +465,16 @@ def compare(current, history):
     runs = [runs_by_program(night) for night in baseline]
     runs_now = runs_by_program(current)
     prev_stmts = {st["hash"]: st for st in previous.get("statements") or []}
+    same_code = bool(current.get("sha")) and previous.get("sha") == current.get("sha")
+    plans = current.get("plans") or {}
     findings = []
 
     def finding(kind, key, severity, title, evidence, todo):
         findings.append({"kind": kind, "fingerprint": fingerprint(kind, key), "severity": severity, "title": title,
-                         "evidence": evidence, "todo": todo})
+                         "evidence": evidence, "todo": todo, "since": current.get("at")})
+
+    def with_plans(ev, h):
+        return {**ev, "plans": plans[h]} if h in plans else ev
 
     for st in current.get("statements") or []:
         h, calls = st["hash"], num(st["calls"])
@@ -402,13 +494,20 @@ def compare(current, history):
                     "da tabela ficou velha (ANALYZE).")
         if calls < MIN_CALLS:
             continue
-        # 2. rows per call
+        # 2. rows per call — a jump from the previous night with the same code is the plan's (D10)
         base_rpc = statistics.median([num(p["rows_per_call"]) for p in past])
-        rpc = num(st["rows_per_call"])
-        if rpc > base_rpc * ROWS_RISE and rpc - base_rpc >= ROWS_FLOOR:
-            finding("rows", h, "warning", f"Linhas por chamada subiram de {base_rpc:g} para {rpc:g}",
-                    {**ev, "rows_per_call_before": base_rpc, "rows_per_call_after": rpc},
-                    "Um filtro deixou de restringir, ou o comando passou a ler a tabela inteira: confira o WHERE e o índice.")
+        rpc, prev = num(st["rows_per_call"]), prev_stmts.get(h)
+        if rose(base_rpc, rpc, ROWS_RISE, ROWS_FLOOR):
+            if same_code and prev is not None and num(prev["calls"]) >= MIN_CALLS \
+                    and rose(num(prev["rows_per_call"]), rpc, ROWS_RISE, ROWS_FLOOR):
+                finding("plan_jump", h, "warning",
+                        f"Plano: linhas por chamada subiram de {base_rpc:g} para {rpc:g} sem mudança de código",
+                        with_plans({**ev, "signal": "rows", "rows_per_call_before": base_rpc, "rows_per_call_after": rpc}, h),
+                        PLAN_TODO)
+            else:
+                finding("rows", h, "warning", f"Linhas por chamada subiram de {base_rpc:g} para {rpc:g}",
+                        {**ev, "rows_per_call_before": base_rpc, "rows_per_call_after": rpc},
+                        "Um filtro deixou de restringir, ou o comando passou a ler a tabela inteira: confira o WHERE e o índice.")
         # 3. calls per execution (N+1): only when one program issues the statement
         if len(progs) == 1 and runs_now.get(progs[0]):
             p = progs[0]
@@ -430,6 +529,31 @@ def compare(current, history):
                 finding("time", h, "warning", f"Tempo médio subiu de {ref:.1f} ms para {mean:.1f} ms (2 noites seguidas)",
                         {**ev, "mean_ms_before": ref, "mean_ms_previous_night": num(p["mean_ms"]), "mean_ms_after": mean},
                         "Compare o que mudou entre as versões (link das execuções) e o plano do comando.")
+            # D10: with the same code, the clock counts only with a recorded plan (the call crossed the auto_explain
+            # threshold) and the slowest call PLAN_MAX_JUMP times the previous night's — beyond the machines' noise.
+            elif (same_code and h in plans and mean >= TIME_FLOOR_MS and mean > ref * TIME_RISE
+                  and num(st.get("max_ms")) >= PLAN_MAX_JUMP * max(num(p.get("max_ms")), 0.001)):
+                finding("plan_jump", h, "warning",
+                        f"Plano: tempo médio subiu de {ref:.1f} ms para {mean:.1f} ms sem mudança de código",
+                        with_plans({**ev, "signal": "time", "mean_ms_before": ref, "mean_ms_after": mean,
+                                    "max_ms_previous_night": num(p.get("max_ms")), "max_ms_after": num(st.get("max_ms"))}, h),
+                        PLAN_TODO)
+    # 4b. D10: a recorded plan with a step estimated far from the real rows, which no night of the baseline that
+    #     recorded plans had for this statement (new against all of them, as the advice — L-070).
+    recorded = [n for n in baseline if "plans" in n]
+    if recorded:
+        stmt_now = {st["hash"]: st for st in current.get("statements") or []}
+        for h, recs in plans.items():
+            wrong = [m for r in recs for m in r.get("misestimates") or []]
+            if not wrong or any(m for n in recorded for r in (n["plans"].get(h) or []) for m in r.get("misestimates") or []):
+                continue
+            st = stmt_now.get(h) or {}
+            m = wrong[0]
+            finding("plan_jump", h, "warning",
+                    f"Plano: estimativa errada em {m['table']} (estimou {m['estimated']}, leu {m['real']})",
+                    {"sql": st.get("sql") or recs[0]["query"], "programs": st.get("programs") or [], "hash": h,
+                     "signal": "estimate", "misestimates": wrong[:5], "plans": recs}, PLAN_TODO)
+    findings = carry(current, previous, findings, runs_now)
     # 5. new advice of medium severity or more — performance advice only (L-044): the same table holds the daily
     #    checks of security, integrity and data quality (spec 033), which the longer simulated nights now trigger;
     #    they are no worsening of performance. A night without the category (before L-044) is read as it was.
@@ -440,7 +564,98 @@ def compare(current, history):
         if (a["rule"], a["target"]) not in had:
             finding("advice", f"{a['rule']}:{a['target']}", a["severity"], f"Dica nova: {a['title']}", a,
                     "Veja a dica em Administração → Dicas; ela traz a sugestão.")
-    return findings
+    out, seen = [], set()
+    for f in findings:                               # one finding per fingerprint (a plan jump seen by two signals)
+        if f["fingerprint"] not in seen:
+            seen.add(f["fingerprint"])
+            out.append(f)
+    return out
+
+
+PLAN_TODO = ("O código não mudou: a causa provável é o plano — um plano genérico ruim para valores desiguais "
+             "(plan_cache_mode, ou a consulta separada pelo valor que concentra as linhas) ou a estatística velha da "
+             "tabela (ANALYZE; spec 083, D8). Compare as linhas estimadas e reais de cada etapa no plano registrado.")
+
+
+def rose(before, after, rise, floor):
+    return after > before * rise and after - before >= floor
+
+
+def signal(f):
+    return f["evidence"].get("signal") or f["kind"]
+
+
+def persists(f, st, runs_now, plans):
+    """L-070: is the worsening of an earlier finding still there tonight, against the reference measured before it
+    began (not the rolling median, which takes the worsening in after ~4 nights)? True, False, or None when tonight
+    cannot tell (the statement did not run, too few calls, no plan recorded)."""
+    ev, sig = f["evidence"], signal(f)
+    if st is None:
+        return None
+    if sig == "plan":
+        before = {s["table"] for s in ev.get("plan_before") or []}
+        new = {s["table"] for s in ev.get("plan_after") or []} - before
+        return bool(new & {s["table"] for s in st.get("seq_scans") or []})
+    if sig == "estimate":
+        if st["hash"] not in plans:
+            return None
+        return any(r.get("misestimates") for r in plans[st["hash"]])
+    if num(st["calls"]) < MIN_CALLS:
+        return None
+    if sig == "rows":
+        return rose(num(ev["rows_per_call_before"]), num(st["rows_per_call"]), ROWS_RISE, ROWS_FLOOR)
+    if sig == "time":
+        mean = num(st["mean_ms"])
+        return mean >= TIME_FLOOR_MS and mean > num(ev["mean_ms_before"]) * TIME_RISE
+    if sig == "calls":
+        p = (ev.get("programs") or [None])[0]
+        if not runs_now.get(p):
+            return None
+        return rose(num(ev["calls_per_run_before"]), num(st["calls"]) / runs_now[p], CALLS_RISE, CALLS_FLOOR)
+    return None
+
+
+def carry(current, previous, findings, runs_now):
+    """L-070 (where else): the statement findings of the previous night — and those it kept — stay findings while the
+    worsening persists against their own reference, so the issue no longer closes without a fix once the rolling
+    median takes the worsening in. One that tonight cannot measure is kept (no comment) for CARRY_ABSENT_NIGHTS;
+    one measured and gone is dropped, and its issue closes. A carried finding takes the place of tonight's finding of
+    the same statement and signal (the issue already open)."""
+    stmt_now = {st["hash"]: st for st in current.get("statements") or []}
+    plans = current.get("plans") or {}
+    earlier = [f for f in (previous.get("findings") or []) + (previous.get("carried") or [])
+               if f.get("kind") in ("plan", "rows", "calls", "time", "plan_jump") and f["evidence"].get("hash")]
+    tonight = {f["fingerprint"] for f in findings}
+    out = list(findings)
+    for f in earlier:
+        if f["fingerprint"] in tonight:
+            continue
+        h = f["evidence"]["hash"]
+        state = persists(f, stmt_now.get(h), runs_now, plans)
+        if state is False:
+            continue
+        absent = 0 if state else f.get("absent", 0) + 1
+        if absent >= CARRY_ABSENT_NIGHTS:
+            continue
+        out = [g for g in out if not (g["evidence"].get("hash") == h and signal(g) == signal(f))]
+        out.append({**f, "carried": True, "absent": absent, "evidence": refresh(f["evidence"], stmt_now.get(h), plans)})
+        tonight.add(f["fingerprint"])
+    return out
+
+
+def refresh(ev, st, plans):
+    """The evidence of a carried finding with tonight's numbers (the reference stays the one before the worsening)."""
+    if st is None:
+        return ev
+    ev = dict(ev)
+    for key, field in (("rows_per_call_after", "rows_per_call"), ("mean_ms_after", "mean_ms")):
+        if key in ev:
+            ev[key] = num(st[field])
+    if "plan_after" in ev:
+        ev["plan_after"] = st.get("seq_scans") or []
+    if st["hash"] in plans:
+        ev["plans"] = plans[st["hash"]]
+    return ev
 
 
 def severe_advice(night):
@@ -464,14 +679,25 @@ def perf_compare(current_file, history_dir, out):
     history = []
     for f in glob.glob(os.path.join(history_dir, "**", "perf.json"), recursive=True):
         try:
-            history.append(json.load(open(f, encoding="utf-8")))
+            night = json.load(open(f, encoding="utf-8"))
         except (OSError, ValueError):
             print(f"ignorado (ilegível): {f}", file=sys.stderr)
+            continue
+        try:                                         # L-070: that night's findings, carried while they persist
+            done = json.load(open(os.path.join(os.path.dirname(f), "perf-findings.json"), encoding="utf-8"))
+            night["findings"], night["carried"] = done.get("findings") or [], done.get("carried") or []
+        except (OSError, ValueError):
+            pass
+        history.append(night)
     found = compare(current, history)
+    # A carried finding that tonight could not measure keeps its issue open without a comment ("keep").
+    carried = [f for f in found if f.get("carried") and f.get("absent")]
+    found = [f for f in found if not (f.get("carried") and f.get("absent"))]
     with open(out, "w", encoding="utf-8") as f:
-        json.dump({"nights": len(history), "findings": found, "keep": advice_keep(current, history)}, f,
+        json.dump({"nights": len(history), "findings": found, "carried": carried,
+                   "keep": advice_keep(current, history) + [c["fingerprint"] for c in carried]}, f,
                   ensure_ascii=False, indent=1)
-    print(f"comparação com {len(history)} noite(s): {len(found)} achado(s)")
+    print(f"comparação com {len(history)} noite(s): {len(found)} achado(s), {len(carried)} mantido(s) sem medida")
 
 
 def perf_body(f, current, run_url):
@@ -479,9 +705,13 @@ def perf_body(f, current, run_url):
     head = f"**{KIND[f['kind']]}** · {f['severity']} · versão {current.get('version')} · commit `{(current.get('sha') or '')[:12]}`\n\n"
     sql = f"Comando:\n```sql\n{ev['sql']}\n```\nProgramas: {', '.join('`' + p + '`' for p in ev.get('programs') or []) or '—'}\n\n" \
         if "sql" in ev else ""
-    rest = {k: v for k, v in ev.items() if k not in ("sql", "programs")}
+    rest = {k: v for k, v in ev.items() if k not in ("sql", "programs", "plans")}
+    plans = "".join(f"Plano registrado (auto_explain, {p['duration_ms']:.0f} ms; linhas reais de cada etapa):\n"
+                    f"```\n{p['plan']}\n```\n\n" for p in (ev.get("plans") or [])[:2])
+    if f["kind"] == "plan_jump" and not plans:
+        plans = "Nenhuma chamada passou do limite do auto_explain nesta noite: sem plano registrado.\n\n"
     return (head + sql + f"Evidência (antes → depois):\n```json\n{json.dumps(rest, ensure_ascii=False, indent=1)[:3000]}\n```\n\n"
-            f"O que fazer: {f['todo']}\n\nExecução: {run_url}\n\n"
+            + plans + f"O que fazer: {f['todo']}\n\nExecução: {run_url}\n\n"
             "_Vigia de desempenho (spec 083) sobre o uso simulado com dados de demonstração (repositório público). "
             "Entra na fila de trabalho como qualquer outro item (RF-083-06)._")
 
@@ -500,7 +730,12 @@ def perf_issues(findings_file, current_file):
     print(f"Coleta em {secs} s{' — **acima de 30 s (RNF-083-01)**' if secs > 30 else ''} · {len(found)} achado(s), "
           f"{created} issue(s) nova(s)\n")
     for f in found:
-        print(f"- **{KIND[f['kind']]}**: {f['title']} (`{f['fingerprint']}`)")
+        since = f" — persiste desde {(f.get('since') or '')[:10]}" if f.get("carried") else ""
+        print(f"- **{KIND[f['kind']]}**: {f['title']} (`{f['fingerprint']}`){since}")
+    if data.get("carried"):
+        print(f"- {len(data['carried'])} piora(s) sem medida nesta noite (o comando não rodou): issue mantida aberta")
+    if "plans" in current:
+        print(f"- Planos registrados pelo auto_explain: {len(current['plans'])} comando(s)")
     ops = (current.get("budget") or {}).get("operations") or {}
     execs = {e["program"]: e for e in current.get("executions") or []}
     if ops:
