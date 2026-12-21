@@ -3,41 +3,44 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Constitution P22 (lessons L-004, L-005, L-006): what the CI would find late, found before the push — in minutes and
 # with the CPU capped (the machine also runs other services). Checks only; changes nothing and starts no stack.
-#   compile without warnings, EUnit, dialyzer, runtime tests (with the guards of the lessons register),
-#   syntax of every changed Python program and Studio script, the migrations' coded RAISEs (L-002) and, when a
-#   migration changed, every migration applied from scratch on a throwaway database (L-011).
+#   compile without warnings, EUnit, dialyzer, syntax of every changed Python program and Studio script, when a
+#   migration changed every migration applied from scratch on a throwaway database (L-011) with the database's
+#   snapshot, and last the runtime tests (with the guards of the lessons register and the migrations' coded RAISEs,
+#   L-002) — after the snapshot they compare (L-081). Each step waits for the CPU to cool down.
 # Usage: scripts/check-local.sh [base]   (base: what to compare with, default dev)
 set -eu
 cd "$(dirname "$0")/.."
 BASE=${1:-dev}
 CHANGED=$( (git diff --name-only "$BASE"...HEAD; git diff --name-only; git diff --name-only --cached; git ls-files --others --exclude-standard) | sort -u)
 fail=0
-step() { printf '\n== %s\n' "$1"; }
 
 # L-062: the machine also runs the NVR and reached 99 °C; no check starts above 75 °C (ANA_CHECK_MAX_C), it waits for
-# the CPU to cool down. Without `sensors` (CI, other machines) it does not wait.
+# the CPU to cool down — before every step, not only the first (L-081: the steps in a row heated it to 98 °C). Without
+# `sensors` (CI, other machines) it does not wait.
 MAX_C=${ANA_CHECK_MAX_C:-75}
 cpu_c() { sensors 2>/dev/null | awk '/^Package id 0:/ {gsub(/[^0-9.]/, "", $4); print int($4); exit}'; }
-if command -v sensors >/dev/null 2>&1 && [ -n "$(cpu_c)" ]; then
-  while [ "$(cpu_c)" -ge "$MAX_C" ]; do
-    echo "CPU a $(cpu_c) °C (limite $MAX_C °C): esperando esfriar…"
-    sleep 30
-  done
-fi
+cool() {
+  if command -v sensors >/dev/null 2>&1 && [ -n "$(cpu_c)" ]; then
+    while [ "$(cpu_c)" -ge "$MAX_C" ]; do
+      echo "CPU a $(cpu_c) °C (limite $MAX_C °C): esperando esfriar…"
+      sleep 30
+    done
+  fi
+}
+step() { cool; printf '\n== %s\n' "$1"; }
+# L-081: the containers have --cpus; the Python steps run on one core (taskset, where there is one).
+PIN=""
+command -v taskset >/dev/null 2>&1 && PIN="taskset -c 0"
 
 step "Erlang: compilação, EUnit e dialyzer"
 docker run --rm --cpus 1 -v "$PWD":/app -v "$HOME/.cache/rebar3":/root/.cache/rebar3 -w /app erlang:27 \
   sh -c 'rebar3 compile && rebar3 eunit && rebar3 dialyzer' >/tmp/ana-check-erlang.log 2>&1 \
   && tail -3 /tmp/ana-check-erlang.log || { tail -40 /tmp/ana-check-erlang.log; fail=1; }
 
-step "Runtime Python e guardas do registro de lições"
-nice python3 -m unittest discover -s tests/runtime >/tmp/ana-check-runtime.log 2>&1 \
-  && tail -3 /tmp/ana-check-runtime.log || { tail -40 /tmp/ana-check-runtime.log; fail=1; }
-
 PY=$(echo "$CHANGED" | grep -E '^(priv/programs|priv/python|tests)/.*\.py$' || true)
 if [ -n "$PY" ]; then
   step "Sintaxe dos programas Python alterados"
-  for f in $PY; do [ -f "$f" ] && { python3 -m py_compile "$f" || fail=1; }; done
+  for f in $PY; do [ -f "$f" ] && { $PIN python3 -m py_compile "$f" || fail=1; }; done
   echo ok
 fi
 
@@ -84,12 +87,18 @@ if echo "$CHANGED" | grep -qE '^priv/migrations/.*\.sql$' || [ ! -f contract/sch
   done
   # Spec 085 (D1.5, D1.6): the database part of the contract — the columns programs read and the values each CHECK
   # accepts — taken from this same database; a difference shows in git diff contract/schema.json.
-  if [ "$mfail" = 0 ] && ! python3 scripts/contract.py write-db --psql "docker exec -i $NAME psql -U ana -d ana"; then
+  if [ "$mfail" = 0 ] && ! $PIN python3 scripts/contract.py write-db --psql "docker exec -i $NAME psql -U ana -d ana"; then
     echo "o retrato do banco (contract/schema.json) não foi gerado"; mfail=1
   fi
   docker rm -f "$NAME" >/dev/null 2>&1 || true
   [ "$mfail" = 0 ] && echo "ok ($(ls priv/migrations/*.sql | wc -l) migrações; retrato do banco em contract/schema.json)" || fail=1
 fi
+
+# After the migrations: with a new one, the runtime tests compare contract/schema.json just made above (L-081: before,
+# the snapshot test failed on every new migration and the step after it fixed the cause).
+step "Runtime Python e guardas do registro de lições"
+nice $PIN python3 -m unittest discover -s tests/runtime >/tmp/ana-check-runtime.log 2>&1 \
+  && tail -3 /tmp/ana-check-runtime.log || { tail -40 /tmp/ana-check-runtime.log; fail=1; }
 
 if echo "$CHANGED" | grep -qE '^priv/www/'; then
   printf '\nAviso (L-006): o Estúdio vai embutido na imagem — reconstrua a pilha antes do smoke local.\n'
