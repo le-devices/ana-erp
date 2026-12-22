@@ -4075,6 +4075,15 @@ class TestTransports(Base):
         name = f"Cliente Sigiloso {SUFFIX}"
         p1 = self.client.call("base.save_party", name=name, email=email, tax_id=doc, state="SP")["id"]
         p2 = self.client.call("base.save_party", name=f"Outra {SUFFIX}", email=email, state="SP")["id"]
+        # L-093: a party a table outside the copy points at (a fiscal document of this instance) stays on import —
+        # before, only the users' parties did, and the import failed on the foreign key.
+        import random
+        p3 = self.client.call("base.save_party", name=f"Tomador da cópia {SUFFIX}", state="SP")["id"]
+        series = psql("INSERT INTO fiscal.series (company_id, issuer_document, model, series, environment, municipality, created_by) "
+                      "SELECT id, base.tax_id_norm(tax_id), 'nfse', " + str(random.randrange(1000, 99999)) +
+                      ", 'test', '3550308', 'teste' FROM base.company ORDER BY id LIMIT 1 RETURNING id").splitlines()[0]
+        psql(f"INSERT INTO fiscal.document (series_id, number, party_id, origin_kind, origin_key, amount, created_by) "
+             f"VALUES ({series}, 1, {p3}, 'test_origin', 'copia-{SUFFIX}', 0, 'teste')")
         s, e, _ = http("POST", "/api/admin/datacopy/export", {}, self.token)
         self.assertEqual(s, 200, e)
         done = self.wait_copy(e["id"])

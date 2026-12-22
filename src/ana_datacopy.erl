@@ -285,8 +285,9 @@ load(C, R0, Header, Opts) ->
     _ = [ok = sq(C, ["ALTER TABLE ", quote(N), " DISABLE TRIGGER USER"]) || N <- Names],
     Truncate = [quote(N) || N <- Names, not lists:member(N, Kept)],
     _ = Truncate =/= [] andalso ok =:= sq(C, ["TRUNCATE ", lists:join(", ", Truncate)]),
-    _ = [ok = sq(C, ["DELETE FROM ", quote(N), " t WHERE NOT EXISTS (SELECT 1 FROM ana_system.app_user u WHERE u.party_id = t.id)"])
-         || N <- Kept, N =:= <<"base.party">>],
+    %% L-093: a party a table outside the copy points at stays (the users' own parties, the fiscal documents of this
+    %% instance…): every such reference read from the catalog, never a list kept by hand.
+    _ = [ok = sq(C, ["DELETE FROM ", quote(N), " t", unreferenced(C, N)]) || N <- Kept, N =:= <<"base.party">>],
     {Loaded, Manifest} = load_sections(C, R0, ByName, Kept, [], undefined),
     _ = [fill(C, F) || #{fixes := Fs} <- Loaded, F <- Fs],
     _ = [setval(C, T) || T <- Tables],
@@ -535,6 +536,21 @@ order_breaking(Nodes, Edges, Acc, Broken) ->
                 [] -> {lists:reverse(Acc) ++ lists:sort(Nodes), Broken}
             end;
         _ -> order_breaking(Nodes -- Ready, Edges, lists:reverse(lists:sort(Ready)) ++ Acc, Broken)
+    end.
+
+%% The WHERE that keeps the rows of a business table referenced from outside the copied schemas (single-column keys).
+unreferenced(C, Table) ->
+    {ok, #{rows := Rows}} = ana_db:query(C,
+        "SELECT fn.nspname || '.' || f.relname, a.attname::text, b.attname::text FROM pg_constraint c "
+        "JOIN pg_class f ON f.oid = c.conrelid JOIN pg_namespace fn ON fn.oid = f.relnamespace "
+        "JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1] "
+        "JOIN pg_attribute b ON b.attrelid = c.confrelid AND b.attnum = c.confkey[1] "
+        "WHERE c.contype = 'f' AND cardinality(c.conkey) = 1 AND c.confrelid = $2::text::regclass "
+        "  AND NOT fn.nspname = ANY($1::text[]) ORDER BY 1, 2", [?SCHEMAS, Table]),
+    case Rows of
+        [] -> [];
+        _ -> [" WHERE ", lists:join(" AND ", [["NOT EXISTS (SELECT 1 FROM ", quote(T), " r WHERE r.", qi(Col), " = t.", qi(Ref), ")"]
+                                             || [T, Col, Ref] <- Rows])]
     end.
 
 %% Business tables referenced by system tables: their referenced rows are kept and updated.
