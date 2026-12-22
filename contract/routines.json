@@ -1664,6 +1664,7 @@
     "choices": [
      "bill",
      "entry",
+     "fiscal_document",
      "milestone",
      "order",
      "payment",
@@ -2228,6 +2229,7 @@
   "result": {
    "keys": [
     "bills",
+    "notes",
     "pdfs"
    ]
   },
@@ -4050,6 +4052,32 @@
   },
   "writes": true
  },
+ "fiscal.deliver": {
+  "errors": [
+   "FISCAL_PARTY",
+   "FISCAL_XML"
+  ],
+  "headers": {},
+  "params": {
+   "document": {
+    "required": false,
+    "type": "int"
+   },
+   "limit": {
+    "default": 20,
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "delivered",
+    "failed",
+    "more"
+   ]
+  },
+  "writes": true
+ },
  "fiscal.dps_check": {
   "errors": [
    "INVALID_PARAMETER"
@@ -4087,6 +4115,38 @@
     "ready",
     "values",
     "xml"
+   ]
+  },
+  "writes": false
+ },
+ "fiscal.note_file": {
+  "errors": [
+   "FISCAL_NOT_DELIVERED",
+   "FISCAL_NOT_FOUND"
+  ],
+  "headers": {
+   "portal": "yes"
+  },
+  "params": {
+   "document": {
+    "required": true,
+    "type": "int"
+   },
+   "kind": {
+    "choices": [
+     "danfse",
+     "xml"
+    ],
+    "default": "danfse",
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "_download",
+    "document",
+    "file"
    ]
   },
   "writes": false
