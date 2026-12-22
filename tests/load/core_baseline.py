@@ -7,7 +7,12 @@ Measures, on the running stack:
             (integration worker → delivery program), p50/p95 over N messages
   execution round trip of a trivial program through /api/programs/<name>/run, sequential, p50/p95
   connector one outbound connector call inside a program (ana.http to the core itself), p50/p95
-  load      the sizing mix (tests/load/sizing_load.py) at a fixed number of users: actions/s and worst p95
+  work      L-086: the work of each action of the load mix, counted, not timed — SQL statements and rows read by the
+            program (the "usage" of the execution), each action run in a fixed order with fixed choices, the writes in
+            rehearsal (undone, so the database is the same for the next pass). Two passes on the same stack must agree:
+            what agrees is exact and decides the comparison; what does not is shown as unstable.
+  load      the sizing mix (tests/load/sizing_load.py) at a fixed number of users, with fixed seeds: actions/s and
+            worst p95
   idle      BEAM memory and process count after the load (from /metrics); database transactions/s and WAL/h while
             quiet, with the tables written and the statements run (spec 063, T-063-06)
 Everything it creates is named test.* / t…_baseline and removed at the end.
@@ -201,11 +206,64 @@ def execution_latency(token, tag, n):
     return {"runs": n, "p50_ms": pct(ms, 0.5), "p95_ms": pct(ms, 0.95)}, [prog]
 
 
+# L-086: (name in the load mix, program, params from (data, rng), rehearsal). "tela inicial" is a route, not a program:
+# it has no execution to count.
+CENSUS = [
+    ("buscar parceiro", "master.search", lambda d, r: {"entity": "party", "q": r.choice(d.words)}, False),
+    ("abrir ficha", "master.get", lambda d, r: {"entity": "party", "key": str(r.choice(d.parties))}, False),
+    ("abrir documento", "docs.view", lambda d, r: {"kind": "order", "key": str(r.choice(d.orders))}, False),
+    ("relatório curto", "sales.shortages", lambda d, r: {}, False),
+    ("relatório de crédito", "finance.credit_report", lambda d, r: {}, False),
+    ("criar pedido", "sales.create_order",
+     lambda d, r: {"customer": r.choice(d.parties), "items": [{"product": r.choice(d.items), "quantity": 1}]}, True),
+    ("faturar pedido", "sales.invoice_order", lambda d, r: {"number": r.choice(d.open_orders)}, True),
+]
+CENSUS_RUNS = 3
+
+
+def census_pass(token, d, seed, runs=CENSUS_RUNS):
+    """One pass: each action `runs` times, in order, with the choices of random.Random(seed). Returns per action the
+    statements and rows of the program (summed over the runs) and the runs that failed."""
+    import random
+    rng = random.Random(seed)
+    out = {}
+    for name, program, params, rehearse in CENSUS:
+        e = out.setdefault(name, {"sql": 0, "rows": 0, "errors": 0, "runs": 0})
+        for _ in range(runs):
+            body = {"params": params(d, rng)}
+            if rehearse:
+                body["rehearse"] = True
+            st, c = S.http("POST", f"/api/programs/{program}/run", body, token)
+            usage = c.get("usage") if st == 200 and isinstance(c, dict) and "error" not in c else None
+            e["runs"] += 1
+            if isinstance(usage, dict):
+                e["sql"] += int(usage.get("sql_count") or 0)
+                e["rows"] += int(usage.get("rows_read") or 0)
+            else:
+                e["errors"] += 1
+                with S.lock:
+                    S.failures.setdefault(f"censo {program}: {st}", str(c)[:200])
+    return out
+
+
+def work_census(token, d, seed):
+    """L-086: a warm-up pass (caches and prepared statements, not counted), then two counted passes with the same
+    seed. An action whose two passes differ is unstable on this very stack: shown, never decisive."""
+    census_pass(token, d, seed, runs=1)
+    first, second = census_pass(token, d, seed), census_pass(token, d, seed)
+    for name, e in first.items():
+        e["stable"] = e == second[name] and not e["errors"]
+        if not e["stable"]:
+            e["second"] = second[name]
+    return first
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--label", required=True)
     ap.add_argument("--users", type=int, default=60)
     ap.add_argument("--seconds", type=int, default=60)
+    ap.add_argument("--seed", type=int, default=86, help="fixed seed of the census and of the load (L-086)")
     ap.add_argument("--json")
     a = ap.parse_args()
     s, c = S.http("POST", "/api/session", {"username": "admin", "password": S.ADMIN_PASSWORD})
@@ -223,8 +281,9 @@ def main():
         result["execution"], p = execution_latency(token, tag, 100); created += p
         result["connector"], p = connector_latency(token, tag, 100); created += p
         d = S.Data(token)
+        result["work"] = work_census(token, d, a.seed)
         acts = S.actions(d)
-        step = S.step(token, acts, a.users, a.seconds, 8.0)
+        step = S.step(token, acts, a.users, a.seconds, 8.0, a.seed)
         result["load"] = {"users": a.users, "actions_per_s": step["per_second"], "errors": step["errors"],
                           "worst_interactive_p95_ms": step["worst_interactive_p95_ms"],
                           # P22: a regression of the worst p95 names its action (PR #66 only said "191 ms").

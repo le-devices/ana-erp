@@ -80,7 +80,13 @@ mais vivo** — e provar com medição.
   Erlang continua opcional (P9) — tudo funciona com um nó só.
 - **D9 — Medir sempre.** Cada tarefa traz a referência antes (latência p95,
   vazão, memória, CPU, tempo de recuperação nos testes de caos) e a
-  comparação depois; regressão impede a integração.
+  comparação depois; regressão impede a integração. Desde 22/12/2026 (L-086)
+  a comparação tem dois tipos de número: o **trabalho contado** de cada ação
+  (comandos SQL e linhas lidas, com escolhas fixas, conferido por duas passadas
+  iguais no mesmo lado) decide na hora e com valor exato; o que é **medido**
+  (tempos, vazão, memória numa máquina compartilhada) só reprova se uma segunda
+  rodada, feita na ordem inversa, confirmar a piora. Aumento de trabalho de
+  propósito entra em `tests/load/work_accepted.json`, com o motivo.
 
 ## Revisão das funcionalidades já implementadas (P20)
 Cada subsistema existente é revisto com D1–D9 (tarefas da fase 3):
