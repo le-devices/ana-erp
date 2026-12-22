@@ -752,7 +752,7 @@ class TestProjects(Base):
     def test_ca_008_05_expense_consumes_stock(self):
         p = self.make_project()
         # The test brings the stock it consumes (repeated runs must not exhaust the demo balance).
-        self.client.call("inventory.stock_in", product="SENSOR-IMU", quantity=2, warehouse="LAB", document=f"TEST-{SUFFIX}")
+        self.client.call("inventory.stock_in", product="SENSOR-IMU", quantity=2, warehouse="LAB", document=f"TEST-X{SUFFIX}")
         before = self.scalar("SELECT sum(quantity) FROM inventory.stock_movement m JOIN base.product p "
                              "ON p.id = m.product_id WHERE p.code = 'SENSOR-IMU'")
         r = self.client.call("projects.post_expense", project=p, kind="component", description="IMU",
@@ -4118,7 +4118,7 @@ class TestTransports(Base):
         self.fail("copy did not finish")
 
     def test_ca_034_06_outbound_blocked(self):
-        name = f"test.outbound_{SUFFIX}"
+        name = f"test.outbound_x{SUFFIX}"
         self.save(name, "def main():\n    try:\n        ana.http('qualquer', 'GET', '/')\n    except ana.Error as e:\n        return e.code\n")
         try:
             self.assertEqual(http("PUT", "/api/admin/settings/outbound_blocked", {"value": 1}, self.token)[0], 200)
@@ -4434,7 +4434,7 @@ class TestGeo(Base):
     def test_ca_032_02_schedule_estimates_travel(self):
         emp = self.client.call("projects.save_employee", name=f"Técnico Geo {SUFFIX}", profile="TEC", hourly_cost="60")["id"]
         self.call("field.save_technician", employee=emp, warehouse=self.wh)
-        os_ = self.call("field.open_order", customer=self.customer, description=f"Calibração {SUFFIX}")["number"]
+        os_ = self.call("field.open_order", customer=self.customer, description=f"Calibração X {SUFFIX}")["number"]
         start = (ana_now() + datetime.timedelta(days=40)).replace(hour=9, minute=0, second=0, microsecond=0)
         r = self.call("field.schedule", order=os_, technician=emp, start=start.isoformat(timespec="minutes"))
         self.assertEqual((Decimal(str(r["distance_km"])), r["travel_min"]), (Decimal("109.2"), 132))
@@ -5309,11 +5309,11 @@ class TestIntegratedFinance(Base):
         d = today.strftime("%Y%m%d")
         amount = Decimal(f"5{SUFFIX[-3:]}.37")
         r = self.ok("finance.import_statement", bank_account=a, closing_balance=str(-amount - Decimal("35.90")), closing_date=today.isoformat(),
-                    content=self.ofx((d, "-35.90", f"T1{SUFFIX}", "TARIFA PACOTE SERVICOS"), (d, str(-amount), f"T2{SUFFIX}", "TED MESMA TITULARIDADE")))
+                    content=self.ofx((d, "-35.90", f"T1X{SUFFIX}", "TARIFA PACOTE SERVICOS"), (d, str(-amount), f"T2X{SUFFIX}", "TED MESMA TITULARIDADE")))
         self.assertEqual(r["reconciled"]["rules"], 1)
-        self.assertEqual(self.scalar(f"SELECT rule FROM finance.bank_statement_line WHERE id = {self.line(a, f'T1{SUFFIX}')}")[:5], "rule:")
+        self.assertEqual(self.scalar(f"SELECT rule FROM finance.bank_statement_line WHERE id = {self.line(a, f'T1X{SUFFIX}')}")[:5], "rule:")
         r = self.ok("finance.import_statement", bank_account=b, closing_balance=str(amount), closing_date=today.isoformat(),
-                    content=self.ofx((d, str(amount), f"T3{SUFFIX}", "TED RECEBIDA")))
+                    content=self.ofx((d, str(amount), f"T3X{SUFFIX}", "TED RECEBIDA")))
         self.assertEqual(r["reconciled"]["transfers"], 1)
         self.assertEqual(self.scalar(f"SELECT count(*) FROM finance.bank_statement_line WHERE bank_account IN ('{a}', '{b}') AND status = 'open'"), 0)
         rec = self.reconciliation()
@@ -6499,7 +6499,7 @@ class TestTrailSmallFixes(Base):
         if self.scalar("SELECT supplier_invoice FROM supply.policy") != "receipt":
             self.skipTest("política de nota do fornecedor não é 'no recebimento'")
         po = self.scalar("SELECT number FROM supply.purchase_order WHERE status = 'received' ORDER BY id DESC LIMIT 1")
-        e = self.err("supply.register_invoice", order=po, number=f"NF{SUFFIX}", amount="10")
+        e = self.err("supply.register_invoice", order=po, number=f"NFX{SUFFIX}", amount="10")
         self.assertEqual(e["code"], "BILL_AT_RECEIPT")
         self.assertIn("nasce no recebimento", e["message"])
 
@@ -6566,7 +6566,7 @@ class TestMoreDocuments(Base):
             self.assertEqual((v["result"]["po"], v["result"]["bill"]), (po, None))
             items = [e["data"] for e in v["events"] if e.get("kind") == "table" and e["data"]["title"] == "Itens recebidos"][0]
             self.assertEqual(len(items["rows"]), 1)
-            note = self.ok("supply.register_invoice", order=po, number=f"NF{SUFFIX}", amount="20.00")["result"]
+            note = self.ok("supply.register_invoice", order=po, number=f"NFY{SUFFIX}", amount="20.00")["result"]
             n = self.ok("docs.view", kind="supplier_invoice", key=str(note["invoice"]))
             self.assertEqual((n["result"]["status"], n["result"]["bill"]), ("accepted", note["bill"]))
             confronted = [e["data"] for e in n["events"] if e.get("kind") == "table" and e["data"]["title"] == "Recebimentos confrontados"][0]
@@ -6787,7 +6787,7 @@ class TestMasterData(Base):
             self.assertTrue(s["total"] >= 1 and s["rows"] and s["columns"], e)
             rec = self.ok("master.get", entity=e, key=str(s["rows"][0]["key"]))
             self.assertEqual(set(rec), {"entity", "id", "key", "title", "active", "version", "values", "titles", "tabs", "pending"})
-        code = f"MD{SUFFIX}"
+        code = f"MDX{SUFFIX}"
         sup = self.party(f"Fornecedor MD {SUFFIX}", kind="supplier")
         self.ok("master.save", entity="product", values={"code": code, "description": f"Item mestre {SUFFIX}", "price": "12,50"},
                 tabs={"Produção e custo": {"make_or_buy": "buy", "standard_cost": "7,25", "lead_time_days": "5"},
@@ -7532,7 +7532,7 @@ class TestFiscalRegistry(Base):
         root = fresh_root()
         head, branch = cnpj_alnum(root + "0001"), cnpj_alnum(root + "0002")
         p = self.ok("base.save_party", name=f"Matriz {SUFFIX}", tax_id=head)
-        e = self.err("base.save_party", name=f"Outra {SUFFIX}", tax_id=head.lower())
+        e = self.err("base.save_party", name=f"Outra X {SUFFIX}", tax_id=head.lower())
         self.assertEqual(e.code, "DUPLICATE_TAX_ID")
         self.assertIn(f"Matriz {SUFFIX}", e.message)                   # says who already has it
         self.ok("base.save_party", name=f"Filial {SUFFIX}", tax_id=branch)
@@ -10353,7 +10353,7 @@ class TestTaxEngine(Base):
         inside, on_top = self.goods_taxes(cust)
         prod = f"MG{SUFFIX}"
         self.client.call("base.save_product", code=prod, description=f"Controlador {SUFFIX}", price="100")
-        self.client.call("inventory.stock_in", product=prod, quantity=20, unit_cost="40", document=f"TEST-{SUFFIX}")
+        self.client.call("inventory.stock_in", product=prod, quantity=20, unit_cost="40", document=f"TEST-Y{SUFFIX}")
         o = self.client.call("sales.create_order", customer=cust, items=[{"product": prod, "quantity": 10, "price": "100"}])
         inv = self.client.call("sales.invoice_order", number=o["number"])
         doc = f"ORD-{o['number']}"
@@ -10380,7 +10380,7 @@ class TestTaxEngine(Base):
 
     def test_t_049_08_order_without_taxes_is_as_before(self):
         cust = self.client.call("base.save_party", name=f"Cliente sem tributos {SUFFIX}")["id"]
-        self.client.call("inventory.stock_in", product="ACUCAR-1", quantity=2, document=f"TEST-{SUFFIX}")
+        self.client.call("inventory.stock_in", product="ACUCAR-1", quantity=2, document=f"TEST-Y{SUFFIX}")
         o = self.client.call("sales.create_order", customer=cust, items=[{"product": "ACUCAR-1", "quantity": 2}])
         inv = self.client.call("sales.invoice_order", number=o["number"])
         self.assertEqual((inv["receivable"], inv["taxes"]), (inv["total"], []))
@@ -14577,7 +14577,7 @@ class TestChangeWatchSecurity(Base):
         self.assertEqual(next(x for x in rules if x["id"] == rid)["out_of_reach"], 1)
 
     def test_ca_068_07_personal_data_only_to_a_connector_authorized_by_two_people(self):
-        name = f"cw{SUFFIX}"
+        name = f"cwx{SUFFIX}"
         s, c, _ = http("PUT", f"/api/admin/connectors/{name}", {"kind": "http_api", "base_url": "https://exemplo.com.br/api",
                                                                  "allowed_hosts": ["exemplo.com.br"]}, self.token)
         self.assertEqual(s, 200, c)
@@ -15463,16 +15463,16 @@ class TestFiscalDocuments(Base):
 
     def test_ca_059_10_the_situation_follows_its_paths_and_the_timeline_only_grows(self):
         sr = self.series()
-        d = self.ok(self.reserve, series=sr["id"], origin=f"T{SUFFIX}", status=["queued", "rejected", "queued", "authorized"])
+        d = self.ok(self.reserve, series=sr["id"], origin=f"TX{SUFFIX}", status=["queued", "rejected", "queued", "authorized"])
         events = self.rows(f"SELECT kind, code, description FROM fiscal.document_event WHERE document_id = {d['id']} ORDER BY id")
         self.assertEqual([e[0] for e in events], ["created", "queued", "rejected", "queued", "authorized"], events)
         self.assertIn(f"protocolo 135{d['number']}", events[-1][2])
         # A path the law does not have: refused by the library and by the database.
         with self.assertRaises(AnaRemoteError) as e:
-            self.ok(self.reserve, series=sr["id"], origin=f"T{SUFFIX}B", status=["authorized"])
+            self.ok(self.reserve, series=sr["id"], origin=f"TX{SUFFIX}B", status=["authorized"])
         self.assertEqual(e.exception.code, "FISCAL_STATUS")
         with self.assertRaises(AnaRemoteError) as e:
-            self.ok(self.reserve, series=sr["id"], origin=f"T{SUFFIX}C",
+            self.ok(self.reserve, series=sr["id"], origin=f"TX{SUFFIX}C",
                     raw="UPDATE fiscal.document SET status = 'authorized' WHERE id = $1")
         self.assertEqual(e.exception.code, "FISCAL_STATUS")
         # The number: a program cannot even write the column (no grant, L-085); the owner is stopped by the trigger.
@@ -15604,7 +15604,7 @@ class TestFiscalDocuments(Base):
             self.assertEqual((c["values"]["service.national_code"], Decimal(c["values"]["amount.services"])), ("140101", 2 * rate))
             self.assertEqual(c["origin"], {"kind": "field_invoice", "key": f"OS-{o['number']}"})
             # A sale: the service item's own code and NBS; the goods stay out (they go in the NF-e).
-            svc, other, goods = f"NS{SUFFIX}", f"NT{SUFFIX}", f"NG{SUFFIX}"
+            svc, other, goods = f"NSX{SUFFIX}", f"NT{SUFFIX}", f"NG{SUFFIX}"
             self.ok("base.save_product", code=svc, description="Projeto de placa", price="150", kind="service")
             self.ok("base.save_product", code=other, description="Suporte técnico", price="80", kind="service")
             self.ok("base.save_product", code=goods, description="Placa montada", price="10")
