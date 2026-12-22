@@ -26,6 +26,32 @@ def post_line(line, account, cost_center, memo, rule, user):
     return entry
 
 
+def post_lines(lines, account, cost_center, memo, rule, user):
+    """post_line for many lines at once (spec 080, T-080-10: a mass action): one entry per line, all in three
+    statements. Returns {line id: entry}."""
+    if not lines:
+        return {}
+    banks = {r["code"]: r["account"] for r in ana.sql("SELECT code, account FROM finance.bank_account WHERE code = ANY($1)",
+                                                       sorted({l["bank_account"] for l in lines}))}
+    entries = {e["document"]: e["id"] for e in ana.sql(
+        "INSERT INTO finance.journal_entry (entry_date, memo, document, created_by) "
+        "SELECT d, m, doc, $4 FROM unnest($1::date[], $2::text[], $3::text[]) AS x(d, m, doc) RETURNING id, document",
+        [l["posted_on"] for l in lines], [(memo or l.get("description") or "extrato")[:200] for l in lines],
+        [f"EXT-{l['id']}" for l in lines], user)}
+    ana.sql("SELECT set_config('ana.cost_center', $1, true)", cost_center or "")
+    jl, done = [], {}
+    for l in lines:
+        entry = done[l["id"]] = entries[f"EXT-{l['id']}"]
+        amount = Decimal(l["amount"])
+        jl += ([[entry, banks[l["bank_account"]], amount, 0], [entry, account, 0, amount]] if amount > 0 else
+               [[entry, account, -amount, 0], [entry, banks[l["bank_account"]], 0, -amount]])
+    ana.sql_batch("INSERT INTO finance.journal_line (entry_id, account, debit, credit) VALUES ($1, $2, $3, $4)", jl)
+    ana.sql_exec("UPDATE finance.bank_statement_line l SET status = 'matched', entry_id = x.entry, matched_by = $3, "
+                 "matched_at = now(), rule = $4 FROM unnest($1::bigint[], $2::bigint[]) AS x(id, entry) WHERE l.id = x.id",
+                 list(done), list(done.values()), user, rule)
+    return done
+
+
 def apply_rules(bank_account, user, exclude=(), only=None):
     """Open lines that match an active rule (text found in description or document, direction) get their entry."""
     rules = ana.sql("SELECT id, pattern, direction, account, cost_center, memo FROM finance.statement_rule "

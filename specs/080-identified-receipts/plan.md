@@ -53,7 +53,13 @@
    saída; `finance.receipt_action` com `supplier` (associar), `credit` vira adiantamento ao fornecedor. L-083: a
    diferença dentro da tolerância num título a pagar desbalanceava o lançamento; agora vai para `interest_paid`
    (5.2.3) ou `discounts_obtained` (4.2.2). Cenário: o mês financeiro manda um PIX sem título e o lança numa conta.
-4. **Seleção em massa com ensaio** (T-080-10, spec 056).
+4. **Seleção em massa com ensaio** (T-080-10, spec 056): `finance.receipts_bulk` aplica uma ação aos parados de um
+   filtro (sentido, motivo, forma, conta, período, texto do histórico ou ids; no máximo 1.000): identificar de novo,
+   marcar como devolvidos (só recebimentos) ou lançar numa conta (as linhas do extrato da seleção, num lote:
+   `finance.statement.post_lines`). Sempre com ensaio (D4): o ensaio da spec 056 roda a ação e desfaz, mostra o efeito,
+   a seleção e o **código** dela (hash da ação, do destino e dos ids) com o botão "Executar"; fora do ensaio, sem
+   código a ação é recusada (`REHEARSAL_REQUIRED`) e com o código de outra seleção também (`SELECTION_CHANGED`) — o que
+   roda é o que foi visto. A tela "Recebimentos" oferece "Ação em massa nesta seleção" com o filtro dela.
 5. **Título ↔ recebimento navegável** (T-080-11, spec 035).
 
 ## Lições aplicadas (P22)

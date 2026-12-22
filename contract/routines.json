@@ -3073,6 +3073,101 @@
   },
   "writes": false
  },
+ "finance.receipts_bulk": {
+  "errors": [
+   "INVALID_PARAMETER",
+   "LINE_NOT_OPEN",
+   "REHEARSAL_REQUIRED",
+   "SELECTION_CHANGED",
+   "SELECTION_TOO_LARGE"
+  ],
+  "headers": {},
+  "params": {
+   "account": {
+    "required": false,
+    "type": "str"
+   },
+   "action": {
+    "choices": [
+     "post_to",
+     "retry",
+     "returned"
+    ],
+    "required": true,
+    "type": "str"
+   },
+   "bank_account": {
+    "required": false,
+    "type": "str"
+   },
+   "confirm": {
+    "required": false,
+    "type": "str"
+   },
+   "cost_center": {
+    "required": false,
+    "type": "str"
+   },
+   "direction": {
+    "choices": [
+     "in",
+     "out"
+    ],
+    "default": "in",
+    "required": false,
+    "type": "str"
+   },
+   "end": {
+    "min": "{'field': 'start'}",
+    "required": false,
+    "type": "date"
+   },
+   "method": {
+    "choices": [
+     "boleto",
+     "card",
+     "deposit",
+     "other",
+     "pix",
+     "transfer"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "note": {
+    "required": false,
+    "type": "str"
+   },
+   "reason": {
+    "choices": [
+     "already_paid",
+     "ambiguous",
+     "amount_differs",
+     "customer_blocked",
+     "no_bill",
+     "payer_unknown"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "receipts": {
+    "required": false,
+    "type": "list"
+   },
+   "start": {
+    "required": false,
+    "type": "date"
+   },
+   "text": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "value": "a seleção (quantos, código do ensaio) e o que foi feito"
+  },
+  "writes": true
+ },
  "finance.reconcile": {
   "errors": [],
   "headers": {

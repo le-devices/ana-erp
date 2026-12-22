@@ -518,6 +518,15 @@ def mes(state, s, r):
             {"date": today(), "amount": f"-31.{cents}", "description": f"PIX ENVIADO {tag}", "id": f"PAG{tag}",
              "payee_document": "11444777000161", "payee_name": f"Favorecido Simulado {tag}"}]}),
         run("financeiro", "finance.receipts", {"direction": "out", "bank_account": acct}),
+        # T-080-10 (D4): a mass action never runs without the rehearsal of the same selection (the simulation does not
+        # rehearse: both refusals are the answer)
+        expecting(run("financeiro", "finance.receipts_bulk", {"action": "post_to", "direction": "out", "bank_account": acct,
+                                                              "text": "PIX ENVIADO", "account": "5.2.3",
+                                                              "note": "simulação: em massa"}), "REHEARSAL_REQUIRED"),
+        expecting(run("financeiro", "finance.receipts_bulk", {"action": "post_to", "direction": "out", "bank_account": acct,
+                                                              "text": "PIX ENVIADO", "account": "5.2.3",
+                                                              "note": "simulação: em massa", "confirm": "00000000"}),
+                  "SELECTION_CHANGED"),
         lambda: run("financeiro", "finance.match_statement_line", {"line": paid_line(), "post_to": "5.2.3",
                                                                    "reason": "simulação: despesa sem título"})
         if paid_line() else None,

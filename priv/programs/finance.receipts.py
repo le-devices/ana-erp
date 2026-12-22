@@ -127,6 +127,11 @@ def main(view="stopped", reason=None, method=None, bank_account=None, start=None
     if more:
         nav.append({"label": "Próxima página", "program": "finance.receipts",
                     "params": {**base, "view": view, "reason": reason, "page": page + 1}, "open": True})
+    if view == "stopped" and full and by_status.get("stopped"):
+        # D4: the exceptional case — a mass action on this same filter, always rehearsed first (T-080-10).
+        nav.append({"label": "Ação em massa nesta seleção", "program": "finance.receipts_bulk", "open": True,
+                    "params": {"_form": "1", "action": "retry", "direction": direction, "reason": reason, "method": method,
+                               "bank_account": acc, "start": start, "end": end}})
     nav.append({"label": "Abrir a conciliação", "program": "finance.reconciliation", "params": {"bank_account": acc or "CAIXA"},
                 "open": True})
     ana.actions(nav, title="Outras tarefas")

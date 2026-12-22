@@ -1,6 +1,6 @@
 # 080 — Recebimentos identificados
 
-Situação: fase 1 implementada (PR #63, 05/12/2026); fase 2 (T-080-08..11: arquivo de retorno de boleto e cartão, saídas, seleção em massa, navegação título ↔ recebimento) em andamento, em etapas (uma PR cada), adiantada em 21/12/2026 enquanto o e-CPF da 072 fase 2 não existe; etapa 1 (retorno de boletos, T-080-08a) implementada (PR #163, 21/12/2026) e seus controles (etapa 1b, PR #164, 21/12/2026); etapa 2 (arquivo do cartão, T-080-08b) implementada (PR #165, 21/12/2026); etapa 3 (saídas, T-080-09) implementada (PR #166, 21/12/2026).
+Situação: fase 1 implementada (PR #63, 05/12/2026); fase 2 (T-080-08..11: arquivo de retorno de boleto e cartão, saídas, seleção em massa, navegação título ↔ recebimento) em andamento, em etapas (uma PR cada), adiantada em 21/12/2026 enquanto o e-CPF da 072 fase 2 não existe; etapa 1 (retorno de boletos, T-080-08a) implementada (PR #163, 21/12/2026) e seus controles (etapa 1b, PR #164, 21/12/2026); etapa 2 (arquivo do cartão, T-080-08b) implementada (PR #165, 21/12/2026); etapa 3 (saídas, T-080-09) implementada (PR #166, 21/12/2026); etapa 4 (seleção em massa com ensaio, T-080-10) em revisão.
 
 ## Problema
 A bancada de conciliação (specs 017 e 038, `finance.reconciliation`) parte
@@ -133,3 +133,6 @@ recalculada ao abrir, levando dezenas de segundos para poucas linhas.
   recebimento marcado como devolvido concilia as duas linhas num lançamento, e desfeita, reabre as duas e é
   reconhecida de novo; pago R$ 0,50 a mais que o título, a diferença vai para juros pagos. A conferência dos
   fornecedores não muda.
+- **CA-080-09** — A ação em massa sobre os parados de um filtro (lançar numa conta, marcar como devolvidos, identificar
+  de novo) é recusada sem o ensaio; o ensaio mostra o efeito, o código da seleção e não grava nada; chegou um parado
+  novo depois do ensaio, o código antigo é recusado; com o código do ensaio da seleção atual, executa.
