@@ -603,6 +603,8 @@
    "document": "text not null",
    "due_date": "date not null",
    "entry_id": "bigint",
+   "fiscal_document_id": "bigint",
+   "fiscal_hold": "boolean not null",
    "id": "bigint not null",
    "installment": "smallint",
    "installments": "smallint",
@@ -884,6 +886,7 @@
    "retain_until": "date not null",
    "series_id": "integer not null",
    "status": "text not null",
+   "task_id": "bigint",
    "transmission_id": "bigint",
    "updated_at": "timestamp with time zone not null"
   },
@@ -895,6 +898,15 @@
    "document_id": "bigint not null",
    "id": "bigint not null",
    "kind": "text not null"
+  },
+  "fiscal.policy": {
+   "active": "boolean not null",
+   "obligation": "text not null",
+   "origin_kind": "text not null",
+   "series_id": "integer not null",
+   "service": "text",
+   "updated_at": "timestamp with time zone not null",
+   "updated_by": "text not null"
   },
   "fiscal.series": {
    "active": "boolean not null",
@@ -2287,7 +2299,7 @@
    "updated_by": "text not null"
   }
  },
- "migration": "121_nfse_dps",
+ "migration": "122_invoice_emission",
  "values": {
   "analytics.refresh_state.fact_mode": [
    "appended",
@@ -3604,11 +3616,15 @@
   "carbon.rewrite_months",
   "citus_internal.pg_dist_shard_placement_trigger_func",
   "columnar_internal.columnar_ensure_am_depends_catalog",
+  "finance.bill_fiscal_guard",
   "finance.receipt_follow_line",
   "finance.receipt_forget_lines",
+  "fiscal.close_task",
   "fiscal.document_created",
   "fiscal.document_guard",
+  "fiscal.follow_transmission",
   "fiscal.next_number",
+  "fiscal.release_bills",
   "flow.advance",
   "flow.resume_document",
   "flow.retry",

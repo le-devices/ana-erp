@@ -12,6 +12,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from ana_lib.logistics import common as lc
 from ana_lib.docs.common import link as doc_link
+from ana_lib.fiscal import emission
 from ana_lib.finance import invoice_pdf
 from ana_lib.tax import documents as tax_documents
 
@@ -110,14 +111,20 @@ def main(orders=None, payment_days=30):
             ana.sql_batch("INSERT INTO field.invoice_line (order_id, line, kind, description, quantity, unit_price, amount) "
                           "VALUES ($1, $2, $3, $4, $5, $6, $7)", [[r["id"], n, *l] for n, l in enumerate(lines, start=1)])
         out.append({"order": r["number"], "project": bool(r["project_id"]), "lines": len(lines),
-                    "total": sum((l[4] for l in lines), Decimal(0)), "bill": bill, "entry": entry})
+                    "total": sum((l[4] for l in lines), Decimal(0)), "bill": bill, "entry": entry,
+                    "services": any(l[0] != "parts" for l in lines)})
     ana.sql_exec("UPDATE field.service_order o SET status = 'invoiced', invoiced_at = now(), entry_id = x.e, bill_id = x.b "
                  "FROM unnest($1::int[], $2::bigint[], $3::bigint[]) AS x(id, e, b) WHERE o.id = x.id",
                  ids, [o["entry"] for o in out], [o["bill"] for o in out])
     for o in out:
         if o["bill"]:
+            # Spec 059 (D3): with the emission on, the NFS-e of each order (its own invoice) goes in this transaction
+            # and the bill waits for its authorization.
+            o["fiscal"] = emission.on_invoice("field_invoice", o["order"], [o["bill"]], services=o.pop("services"))
             # one PDF per invoiced order (a document of its own)
             o["pdf"] = invoice_pdf.store(f"OS-{o['order']}")   # spec 035: the invoice PDF in the customer's folder
+        else:
+            o.pop("services")
     ana.table([{"OS": o["order"], "_open": doc_link("service_order", o["order"]), "destino": "projeto" if o["project"] else "fatura", "linhas": o["lines"], "total": o["total"]}
                for o in out], title="Ordens faturadas")
     return {"orders": out}

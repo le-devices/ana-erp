@@ -2362,6 +2362,46 @@
   },
   "writes": false
  },
+ "finance.charge_after_note": {
+  "errors": [],
+  "headers": {},
+  "params": {
+   "code": {
+    "required": false,
+    "type": "str"
+   },
+   "doc_key": {
+    "required": false,
+    "type": "str"
+   },
+   "message": {
+    "required": false,
+    "type": "str"
+   },
+   "obligation": {
+    "required": false,
+    "type": "str"
+   },
+   "protocol": {
+    "required": false,
+    "type": "str"
+   },
+   "status": {
+    "required": true,
+    "type": "str"
+   },
+   "transmission": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "charges"
+   ]
+  },
+  "writes": true
+ },
  "finance.charge_document": {
   "errors": [],
   "headers": {
@@ -2449,7 +2489,8 @@
   "errors": [
    "BILL_NOT_FOUND",
    "BILL_NOT_OPEN",
-   "CHARGE_EXISTS"
+   "CHARGE_EXISTS",
+   "FISCAL_HOLD"
   ],
   "headers": {
    "exposed": "yes"
@@ -4049,6 +4090,74 @@
    ]
   },
   "writes": false
+ },
+ "fiscal.resend": {
+  "errors": [],
+  "headers": {},
+  "params": {
+   "document": {
+    "required": true,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "document",
+    "dps",
+    "number",
+    "transmission"
+   ]
+  },
+  "writes": true
+ },
+ "fiscal.save_policy": {
+  "errors": [
+   "FISCAL_MODEL",
+   "GOV_SERVICE",
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "role": "admin"
+  },
+  "params": {
+   "active": {
+    "default": true,
+    "required": false,
+    "type": "bool"
+   },
+   "obligation": {
+    "default": "nfse",
+    "required": true,
+    "type": "str"
+   },
+   "origin": {
+    "choices": [
+     "field_invoice",
+     "project_invoice",
+     "sales_invoice"
+    ],
+    "required": true,
+    "type": "str"
+   },
+   "series": {
+    "required": true,
+    "type": "int"
+   },
+   "service": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "active",
+    "obligation",
+    "origin",
+    "series",
+    "service"
+   ]
+  },
+  "writes": true
  },
  "fiscal.save_series": {
   "errors": [
@@ -7651,6 +7760,7 @@
     "bill",
     "company_fields",
     "entry",
+    "fiscal",
     "lines",
     "net_amount",
     "number",
@@ -9197,6 +9307,7 @@
     "charges",
     "due_date",
     "entry",
+    "fiscal",
     "freight",
     "installments",
     "number",

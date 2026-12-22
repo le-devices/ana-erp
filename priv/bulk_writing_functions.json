@@ -57,6 +57,10 @@
    "kind": "volume",
    "reason": "apaga e regrava os totais de cada mês e categoria"
   },
+  "finance.bill_fiscal_guard": {
+   "kind": "bounded",
+   "reason": "gatilho do título de uma nota: ao cancelar a fatura, inutiliza a única nota rejeitada dela"
+  },
   "finance.receipt_follow_line": {
    "kind": "bounded",
    "reason": "gatilho por linha: o recebimento de uma linha do extrato"
@@ -64,6 +68,34 @@
   "finance.receipt_forget_lines": {
    "kind": "bounded",
    "reason": "gatilho por comando: apaga os recebimentos das linhas apagadas, na proporção do comando que o núcleo já conta"
+  },
+  "finance.receipt_recheck_for": {
+   "kind": "bounded",
+   "reason": "os recebimentos parados que os títulos dados podem explicar (os do cliente, ou os de pagador desconhecido com o mesmo valor), para uma nova leitura"
+  },
+  "finance.receipt_recheck_link": {
+   "kind": "bounded",
+   "reason": "gatilho da associação de um documento pagador a um cliente: marca para nova leitura só os recebimentos parados daquele documento"
+  },
+  "finance.receipt_recheck_party_ins": {
+   "kind": "bounded",
+   "reason": "gatilho de um cadastro novo: marca para nova leitura só os recebimentos parados com o documento dele"
+  },
+  "finance.receipt_recheck_party_upd": {
+   "kind": "bounded",
+   "reason": "gatilho da mudança do documento de um cadastro: marca para nova leitura só os recebimentos parados com o documento novo"
+  },
+  "finance.receipt_recheck_payee": {
+   "kind": "bounded",
+   "reason": "gatilho da associação de um documento favorecido a um fornecedor: marca para nova leitura só os pagamentos parados daquele documento"
+  },
+  "finance.receipt_recheck_release": {
+   "kind": "bounded",
+   "reason": "gatilho do desbloqueio de crédito de um cliente: marca para nova leitura só os recebimentos dele parados pelo bloqueio"
+  },
+  "fiscal.close_task": {
+   "kind": "bounded",
+   "reason": "gatilho da nota que sai de rejeitada: fecha a única tarefa de correção dela"
   },
   "fiscal.document_created": {
    "kind": "bounded",
@@ -73,9 +105,17 @@
    "kind": "bounded",
    "reason": "gatilho de um documento fiscal: um evento da linha do tempo quando a situação muda"
   },
+  "fiscal.follow_transmission": {
+   "kind": "bounded",
+   "reason": "gatilho da resposta do órgão: a única nota daquela transmissão, o evento da linha do tempo e, se rejeitada, uma tarefa"
+  },
   "fiscal.next_number": {
    "kind": "bounded",
    "reason": "uma linha: anda o próximo número da série na transação da emissão"
+  },
+  "fiscal.release_bills": {
+   "kind": "bounded",
+   "reason": "gatilho da nota autorizada: solta os títulos daquela fatura (um ou as parcelas) e pede nova leitura dos recebimentos parados que eles explicam"
   },
   "flow.advance": {
    "kind": "bounded",

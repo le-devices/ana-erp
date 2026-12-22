@@ -148,6 +148,28 @@ a conhece. O que se guarda como resposta é o XML da NFS-e, não o JSON. Os cód
 - **Teste:** com a política ligada, autorizada solta e rejeitada segura. Também a invariante (RNF-059-02): nenhum
   título solto sem nota autorizada, e nenhuma nota autorizada com fatura cancelada.
 
+**Feito (22/12/2026).**
+
+- **Política e emissão.** `fiscal.policy` liga por tipo de fatura (projeto, OS, venda) a série da NFS-e e o serviço do
+  canal; `fiscal.save_policy` liga e confere série ativa e serviço ativo, e a tela das séries mostra o que emite. Os três
+  faturamentos chamam `fiscal.emission.on_invoice` na própria transação: numera, monta a DPS, põe na fila do canal e
+  retém os títulos. Uma pendência recusa o faturamento inteiro, com a lista e onde corrigir, e o número volta. Fatura
+  sem serviço (só mercadoria) não emite aqui: é a NF-e.
+- **Pelo banco.** A resposta gravada na `gov.transmission` move o `fiscal.document` (autorizada, com a chave de 50
+  posições; rejeitada ou falha, com o motivo) e a nota autorizada solta os títulos, na mesma transação. Título retido não
+  é baixado, não é liberado sem nota autorizada e não é cobrado (gatilhos); fatura com nota na fila ou autorizada não é
+  cancelada. Os caminhos automáticos (identificação de recebimentos, conciliação automática, compensação de créditos,
+  portal) deixam o retido de fora; na liberação, os recebimentos parados que o título explica são lidos de novo, pela
+  mesma regra do título novo (L-091).
+- **Rejeitada.** O próprio banco abre a tarefa para quem faturou e para o grupo fiscal, com o motivo do órgão, a
+  conferência e "Reenviar" (`fiscal.resend`: a mesma DPS, mesmo número). A tarefa fecha sozinha quando a nota sai de
+  rejeitada. Desistir é cancelar a fatura: o número é inutilizado.
+- **Cobrança.** Na venda com condição de pagamento por conector, a cobrança sai depois da autorização
+  (`finance.charge_after_note`, pelo `on_result` do canal, como quem faturou).
+- **Fica para a etapa 5:** o PDF da fatura continua indo à pasta do cliente no faturamento (é a fatura, não a nota); a
+  DANFSE e o e-mail ao tomador vêm com a entrega. A simulação de uso não tem o canal com o governo (sem certificado nem
+  órgão simulado): a emissão fica coberta pela bateria, contra o simulador da Sefin.
+
 ### Etapa 5 — DANFSE, guarda e entrega; prévia e painel mínimo (T-059-09 e 13, parte NFS-e; RF-059-07, 11)
 
 - **XML.** O XML autorizado já fica na guarda legal pelo canal (`gov.archive`).

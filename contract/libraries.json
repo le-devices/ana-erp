@@ -1147,6 +1147,45 @@
    }
   }
  },
+ "fiscal.emission": {
+  "errors": [
+   "FISCAL_MODEL",
+   "FISCAL_NOT_FOUND",
+   "FISCAL_POLICY",
+   "FISCAL_STATUS"
+  ],
+  "functions": {
+   "on_invoice": {
+    "kwargs": false,
+    "optional": [
+     "on_result",
+     "services"
+    ],
+    "required": [
+     "origin_kind",
+     "key",
+     "bills"
+    ],
+    "varargs": false
+   },
+   "policy": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "origin_kind"
+    ],
+    "varargs": false
+   },
+   "resend": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "document_id"
+    ],
+    "varargs": false
+   }
+  }
+ },
  "fiscal.nfse": {
   "errors": [
    "FISCAL_ORIGIN",

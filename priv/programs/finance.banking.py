@@ -170,10 +170,10 @@ def offset(party_id, user):
     made = []
     for (ck, cacc), (dk, dacc) in PAIRS:
         credits = ana.sql("SELECT id, amount, kind, account, due_date FROM finance.bill WHERE party_id = $1 AND kind = $2 "
-                          "AND account = finance.account_for($3) AND status = 'open' ORDER BY due_date, id FOR UPDATE",
+                          "AND account = finance.account_for($3) AND status = 'open' AND NOT fiscal_hold ORDER BY due_date, id FOR UPDATE",
                           party_id, ck, cacc)
         debits = ana.sql("SELECT id, amount, kind, account, due_date FROM finance.bill WHERE party_id = $1 AND kind = $2 "
-                         "AND account = finance.account_for($3) AND status = 'open' ORDER BY due_date, id FOR UPDATE",
+                         "AND account = finance.account_for($3) AND status = 'open' AND NOT fiscal_hold ORDER BY due_date, id FOR UPDATE",
                          party_id, dk, dacc)
         ci = di = 0
         crest = Decimal(credits[0]["amount"]) if credits else ZERO

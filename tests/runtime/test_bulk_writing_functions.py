@@ -13,7 +13,9 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 DEF = re.compile(r"CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\s+([\w.]+)\s*\((.*?)\)\s*(.*?)AS\s+(\$\w*\$)(.*?)\4",
                  re.S | re.I)
 DROP = re.compile(r"DROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?([\w.]+)\s*(?:\((.*?)\))?", re.I | re.S)
-WRITES = re.compile(r"\b(insert\s+into|update\s+\S+\s+set|delete\s+from)\b", re.I)
+# L-092: "UPDATE finance.receipt r SET" (with an alias) writes too — the first pattern did not see it.
+WRITES = re.compile(r"\b(insert\s+into|update\s+(?:only\s+)?[\w.]+(?:\s+(?:as\s+)?(?!set\b)\w+)?\s+set|delete\s+from)\b",
+                    re.I)
 
 
 def arg_types(args):
