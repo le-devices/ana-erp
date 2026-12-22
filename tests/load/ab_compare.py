@@ -1,14 +1,21 @@
 # SPDX-FileCopyrightText: 2026 André Luis Pereira dos Santos
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Compares two core baselines (spec 062, D9, CA-062-05): prints the table — also to the GitHub step summary — and
-exits 1 on a clear regression. Shared runners are noisy, so a regression is a change that is large both in
-proportion and in absolute terms; anything smaller is shown, not failed.
+"""Compares two core baselines (spec 062, D9, CA-062-05): prints the table — also to the GitHub step summary.
 
-    python3 tests/load/ab_compare.py antes.json depois.json
+L-086, two kinds of number:
+  exact     the work census (SQL statements and rows read per action, fixed choices, two agreeing passes on each side):
+            any increase is a regression — unless tests/load/work_accepted.json accepts it with a reason. Exit 1.
+  measured  times, rates and memory on a shared runner: a regression is a change large both in proportion and in
+            absolute terms, and it only fails when a second round confirms it (--confirm). Exit 2 means "measured
+            regression not confirmed yet": ab_baseline.sh measures both sides again and calls this with --confirm.
+
+    python3 tests/load/ab_compare.py antes.json depois.json [--confirm antes2.json depois2.json]
 """
 import json
 import os
 import sys
+
+ACCEPTED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "work_accepted.json")
 
 # (section, field, label, lower is better, tolerance %, absolute floor)
 METRICS = [
@@ -105,19 +112,104 @@ def per_action(before, after):
     return "\n".join(out) + "\n"
 
 
+def accepted_work():
+    try:
+        with open(ACCEPTED, encoding="utf-8") as f:
+            return json.load(f).get("actions") or {}
+    except FileNotFoundError:
+        return {}
+
+
+def work(before, after, accepted=None):
+    """L-086: the census, action by action. Returns (table text, exact regressions, notes)."""
+    wb, wa = before.get("work") or {}, after.get("work") or {}
+    if not wb and not wa:
+        return "", [], []
+    accepted = accepted_work() if accepted is None else accepted
+    out = ["\n#### Trabalho por ação — contado, não cronometrado (antes → depois)\n",
+           "| ação | comandos SQL | linhas lidas | | |", "|---|---:|---:|---|---|"]
+    bad, notes = [], []
+    for name in sorted(set(wb) | set(wa)):
+        b, a = wb.get(name) or {}, wa.get(name) or {}
+        verdict, why = "", ""
+        if not a:
+            verdict = "não medida"
+            bad.append(f"trabalho: {name} não foi medida")
+        elif a.get("errors"):
+            verdict = "falhou"
+            if not b.get("errors"):
+                bad.append(f"trabalho: {name} falhou {a['errors']} de {a.get('runs')} vezes")
+        elif not b:
+            verdict = "nova"
+        elif not (a.get("stable") and b.get("stable")):
+            verdict = "instável"
+            notes.append(f"{name}: duas passadas no mesmo lado deram números diferentes — não decide; procurar a causa")
+        else:
+            worse = [k for k in ("sql", "rows") if a[k] > b[k]]
+            if worse:
+                acc = accepted.get(name) or {}
+                if all(a[k] <= acc.get(k, -1) for k in ("sql", "rows")):
+                    verdict, why = "aceita", acc.get("reason", "")
+                else:
+                    verdict = "regressão"
+                    bad.append(f"trabalho: {name} ({', '.join({'sql': 'comandos SQL', 'rows': 'linhas lidas'}[k] for k in worse)})")
+            elif a["sql"] < b["sql"] or a["rows"] < b["rows"]:
+                verdict = "melhorou"
+        out.append(f"| {name} | {b.get('sql', '—')} → {a.get('sql', '—')} | {b.get('rows', '—')} → {a.get('rows', '—')} "
+                   f"| {verdict} | {why} |")
+    # An acceptance the base already carries is no longer needed.
+    for name, acc in sorted(accepted.items()):
+        b = wb.get(name) or {}
+        if b and all(b.get(k, 0) >= acc.get(k, 0) for k in ("sql", "rows")):
+            notes.append(f"{name}: a aceitação de tests/load/work_accepted.json já está na base e pode sair")
+    return "\n".join(out) + "\n", bad, notes
+
+
+def report(before, after, title):
+    rows, measured = compare(before, after)
+    text_work, exact, notes = work(before, after)
+    exact += unmeasured(after)
+    text = (f"### {title}\n\n" + table(rows, before, after) + "\n" + text_work + per_action(before, after)
+            + profile(before, after))
+    if notes:
+        text += "\n" + "\n".join(f"- {n}" for n in notes) + "\n"
+    return text, exact, measured
+
+
 def main():
-    before, after = (json.load(open(p, encoding="utf-8")) for p in sys.argv[1:3])
-    rows, bad = compare(before, after)
-    bad += unmeasured(after)
-    text = "### Núcleo: antes × depois (mesma máquina)\n\n" + table(rows, before, after) + "\n" + per_action(before, after) + profile(before, after)
+    args = sys.argv[1:]
+    confirm = None
+    if "--confirm" in args:
+        i = args.index("--confirm")
+        confirm, args = args[i + 1:i + 3], args[:i]
+    before, after = (json.load(open(p, encoding="utf-8")) for p in args[:2])
+    text, exact, measured = report(before, after, "Núcleo: antes × depois (mesma máquina)")
+    verdict, code = "", 0
+    if exact:
+        verdict, code = "**Regressão (exata):** " + ", ".join(exact), 1
+    elif measured and confirm:
+        b2, a2 = (json.load(open(p, encoding="utf-8")) for p in confirm)
+        text2, exact2, measured2 = report(b2, a2, "Segunda rodada (confirmação do que foi medido)")
+        text += "\n" + text2
+        same = [m for m in measured if m in measured2]
+        if same:
+            verdict, code = "**Regressão confirmada nas duas rodadas:** " + ", ".join(same), 1
+        else:
+            verdict = ("Sem regressão: " + ", ".join(measured) + " não se repetiu na segunda rodada (variação da máquina; "
+                       "L-009, L-086).")
+    elif measured:
+        verdict, code = "Medida pior, a confirmar numa segunda rodada: " + ", ".join(measured), 2
+    else:
+        verdict = "Sem regressão."
     print(text)
+    print(verdict)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
-    if summary:
+    if summary and code != 2:                          # exit 2: the confirming call writes both rounds
         with open(summary, "a", encoding="utf-8") as f:
-            f.write(text + ("\n**Regressão:** " + ", ".join(bad) + "\n" if bad else "\nSem regressão.\n"))
-    if bad:
-        print("regressão: " + ", ".join(bad), file=sys.stderr)
-        sys.exit(1)
+            f.write(text + "\n" + verdict + "\n")
+    if code:
+        print(("regressão: " if code == 1 else "a confirmar: ") + ", ".join(exact or measured), file=sys.stderr)
+    sys.exit(code)
 
 
 if __name__ == "__main__":

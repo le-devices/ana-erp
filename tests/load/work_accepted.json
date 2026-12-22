@@ -1,0 +1,4 @@
+{
+ "_doc": "L-086: increases of the counted work (SQL statements and rows read per action of the load mix, in tests/load/core_baseline.py) accepted on purpose, with the reason. Values are per census pass (3 runs). An entry is needed only while the base does not carry the new count yet; the comparison says when it can go.",
+ "actions": {}
+}
