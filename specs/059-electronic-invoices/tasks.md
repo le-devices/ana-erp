@@ -4,7 +4,7 @@ Depende da spec 072 (canal), da spec 049 (fase 2 para ICMS e IPI na NF-e; a NFS-
 certificado A1 de teste. Começar pela NFS-e nacional: é o caso das empresas de serviço e o primeiro cliente.
 
 Plano em plan.md (22/12/2026). Fase 1 (NFS-e nacional contra o simulador, uma PR por etapa): etapa 1 T-059-01;
-etapa 2 perfil NFS-e no canal da 072 e simulador; etapa 3 T-059-02 com as pendências da T-059-04; etapa 4 T-059-03;
+etapa 2 perfil NFS-e no canal da 072 e simulador ✓ (PR #171); etapa 3 T-059-02 com as pendências da T-059-04; etapa 4 T-059-03;
 etapa 5 parte NFS-e das T-059-09 e 13. Fase 1h: homologação real da NFS-e (T-059-11), com o certificado ICP-Brasil.
 Fase 2: T-059-05..07. Fase 3: T-059-08, 10, 12, 13, 14.
 
