@@ -1286,6 +1286,7 @@ def consultas(state, s, r):
         visit(run("financeiro", "tax.run_cases", {})),
         visit(run("financeiro", "tax.which_rule", {"document": {"date": today(), "recipient": cust, "operation": "sale",
                                                                 "items": [{"product": goods[0], "quantity": 1, "unit_price": 50}]}})),
+        visit(run("fiscal", "fiscal.series", {})),                     # spec 059: the series of the fiscal documents
         visit(run("financeiro", "gov.panel", {})),
         visit(run("financeiro", "gov.archive_search", {})),
         visit(run("financeiro", "legislation.overview", {})),

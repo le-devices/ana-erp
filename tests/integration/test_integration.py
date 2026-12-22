@@ -15361,6 +15361,110 @@ class TestPricing(Base):
 
 
 # ---------------------------------------------------------------- spec 072
+class TestFiscalDocuments(Base):
+    """Spec 059 fase 1, etapa 1 (T-059-01, D6, D11, CA-059-06, CA-059-10): series per issuer, the number reserved by
+    the database in the issuing transaction — two connections at once never repeat it and a rollback leaves no gap —,
+    the situation only along the allowed paths, and the timeline that only grows."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        s, company, _ = http("GET", "/api/admin/company", token=cls.token)
+        assert s == 200, company
+        digits = "".join(ch for ch in (company.get("tax_id") or "") if ch.isalnum()).upper()
+        assert len(digits) == 14, f"a empresa de teste precisa de CNPJ: {company.get('tax_id')}"
+        # A branch of the company (same root), its own per run: the series is new each time.
+        cls.issuer = cnpj_alnum(digits[:8] + f"{2 + int(SUFFIX[-3:]):04d}")
+        cls.reserve = f"test.fiscal_reserve_{SUFFIX}"
+        CREATED_PROGRAMS.add(cls.reserve)
+        s, r, _ = http("PUT", f"/api/programs/{cls.reserve}", {"exposed": True, "source":
+            "from ana_lib.fiscal import documents as fd\n"
+            "def main(series, origin, fail=False, status=None, raw=None):\n"
+            "    d = fd.reserve(series, 'test_origin', origin, '10.00')\n"
+            "    for st in (status or []):\n"
+            "        fd.set_status(d['id'], st, code='100' if st == 'authorized' else None,\n"
+            "                      protocol='135' + str(d['number']) if st == 'authorized' else None)\n"
+            "    if raw:\n"
+            "        ana.sql_exec(raw, d['id'])\n"
+            "    if fail:\n"
+            "        raise ana.Error('TEST_ROLLBACK', 'desfaz a emissão')\n"
+            "    return d\n"}, cls.token)
+        assert s == 200, r
+
+    def ok(self, program, **params):
+        s, c, _ = self.run_program(program, params)
+        if "error" in c:
+            raise AnaRemoteError(c["error"].get("code"), c["error"].get("message"), c["error"])
+        self.assertEqual(s, 200, c)
+        return c["result"]
+
+    def rows(self, sql):
+        s, c, _ = http("POST", "/api/sql", {"sql": sql}, self.token)
+        self.assertEqual(s, 200, c)
+        return c["rows"]
+
+    def series(self, **extra):
+        return self.ok("fiscal.save_series", model="nfse", series=int(SUFFIX[-4:]) % 900 + 1, municipality="3550308",
+                       issuer_document=self.issuer, **extra)
+
+    def test_ca_059_06_two_connections_never_repeat_a_number_and_a_rollback_leaves_no_gap(self):
+        sr = self.series(start=41)
+        self.assertEqual(sr["next_number"], 41, sr)
+        # Production only after the homologation battery (CA-059-07); the number only moves through the database.
+        with self.assertRaises(AnaRemoteError) as e:
+            self.ok("fiscal.save_series", model="nfse", series=1, municipality="3550308", environment="production",
+                    issuer_document=self.issuer)
+        self.assertEqual(e.exception.code, "FISCAL_PRODUCTION_LOCKED")
+        with self.assertRaises(AnaRemoteError) as e:
+            self.series(start=7)
+        self.assertEqual(e.exception.code, "FISCAL_SERIES_NUMBER")
+
+        def issue(i):
+            s, c, _ = self.run_program(self.reserve, {"series": sr["id"], "origin": f"O{SUFFIX}-{i}", "fail": i % 10 == 0})
+            return c
+        with concurrent.futures.ThreadPoolExecutor(2) as ex:
+            out = list(ex.map(issue, range(80)))
+        failed = [c for c in out if "error" in c]
+        self.assertEqual({c["error"]["code"] for c in failed}, {"TEST_ROLLBACK"}, failed[:2])
+        numbers = sorted(c["result"]["number"] for c in out if "error" not in c)
+        self.assertEqual(len(numbers), 72)
+        self.assertEqual(numbers, list(range(41, 41 + 72)), "número repetido ou buraco")
+        self.assertEqual(self.ok("fiscal.series")["series"] >= 1, True)
+        self.assertEqual(int(self.scalar(f"SELECT next_number FROM fiscal.series WHERE id = {sr['id']}")), 41 + 72)
+        # The same origin again in the series: refused (invoicing twice never issues twice).
+        with self.assertRaises(AnaRemoteError) as e:
+            self.ok(self.reserve, series=sr["id"], origin=f"O{SUFFIX}-1")
+        self.assertEqual(e.exception.code, "FISCAL_DUPLICATE")
+
+    def test_ca_059_10_the_situation_follows_its_paths_and_the_timeline_only_grows(self):
+        sr = self.series()
+        d = self.ok(self.reserve, series=sr["id"], origin=f"T{SUFFIX}", status=["queued", "rejected", "queued", "authorized"])
+        events = self.rows(f"SELECT kind, code, description FROM fiscal.document_event WHERE document_id = {d['id']} ORDER BY id")
+        self.assertEqual([e[0] for e in events], ["created", "queued", "rejected", "queued", "authorized"], events)
+        self.assertIn(f"protocolo 135{d['number']}", events[-1][2])
+        # A path the law does not have: refused by the library and by the database.
+        with self.assertRaises(AnaRemoteError) as e:
+            self.ok(self.reserve, series=sr["id"], origin=f"T{SUFFIX}B", status=["authorized"])
+        self.assertEqual(e.exception.code, "FISCAL_STATUS")
+        with self.assertRaises(AnaRemoteError) as e:
+            self.ok(self.reserve, series=sr["id"], origin=f"T{SUFFIX}C",
+                    raw="UPDATE fiscal.document SET status = 'authorized' WHERE id = $1")
+        self.assertEqual(e.exception.code, "FISCAL_STATUS")
+        with self.assertRaises(AnaRemoteError) as e:
+            self.ok(self.reserve, series=sr["id"], origin=f"T{SUFFIX}D",
+                    raw="UPDATE fiscal.document SET number = number + 1000 WHERE id = $1")
+        self.assertEqual(e.exception.code, "FISCAL_IMMUTABLE")
+        # Nothing is deleted, nothing of the timeline changes — not even by the database's owner (CA-059-10).
+        if psql_available():
+            for sql in (f"DELETE FROM fiscal.document WHERE id = {d['id']}",
+                        f"UPDATE fiscal.document_event SET description = 'outra' WHERE document_id = {d['id']}",
+                        f"DELETE FROM fiscal.document_event WHERE document_id = {d['id']}"):
+                with self.assertRaises(Exception) as e:
+                    psql(sql)
+                self.assertIn("FISCAL_KEEP", str(e.exception))
+        self.assertEqual(len(self.rows(f"SELECT id FROM fiscal.document_event WHERE document_id = {d['id']}")), 5)
+
+
 class TestGovernmentChannel(Base):
     """Spec 072, phase 1: the A1 certificate read in the core (AES and legacy 3DES files), wrong password and another
     company refused without touching the current one, programs that cannot read the certificate, XML signed in the core

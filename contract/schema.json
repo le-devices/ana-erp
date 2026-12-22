@@ -867,6 +867,49 @@
    "updated_at": "timestamp with time zone not null",
    "updated_by": "text not null"
   },
+  "fiscal.document": {
+   "access_key": "text",
+   "amount": "numeric(14,2) not null",
+   "code": "text",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "id": "bigint not null",
+   "issued_on": "date not null",
+   "message": "text",
+   "number": "bigint not null",
+   "origin_key": "text not null",
+   "origin_kind": "text not null",
+   "party_id": "integer",
+   "protocol": "text",
+   "retain_until": "date not null",
+   "series_id": "integer not null",
+   "status": "text not null",
+   "transmission_id": "bigint",
+   "updated_at": "timestamp with time zone not null"
+  },
+  "fiscal.document_event": {
+   "at": "timestamp with time zone not null",
+   "by_user": "text not null",
+   "code": "text",
+   "description": "text not null",
+   "document_id": "bigint not null",
+   "id": "bigint not null",
+   "kind": "text not null"
+  },
+  "fiscal.series": {
+   "active": "boolean not null",
+   "company_id": "integer not null",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "environment": "text not null",
+   "id": "integer not null",
+   "issuer_document": "text not null",
+   "model": "text not null",
+   "municipality": "text",
+   "next_number": "bigint not null",
+   "retention_years": "integer not null",
+   "series": "integer not null"
+  },
   "flow.definition": {
    "active": "boolean not null",
    "cancel_sql": "text",
@@ -2243,7 +2286,7 @@
    "updated_by": "text not null"
   }
  },
- "migration": "118_receipt_navigation",
+ "migration": "119_fiscal_documents",
  "values": {
   "analytics.refresh_state.fact_mode": [
    "appended",
@@ -2664,6 +2707,36 @@
   "finance.statement_source.kind": [
    "api",
    "folder"
+  ],
+  "fiscal.document.status": [
+   "authorized",
+   "cancelled",
+   "denied",
+   "draft",
+   "queued",
+   "rejected",
+   "voided"
+  ],
+  "fiscal.document_event.kind": [
+   "authorized",
+   "cancelled",
+   "consulted",
+   "corrected",
+   "created",
+   "denied",
+   "note",
+   "queued",
+   "rejected",
+   "voided"
+  ],
+  "fiscal.series.environment": [
+   "production",
+   "test"
+  ],
+  "fiscal.series.model": [
+   "nfce",
+   "nfe",
+   "nfse"
   ],
   "flow.instance.status": [
    "cancelled",
@@ -3528,6 +3601,9 @@
   "columnar_internal.columnar_ensure_am_depends_catalog",
   "finance.receipt_follow_line",
   "finance.receipt_forget_lines",
+  "fiscal.document_created",
+  "fiscal.document_guard",
+  "fiscal.next_number",
   "flow.advance",
   "flow.resume_document",
   "flow.retry",

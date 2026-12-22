@@ -65,6 +65,18 @@
    "kind": "bounded",
    "reason": "gatilho por comando: apaga os recebimentos das linhas apagadas, na proporção do comando que o núcleo já conta"
   },
+  "fiscal.document_created": {
+   "kind": "bounded",
+   "reason": "gatilho de um documento fiscal: o evento de criação na linha do tempo"
+  },
+  "fiscal.document_guard": {
+   "kind": "bounded",
+   "reason": "gatilho de um documento fiscal: um evento da linha do tempo quando a situação muda"
+  },
+  "fiscal.next_number": {
+   "kind": "bounded",
+   "reason": "uma linha: anda o próximo número da série na transação da emissão"
+  },
   "flow.advance": {
    "kind": "bounded",
    "reason": "uma instância de esteira e seus passos"

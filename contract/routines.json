@@ -4009,6 +4009,90 @@
   },
   "writes": true
  },
+ "fiscal.save_series": {
+  "errors": [
+   "COMPANY_MISSING",
+   "FISCAL_PRODUCTION_LOCKED",
+   "FISCAL_SERIES_NUMBER",
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "role": "admin"
+  },
+  "params": {
+   "active": {
+    "default": true,
+    "required": false,
+    "type": "bool"
+   },
+   "environment": {
+    "choices": [
+     "production",
+     "test"
+    ],
+    "default": "test",
+    "required": false,
+    "type": "str"
+   },
+   "issuer_document": {
+    "required": false,
+    "type": "str"
+   },
+   "model": {
+    "choices": [
+     "nfce",
+     "nfe",
+     "nfse"
+    ],
+    "default": "nfse",
+    "required": true,
+    "type": "str"
+   },
+   "municipality": {
+    "required": false,
+    "type": "str"
+   },
+   "retention_years": {
+    "default": 5,
+    "required": false,
+    "type": "int"
+   },
+   "series": {
+    "default": 1,
+    "required": true,
+    "type": "int"
+   },
+   "start": {
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "value": "a série gravada: id, emitente, modelo, série, ambiente e próximo número"
+  },
+  "writes": true
+ },
+ "fiscal.series": {
+  "errors": [],
+  "headers": {
+   "command": "series"
+  },
+  "params": {
+   "model": {
+    "choices": [
+     "nfce",
+     "nfe",
+     "nfse"
+    ],
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "value": "as séries com o próximo número e a contagem por situação"
+  },
+  "writes": false
+ },
  "flows.act": {
   "errors": [
    "INVALID_PARAMETER"
