@@ -9187,8 +9187,10 @@ class TestIdentifiedReceipts(Base):
         code = c["result"]["code"]
         self.assertIn("finance.journal_entry", [t["table"] for t in c["rehearsal"]["tables"]])
         self.assertEqual({x["status"] for x in self.receipt(where)}, {"stopped"})
-        actions = [e for e in c["events"] if e.get("kind") == "actions"][-1]["data"]["items"]
-        self.assertEqual(actions[0]["params"]["confirm"], code)
+        # The routine's own button (the core adds the NEXT steps after it, L-084).
+        run_it = [a for e in c["events"] if e.get("kind") == "actions" for a in e["data"]["items"]
+                  if a.get("program") == "finance.receipts_bulk"]
+        self.assertEqual([a["params"]["confirm"] for a in run_it], [code])
         # A new fee arrived after the rehearsal: the selection changed, the old code is refused.
         self.statement_lines(bank, (f"L{SUFFIX}M9", -self.amount(39), f"TARIFA PACOTE {SUFFIX}", {}))
         with self.assertRaises(AnaRemoteError) as e:
