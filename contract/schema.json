@@ -2286,7 +2286,7 @@
    "updated_by": "text not null"
   }
  },
- "migration": "119_fiscal_documents",
+ "migration": "120_nfse_channel",
  "values": {
   "analytics.refresh_state.fact_mode": [
    "appended",
@@ -2797,6 +2797,10 @@
   "gov.service.environment": [
    "homologation",
    "production"
+  ],
+  "gov.service.profile": [
+   "nfe_soap",
+   "nfse_rest"
   ],
   "gov.service.sign_alg": [
    "sha1",

@@ -53,3 +53,70 @@ requests_carry_the_signed_document_without_its_declaration_test() ->
 
 backoff_test() ->
     ?assertEqual([30, 120, 600, 1800, 1800], [ana_gov_worker:backoff_s(N) || N <- [1, 2, 3, 4, 9]]).
+
+%% Spec 059 (fase 1, etapa 2): the national NFS-e's REST profile — the requests and the answers read by HTTP status, with
+%% the JSON field names and the "already an NFS-e" codes as data of the service.
+-define(NFSE_SVC, #{<<"submit_url">> => <<"https://h/sefin/nfse">>, <<"consult_url">> => <<"https://h/sefin/dps/">>,
+                    <<"status_url">> => <<"https://h/sefin/parametros_municipais/3550308/convenio">>,
+                    <<"options">> => #{}}).
+
+gz64(Xml) -> base64:encode(zlib:gzip(Xml)).
+js(Map) -> iolist_to_binary(json:encode(Map)).
+
+nfse_requests_test() ->
+    Svc = ?NFSE_SVC,
+    {<<"POST">>, <<"https://h/sefin/nfse">>, Hs, Body} = ana_gov_nfse:http(submit, Svc, <<"<DPS/>">>),
+    ?assertEqual(<<"application/json">>, proplists:get_value(<<"Content-Type">>, Hs)),
+    #{<<"dpsXmlGZipB64">> := B64} = json:decode(Body),
+    ?assertEqual(<<"<DPS/>">>, zlib:gunzip(base64:decode(B64))),
+    ?assertMatch({<<"GET">>, <<"https://h/sefin/dps/DPS35503082">>, _, <<>>},
+                 ana_gov_nfse:http(consult, Svc, <<"DPS35503082">>)),
+    ?assertMatch({<<"GET">>, <<"https://h/sefin/nfse/355">>, _, <<>>}, ana_gov_nfse:http(fetch, Svc, <<"355">>)),
+    ?assertMatch({<<"GET">>, <<"https://n/nfse/355">>, _, <<>>},
+                 ana_gov_nfse:http(fetch, Svc#{<<"options">> => #{<<"nfse_url">> => <<"https://n/nfse">>}}, <<"355">>)),
+    ?assertMatch({<<"GET">>, <<"https://h/sefin/parametros_municipais/3550308/convenio">>, _, <<>>},
+                 ana_gov_nfse:http(status, Svc, <<>>)),
+    %% Another name for the field, by data.
+    {_, _, _, Body2} = ana_gov_nfse:http(submit, Svc#{<<"options">> => #{<<"fields">> => #{<<"dps">> => <<"dps">>}}},
+                                         <<"<DPS/>">>),
+    ?assertMatch(#{<<"dps">> := _}, json:decode(Body2)).
+
+nfse_answers_test() ->
+    Svc = ?NFSE_SVC,
+    A = fun(Kind, Http, Body) -> ana_gov_nfse:answer(Kind, Svc, Http, Body) end,
+    %% Generated: the access key is the protocol and the NFS-e itself (not the JSON) is what is archived.
+    ?assertEqual({{authorized, <<"201">>, <<"NFS-e gerada"/utf8>>, <<"3550">>}, <<"<NFSe/>">>},
+                 A(submit, 201, js(#{<<"chaveAcesso">> => <<"3550">>, <<"nfseXmlGZipB64">> => gz64(<<"<NFSe/>">>)}))),
+    %% Generated without the key: no answer about the document — consulted, never sent again blindly.
+    ?assertEqual({http, 200}, A(submit, 200, js(#{<<"outro">> => 1}))),
+    ?assertEqual({{rejected, <<"E123">>, <<"Falha — no campo X"/utf8>>}, js(err(<<"E123">>))},
+                 A(submit, 400, js(err(<<"E123">>)))),
+    ?assertMatch({{rejected, <<"-">>, _}, _}, A(submit, 400, js(#{}))),
+    ?assertEqual({http, 503}, A(submit, 503, <<>>)),
+    ?assertEqual({http, 400}, A(submit, 400, <<"<html>">>)),
+    %% "Already an NFS-e" by the service's codes: the consultation reads the note that exists.
+    Dup = ana_gov_nfse:answer(submit, Svc#{<<"options">> => #{<<"duplicate_codes">> => [<<"E123">>]}}, 400,
+                              js(err(<<"E123">>))),
+    ?assertMatch({{duplicate, <<"E123">>, _}, _}, Dup),
+    %% The consultation: the DPS known gives the key, read next; unknown is the only case that sends again.
+    ?assertEqual({follow, fetch, <<"3550">>}, A(consult, 200, js(#{<<"chaveAcesso">> => <<"3550">>}))),
+    ?assertMatch({{not_found, <<"404">>, _}, _}, A(consult, 404, <<>>)),
+    ?assertEqual({http, 500}, A(consult, 500, <<>>)),
+    ?assertMatch({{authorized, <<"200">>, _, <<"3550">>}, <<"<NFSe/>">>},
+                 A(fetch, 200, js(#{<<"chaveAcesso">> => <<"3550">>, <<"nfseXmlGZipB64">> => gz64(<<"<NFSe/>">>)}))),
+    ?assertEqual({http, 404}, A(fetch, 404, <<>>)),
+    ?assertMatch({up, <<"200">>, _}, A(status, 200, <<"{}">>)),
+    ?assertEqual({http, 502}, A(status, 502, <<>>)),
+    %% Field names by data in the answers too.
+    Named = Svc#{<<"options">> => #{<<"fields">> => #{<<"key">> => <<"chave">>}}},
+    ?assertEqual({follow, fetch, <<"9">>}, ana_gov_nfse:answer(consult, Named, 200, js(#{<<"chave">> => <<"9">>}))).
+
+err(Code) ->
+    #{<<"erros">> => [#{<<"Codigo">> => Code, <<"Descricao">> => <<"Falha">>, <<"Complemento">> => <<"no campo X">>}]}.
+
+nfe_profile_answers_keep_the_soap_reading_test() ->
+    ?assertEqual({http, 500}, ana_gov_nfe:answer(submit, #{}, 500, <<>>)),
+    ?assertMatch({{unavailable, _, _}, _}, ana_gov_nfe:answer(submit, #{}, 200, <<"<html>">>)),
+    ?assertMatch({<<"POST">>, <<"https://h/s">>, _, _},
+                 ana_gov_nfe:http(status, #{<<"status_url">> => <<"https://h/s">>, <<"environment">> => <<"homologation">>,
+                                            <<"state">> => <<"SP">>, <<"options">> => #{}}, <<>>)).
