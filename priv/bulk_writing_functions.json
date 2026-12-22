@@ -93,6 +93,10 @@
    "kind": "bounded",
    "reason": "gatilho do desbloqueio de crédito de um cliente: marca para nova leitura só os recebimentos dele parados pelo bloqueio"
   },
+  "fiscal.close_delivery_task": {
+   "kind": "bounded",
+   "reason": "gatilho da nota entregue: fecha a única tarefa de entrega dela"
+  },
   "fiscal.close_task": {
    "kind": "bounded",
    "reason": "gatilho da nota que sai de rejeitada: fecha a única tarefa de correção dela"

@@ -66,6 +66,24 @@ class Pdf:
         self.pages[-1].append(b"%.2f w %.2f %.2f m %.2f %.2f l S" % (width, x1, y1, x2, y2))
         return self
 
+    def rect(self, x, y, w, h, fill=False, width=0.5):
+        """A rectangle from its lower-left corner; filled in black or only its border."""
+        self.pages[-1].append(b"%.2f %.2f %.2f %.2f re f" % (x, y, w, h) if fill
+                              else b"%.2f w %.2f %.2f %.2f %.2f re S" % (width, x, y, w, h))
+        return self
+
+    def qr(self, x, y, size, matrix, quiet=4):
+        """A QR Code (ana_lib.util.qr) in the square of side `size` whose lower-left corner is (x, y), with its quiet zone
+        of `quiet` modules inside the square: one path, every dark module a filled square."""
+        n = len(matrix)
+        unit = size / (n + 2 * quiet)
+        top = y + size - quiet * unit
+        cells = [b"%.3f %.3f %.3f %.3f re" % (x + (quiet + c) * unit, top - (r + 1) * unit, unit, unit)
+                 for r, row in enumerate(matrix) for c, dark in enumerate(row) if dark]
+        if cells:
+            self.pages[-1].append(b"\n".join(cells) + b" f")
+        return self
+
     def image_jpeg(self, data, x, y, max_w, max_h):
         """Draws a JPEG inside the box (x, y, max_w, max_h) keeping its proportion; returns the drawn width
         (0 when the data is not a JPEG)."""

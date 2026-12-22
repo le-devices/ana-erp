@@ -19,7 +19,8 @@
 -define(ZIP_MAX, 100 * 1024 * 1024).
 -define(PUBLISHABLE, [{<<"order">>, <<"Pedidos">>}, {<<"bill">>, <<"Faturas">>}, {<<"shipment">>, <<"Entregas">>},
                       {<<"service_order">>, <<"Atendimentos">>}, {<<"receipt">>, <<"Recibos">>},
-                      {<<"statement">>, <<"Extratos">>}, {<<"purchase_order">>, <<"Ordens de compra">>}]).
+                      {<<"statement">>, <<"Extratos">>}, {<<"purchase_order">>, <<"Ordens de compra">>},
+                      {<<"fiscal">>, <<"Notas fiscais">>}]).          % spec 059: DANFSE and XML of the authorized notes
 %% Spec 071 (D8): folders where the partner sends documents through the portal (upload, not only download).
 -define(PARTNER_UPLOAD, [{<<"certification">>, <<"Certificações"/utf8>>}]).
 -define(LEVELS, [{<<"view">>, ?VIEW}, {<<"download">>, ?DOWNLOAD}, {<<"upload">>, ?UPLOAD}, {<<"manage">>, ?MANAGE}]).

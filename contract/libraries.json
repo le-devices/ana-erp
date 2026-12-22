@@ -1087,6 +1087,67 @@
    }
   }
  },
+ "fiscal.danfse": {
+  "errors": [
+   "FISCAL_XML"
+  ],
+  "functions": {
+   "file_names": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "document"
+    ],
+    "varargs": false
+   },
+   "parse": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "xml"
+    ],
+    "varargs": false
+   },
+   "qr_text": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "key"
+    ],
+    "varargs": false
+   },
+   "render": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "nfse",
+     "company"
+    ],
+    "varargs": false
+   },
+   "value": {
+    "kwargs": false,
+    "optional": [
+     "fmt"
+    ],
+    "required": [
+     "fields",
+     "paths"
+    ],
+    "varargs": false
+   },
+   "wrap": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "text",
+     "width",
+     "size"
+    ],
+    "varargs": false
+   }
+  }
+ },
  "fiscal.documents": {
   "errors": [
    "FISCAL_DUPLICATE",
@@ -4862,6 +4923,100 @@
     "optional": [],
     "required": [
      "data"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "util.qr": {
+  "errors": [],
+  "functions": {
+   "alignment_positions": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "version"
+    ],
+    "varargs": false
+   },
+   "byte_capacity": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "version",
+     "ecl"
+    ],
+    "varargs": false
+   },
+   "data_codewords": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "version",
+     "ecl"
+    ],
+    "varargs": false
+   },
+   "encode": {
+    "kwargs": false,
+    "optional": [
+     "ecl",
+     "min_version"
+    ],
+    "required": [
+     "text"
+    ],
+    "varargs": false
+   },
+   "format_bits": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "ecl",
+     "mask"
+    ],
+    "varargs": false
+   },
+   "interleave": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "data",
+     "version",
+     "ecl"
+    ],
+    "varargs": false
+   },
+   "raw_modules": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "version"
+    ],
+    "varargs": false
+   },
+   "rs_divisor": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "degree"
+    ],
+    "varargs": false
+   },
+   "rs_remainder": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "data",
+     "divisor"
+    ],
+    "varargs": false
+   },
+   "version_bits": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "version"
     ],
     "varargs": false
    }

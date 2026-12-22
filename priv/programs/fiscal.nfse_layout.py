@@ -130,3 +130,57 @@ TEMPLATE = {"tag": "DPS", "attrs": {"xmlns": NAMESPACE, "versao": ROOT_VERSION},
         ]},
     ]},
 ]}
+
+# The DANFSE (Documento Auxiliar da NFS-e), read from the authorized NFS-e itself — never from the registry, which may
+# have changed since. Paths are relative to infNFSe ("nNFSe") or to the DPS inside it ("DPS/..."); the first one found
+# is shown. CONFERIR NA HOMOLOGAÇÃO (fase 1h): the consultation address of the QR Code and the blocks follow the
+# technical note of the DANFSE as the plan recorded them; the real homologation corrects them here, by data.
+DANFSE = {
+    "title": "DANFSe — Documento Auxiliar da NFS-e",
+    "qr": "https://www.nfse.gov.br/ConsultaPublica/?tpc=1&chave={key}",
+    "environment": {"1": "", "2": "SEM VALOR FISCAL — emitida em ambiente de homologação"},
+    "header": [
+        ("Número da NFS-e", ["nNFSe"]),
+        ("Competência", ["DPS/infDPS/dCompet"], "date"),
+        ("Emissão da DPS", ["DPS/infDPS/dhEmi"], "datetime"),
+        ("Processamento", ["dhProc"], "datetime"),
+        ("Série / número da DPS", ["DPS/infDPS/serie", "DPS/infDPS/nDPS"], "join"),
+    ],
+    "blocks": [
+        ("Prestador", [
+            ("CNPJ / CPF", ["DPS/infDPS/prest/CNPJ", "DPS/infDPS/prest/CPF"], "document"),
+            ("Inscrição municipal", ["DPS/infDPS/prest/IM"]),
+            ("Telefone", ["DPS/infDPS/prest/fone"]),
+            ("E-mail", ["DPS/infDPS/prest/email"]),
+            ("Simples Nacional", ["DPS/infDPS/prest/regTrib/opSimpNac"], {"1": "não optante", "2": "MEI", "3": "ME/EPP"}),
+        ]),
+        ("Tomador", [
+            ("CNPJ / CPF", ["DPS/infDPS/toma/CNPJ", "DPS/infDPS/toma/CPF"], "document"),
+            ("Nome", ["DPS/infDPS/toma/xNome"]),
+            ("Inscrição municipal", ["DPS/infDPS/toma/IM"]),
+            ("E-mail", ["DPS/infDPS/toma/email"]),
+        ]),
+        ("Serviço", [
+            ("Código de tributação nacional", ["DPS/infDPS/serv/cServ/cTribNac"]),
+            ("NBS", ["DPS/infDPS/serv/cServ/cNBS"]),
+            ("Local da prestação (IBGE)", ["DPS/infDPS/serv/locPrest/cLocPrestacao"]),
+            ("Descrição", ["DPS/infDPS/serv/cServ/xDescServ"], "text"),
+        ]),
+        ("Tributação municipal (ISSQN)", [
+            ("Alíquota", ["DPS/infDPS/valores/trib/tribMun/pAliq"], "percent"),
+            ("Retenção do ISSQN", ["DPS/infDPS/valores/trib/tribMun/tpRetISSQN"],
+             {"1": "não retido", "2": "retido pelo tomador", "3": "retido pelo intermediário"}),
+        ]),
+        ("Tributação federal (retenções)", [
+            ("PIS", ["DPS/infDPS/valores/trib/tribFed/piscofins/vPis"], "money"),
+            ("COFINS", ["DPS/infDPS/valores/trib/tribFed/piscofins/vCofins"], "money"),
+            ("Contribuição previdenciária", ["DPS/infDPS/valores/trib/tribFed/vRetCP"], "money"),
+            ("IRRF", ["DPS/infDPS/valores/trib/tribFed/vRetIRRF"], "money"),
+            ("CSLL", ["DPS/infDPS/valores/trib/tribFed/vRetCSLL"], "money"),
+        ]),
+        ("Valor", [
+            ("Valor do serviço", ["DPS/infDPS/valores/vServPrest/vServ"], "money"),
+            ("Tributos (Simples Nacional, %)", ["DPS/infDPS/valores/trib/totTrib/pTotTribSN"], "percent"),
+        ]),
+    ],
+}

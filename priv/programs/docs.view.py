@@ -6,6 +6,7 @@
 its row. Portal accounts see only documents of their own company (others: not found)."""
 
 from ana_lib.docs import common
+from ana_lib.fiscal import documents as fd
 from ana_lib.finance import receipt_rules as rr
 from ana_lib.docs import fields as company
 from ana_lib.util.format import compact, money
@@ -18,7 +19,8 @@ PARAMS = {
                          ["entry", "Lançamento contábil"], ["project_invoice", "Fatura de projeto"],
                          ["statement_line", "Linha do extrato"], ["milestone", "Marco (medição) do projeto"],
                          ["receipt", "Recebimento de compra"], ["supplier_invoice", "Nota do fornecedor"],
-                         ["payment", "Recebimento ou pagamento (dinheiro que entrou ou saiu)"]]},
+                         ["payment", "Recebimento ou pagamento (dinheiro que entrou ou saiu)"],
+                         ["fiscal_document", "Nota fiscal"]]},
     "key": {"type": "str", "required": True, "label": "número", "order": 2, "scan": True},
 }
 # Spec 085 (T-085-04): what main returns, as contract — the reader of the contract cannot tell it from the code.
@@ -30,7 +32,7 @@ STATUS = {"OPEN": "em aberto", "INVOICED": "faturado", "CANCELLED": "cancelado",
           "rejected": "recusada", "ordered": "comprada", "sent": "enviada", "partial": "parcial", "closed": "encerrada",
           "planned": "planejada", "released": "liberada", "in_progress": "em andamento", "completed": "concluída",
           "scheduled": "agendada", "en_route": "a caminho", "done": "concluída", "invoiced": "faturada"}
-PORTAL_KINDS = ("order", "bill", "service_order", "shipment", "project_invoice", "milestone")
+PORTAL_KINDS = ("order", "bill", "service_order", "shipment", "project_invoice", "milestone", "fiscal_document")
 FULFILLMENT = {"ok": "pode expedir", "held": "retido: aguardando estoque", "supply": "aguardando compra ou produção",
                "short": "aceito com falta"}
 
@@ -151,7 +153,8 @@ def view_order(key):
 
 def view_bill(key):
     b = ana.sql_one("SELECT b.id, b.kind, b.party_id, p.name AS party, b.document, b.issue_date, b.due_date, b.amount, b.status, "
-                    "  b.installment, b.installments, b.payment_method, b.payment_term, b.entry_id, b.custom "
+                    "  b.installment, b.installments, b.payment_method, b.payment_term, b.entry_id, b.custom, b.fiscal_hold, "
+                    "  b.fiscal_document_id, (SELECT d.number FROM fiscal.document d WHERE d.id = b.fiscal_document_id) AS fiscal_number "
                     "FROM finance.bill b JOIN base.party p ON p.id = b.party_id WHERE b.id = $1", number("bill", key))
     if not b:
         not_found("bill", key)
@@ -168,8 +171,13 @@ def view_bill(key):
         ana.table([{"cobrança": c["id"], "forma": {"pix": "PIX", "boleto": "Boleto", "card_link": "Cartão"}.get(c["method"], c["method"]),
                     "situação": st(c["status"]), "valor": money(c["amount"]), "pago": money(c["paid_amount"]) if c["paid_amount"] else "—",
                     "linha digitável / link": c["digitable_line"] or c["url"] or "—"} for c in charges], title="Cobranças")
+    if b["fiscal_hold"]:
+        ana.log("título retido até a nota fiscal ser autorizada: não pode ser cobrado nem baixado antes", "warning")
     origin = common.of_text(b["document"])
     acts = []
+    if b["fiscal_document_id"]:                              # spec 059: the note of this invoice
+        acts.append({"label": f"Nota fiscal {b['fiscal_number']}", **common.link("fiscal_document", b["fiscal_document_id"]),
+                     "open": True})
     # T-035-05b: the receipt or the supplier's note that made a payable bill, besides its purchase order.
     if b["kind"] == "payable" and not ana.context.party:
         for x in ana.sql("SELECT 'receipt' AS kind, id FROM supply.receipt WHERE bill_id = $1 "
@@ -204,7 +212,7 @@ def view_bill(key):
     ana.actions(acts, title="Relacionados")
     return {"kind": "bill", "id": b["id"], "document": b["document"], "amount": b["amount"], "status": b["status"],
             "due_date": b["due_date"], "charges": len(charges), "origin": origin and {"kind": origin[0], "key": origin[1]},
-            "company_fields": extra}
+            "company_fields": extra, "fiscal_document": b["fiscal_document_id"]}
 
 
 def view_service_order(key):
@@ -624,10 +632,70 @@ def view_supplier_invoice(key):
     return {"kind": "supplier_invoice", "id": i["id"], "status": i["status"], "bill": i["bill_id"]}
 
 
+FISCAL_ORIGIN = {"project_invoice": "Fatura de projeto", "sales_invoice": "Pedido faturado", "field_invoice": "OS faturada"}
+
+
+def fiscal_origin(kind, key):
+    """The document (kind, key) a note came from: the project invoice by number, the order and the OS by their text."""
+    if kind == "project_invoice":
+        return "project_invoice", str(key)
+    return common.of_text(key)
+
+
+def view_fiscal_document(key):
+    """Spec 059 (D7): the note — number, situation, key, value, its timeline, the DANFSE and the XML, and where it came
+    from. A portal account opens only its own company's notes, and never the internal timeline."""
+    d = ana.sql_one("SELECT d.id, d.number, d.status, d.amount, d.access_key, d.code, d.message, d.origin_kind, d.origin_key, "
+                    "  d.party_id, p.name AS party, d.danfse_file, d.xml_file, d.delivered_at, d.delivery_error, d.created_at, "
+                    "  s.model, s.series, s.environment FROM fiscal.document d JOIN fiscal.series s ON s.id = d.series_id "
+                    "LEFT JOIN base.party p ON p.id = d.party_id WHERE d.id = $1", number("fiscal_document", key))
+    if not d:
+        not_found("fiscal_document", key)
+    guard("fiscal_document", key, d["party_id"])
+    if ana.context.party and d["status"] not in ("authorized", "cancelled"):
+        not_found("fiscal_document", key)
+    good = {"authorized": "ok", "rejected": "bad", "denied": "bad"}.get(d["status"])
+    ana.metrics([{"label": "Situação", "value": fd.STATUS.get(d["status"], d["status"]), "status": good},
+                 {"label": "Valor", "value": money(d["amount"])},
+                 {"label": "Série", "value": f"{d['series']} ({fd.ENVIRONMENTS.get(d['environment'], d['environment'])})"},
+                 {"label": "Entregue ao cliente", "value": f"{d['delivered_at']:%d/%m/%Y %H:%M}" if d["delivered_at"] else "ainda não",
+                  "status": "ok" if d["delivered_at"] else ("bad" if d["delivery_error"] else None)}],
+                title=f"{fd.MODELS.get(d['model'], d['model'])} {d['number']} — {d['party'] or 'sem tomador'}")
+    if d["access_key"]:
+        ana.table([{"chave de acesso": d["access_key"]}], title="Chave")
+    if d["status"] in ("rejected", "denied") and not ana.context.party:
+        ana.log(f"{d['code'] or ''} {d['message'] or ''}".strip(), "error")
+    if d["delivery_error"] and not ana.context.party:
+        ana.log(f"entrega: {d['delivery_error']}", "warning")
+    if not ana.context.party:
+        ana.table([{"quando": e["at"], "passo": e["description"], "código": e["code"] or "—", "por": e["by_user"] or "—"}
+                   for e in ana.sql("SELECT at, description, code, by_user FROM fiscal.document_event WHERE document_id = $1 "
+                                    "ORDER BY at, id", d["id"])],
+                  title="Linha do tempo", empty="Sem passos registrados")
+    acts = []
+    if d["danfse_file"]:
+        acts.append({"label": "DANFSE (PDF)", "program": "fiscal.note_file", "params": {"document": d["id"], "kind": "danfse"},
+                     "download": True, "style": "primary"})
+    if d["xml_file"]:
+        acts.append({"label": "XML", "program": "fiscal.note_file", "params": {"document": d["id"], "kind": "xml"}, "download": True})
+    origin = fiscal_origin(d["origin_kind"], d["origin_key"])
+    if origin:
+        acts.append({"label": f"Abrir {FISCAL_ORIGIN.get(d['origin_kind'], 'origem').lower()} {d['origin_key']}",
+                     **common.link(origin[0], origin[1]), "open": True})
+    bills = ana.sql("SELECT id, document FROM finance.bill WHERE fiscal_document_id = $1 ORDER BY id", d["id"])
+    if bills:
+        ana.table([{"título": b["document"], "_open": common.link("bill", b["id"])} for b in bills], title="Títulos da fatura")
+    ana.actions(acts, title="Relacionados")
+    return {"kind": "fiscal_document", "id": d["id"], "number": d["number"], "status": d["status"], "amount": d["amount"],
+            "access_key": d["access_key"], "delivered": d["delivered_at"] is not None,
+            "danfse_file": d["danfse_file"], "xml_file": d["xml_file"], "bills": [b["id"] for b in bills]}
+
+
 VIEWS = {"order": view_order, "bill": view_bill, "service_order": view_service_order, "purchase_request": view_purchase_request,
          "purchase_order": view_purchase_order, "work_order": view_work_order, "shipment": view_shipment, "transfer": view_transfer,
          "entry": view_entry, "project_invoice": view_project_invoice, "statement_line": view_statement_line,
-         "milestone": view_milestone, "receipt": view_receipt, "supplier_invoice": view_supplier_invoice, "payment": view_payment}
+         "milestone": view_milestone, "receipt": view_receipt, "supplier_invoice": view_supplier_invoice, "payment": view_payment,
+         "fiscal_document": view_fiscal_document}
 
 
 def main(kind, key):

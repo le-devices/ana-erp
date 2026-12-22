@@ -180,6 +180,42 @@ a conhece. O que se guarda como resposta é o XML da NFS-e, não o JSON. Os cód
   com lote, assistente e filtros pela chave, é da fase 3.
 - **Teste:** e-mail no servidor de teste com o PDF, portal do cliente e verificador da spec 050.
 
+**Feito, etapa 5a (22/12/2026): DANFSE, guarda e entrega.** A etapa 5 foi dividida: 5a, a entrega; 5b, a prévia na
+fatura e o painel mínimo.
+- **Quem entrega.** A autorização acorda a entrega depois do COMMIT (gatilho `fiscal.wake_delivery`, tópico `fiscal`).
+  O núcleo (`ana_fiscal_delivery`, no líder) roda `fiscal.deliver` como o robô `system` até não sobrar nota. O
+  trabalhador é o mesmo dos recebimentos parados, generalizado em `ana_followup`: tópico, programa, consulta de
+  pendentes, rodadas e cronômetro de segurança.
+- **O que entrega.** O XML autorizado sai da guarda legal (o que o órgão devolveu, comprimido). O DANFSE é desenhado a
+  partir desse XML, nunca do cadastro de hoje (`fiscal.danfse`). Os blocos, os rótulos e o endereço do QR Code são
+  dados do pacote do leiaute (`DANFSE` em `fiscal.nfse_layout`, P21).
+- **QR Code.** Codificador próprio, em Python puro (`util.qr`, ISO/IEC 18004), desenhado pelo `util.pdf` (`qr`). O
+  teste decodifica o símbolo de forma independente (formato, máscara, blocos e Reed-Solomon por síndromes) e confere
+  as capacidades publicadas. Onde houver OpenCV, ele também lê o símbolo; o QR impresso no PDF foi lido assim.
+- **Para onde vai.**
+  - DANFSE e XML vão para a pasta do cliente "Notas fiscais" (`ana.files.publish("fiscal", …)`); só as contas do
+    portal daquele cliente alcançam essa pasta.
+  - O tomador recebe os dois arquivos por e-mail, na transação da entrega (spec 044), no endereço que a nota traz ou,
+    sem ele, no do cadastro.
+  - Sem conector de e-mail padrão, ou com e-mail inválido, a nota é entregue só na pasta, e a linha do tempo diz por
+    quê.
+- **Falha.** A entrega que falha é tentada de novo pelo cronômetro de segurança (cerca de 5 minutos), até 3 vezes. A
+  última falha vira tarefa do grupo fiscal, com a ação "Entregar de novo". A tarefa fecha sozinha quando a nota é
+  entregue (`fiscal.close_delivery_task`). O limite de tentativas está no índice parcial, no trabalhador e no programa;
+  um teste confere que os três batem.
+- **Navegação e portal.**
+  - `docs.view` ganhou o tipo "Nota fiscal": situação, chave, linha do tempo (só interna), DANFSE, XML, títulos e
+    origem.
+  - A fatura abre a sua nota e avisa quando o título está retido.
+  - `files.my_invoices` lista as notas do cliente com DANFSE e XML.
+  - `fiscal.note_file` abre os arquivos, também pela conta do portal, só para a própria empresa.
+- **Teste.**
+  - Na bateria (T-059-09), contra o simulador: a pasta e os nomes; o PDF lido da própria nota (chave, tomador, aviso de
+    homologação); o XML; o e-mail na fila com os dois anexos.
+  - Também na bateria: a navegação, o portal do cliente, a recusa a outra empresa, e as três falhas que viram tarefa e
+    fecham com a nova entrega.
+  - O e-mail é conferido na fila de saída; o envio pelo SMTP é coberto pela spec 044.
+
 ## Desempenho e escrita (RNF-059-01, RNF-059-03, spec 063)
 
 | Operação | Meta | Medida em |

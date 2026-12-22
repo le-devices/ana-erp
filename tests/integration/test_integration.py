@@ -15474,7 +15474,9 @@ class TestFiscalDocuments(Base):
     def test_ca_059_10_the_situation_follows_its_paths_and_the_timeline_only_grows(self):
         sr = self.series()
         d = self.ok(self.reserve, series=sr["id"], origin=f"TX{SUFFIX}", status=["queued", "rejected", "queued", "authorized"])
-        events = self.rows(f"SELECT kind, code, description FROM fiscal.document_event WHERE document_id = {d['id']} ORDER BY id")
+        # The situation's steps (kind <> 'note'): the delivery robot may add its notes at any moment (L-095).
+        events = self.rows(f"SELECT kind, code, description FROM fiscal.document_event WHERE document_id = {d['id']} "
+                           f"AND kind <> 'note' ORDER BY id")
         self.assertEqual([e[0] for e in events], ["created", "queued", "rejected", "queued", "authorized"], events)
         self.assertIn(f"protocolo 135{d['number']}", events[-1][2])
         # A path the law does not have: refused by the library and by the database.
@@ -15502,7 +15504,8 @@ class TestFiscalDocuments(Base):
                 with self.assertRaises(Exception) as e:
                     psql(sql)
                 self.assertIn("FISCAL_KEEP", str(e.exception))
-        self.assertEqual(len(self.rows(f"SELECT id FROM fiscal.document_event WHERE document_id = {d['id']}")), 5)
+        self.assertEqual(len(self.rows(f"SELECT id FROM fiscal.document_event WHERE document_id = {d['id']} "
+                                       f"AND kind <> 'note'")), 5)
 
 
     # ------------------------------------------------------------ etapa 3: the DPS from the service invoices
@@ -16105,7 +16108,8 @@ class TestGovernmentChannel(Base):
         self.assertEqual((n["status"], n["access_key"]), ("authorized", r["protocol"]), n)
         self.assertEqual(len(n["access_key"]), 50)
         self.assertFalse(self.held(inv["bill"]))
-        events = psql(f"SELECT string_agg(kind, ',' ORDER BY id) FROM fiscal.document_event WHERE document_id = {f['document']}")
+        events = psql(f"SELECT string_agg(kind, ',' ORDER BY id) FROM fiscal.document_event WHERE document_id = {f['document']} "
+                      f"AND kind <> 'note'")
         self.assertEqual(events, "created,queued,authorized")
         # An authorized note never stays with a cancelled invoice: the note is cancelled first (D4, later).
         self.assertEqual(self.err("projects.cancel_invoice", number=inv["number"], reason="teste da spec 059")["code"],
@@ -16178,3 +16182,150 @@ class TestGovernmentChannel(Base):
             self.assertEqual(psql(f"SELECT status FROM bpm.task WHERE id = {task}"), "done")
         finally:
             undo()
+
+    # ------------------------------------------------------------ spec 059 etapa 5a: the note is delivered (D7)
+    def mail_connector(self):
+        """A default SMTP connector of this test, to nowhere: the test reads what was queued (the delivery of e-mail is
+        spec 044's, tested there). Returns the undo that gives the default back."""
+        prev = psql("SELECT COALESCE(string_agg(name, ','), '') FROM integration.connector WHERE default_email")
+        name = f"t{SUFFIX}_nfmail"
+        body = {"kind": "smtp", "auth": "none", "default_email": True, "max_attempts": 1,
+                "options": {"host": "smtp-ninguem.invalid", "port": 2526, "security": "none", "allow_plain": True,
+                            "from": "erp@exemplo.test"}}
+        s, c, _ = http("PUT", f"/api/admin/connectors/{name}", body, self.token)
+        self.assertEqual(s, 200, c)
+
+        def undo():
+            http("PUT", f"/api/admin/connectors/{name}", {**body, "default_email": False, "active": False}, self.token)
+            if prev:
+                psql(f"UPDATE integration.connector SET default_email = true WHERE name = '{prev}'")
+        return undo
+
+    def delivered(self, doc, timeout=90):
+        end = time.time() + timeout
+        while True:
+            row = psql(f"SELECT COALESCE(delivered_at::text, ''), COALESCE(danfse_file, 0), COALESCE(xml_file, 0), "
+                       f"delivery_attempts, COALESCE(delivery_error, '') FROM fiscal.document WHERE id = {int(doc)}").split("|")
+            if row[0] or int(row[3]) or time.time() > end:
+                return {"at": row[0], "danfse": int(row[1]), "xml": int(row[2]), "attempts": int(row[3]), "error": row[4]}
+            time.sleep(1)
+
+    def fetch_file(self, file_id, token=None):
+        s, c, _ = http("POST", f"/api/files/files/{int(file_id)}/download", {}, token or self.token)
+        self.assertEqual(s, 200, c)
+        with urllib.request.urlopen(URL + c["url"] if c["url"].startswith("/") else c["url"], timeout=30) as resp:
+            return resp.read()
+
+    def test_t_059_09_the_authorized_note_is_delivered_to_the_folder_the_portal_and_the_taker(self):
+        sr, undo = self.emitting()
+        unmail = self.mail_connector()
+        try:
+            code = f"ENT{SUFFIX}"
+            customer, doc = self.emission_project(code, f"Tomador entrega {SUFFIX}")
+            email = f"nfse.{SUFFIX}@cliente.test"
+            self.ok("base.save_party", id=customer, name=f"Tomador entrega {SUFFIX}", tax_id=doc, email=email)
+            inv = self.ok("projects.invoice_project", project=code)
+            f = inv["fiscal"]
+            self.assertEqual(self.wait(f["transmission"])["status"], "authorized")
+            # RF-059-07: the authorization wakes the delivery (no click, no polling): DANFSE and XML in the folder.
+            d = self.delivered(f["document"])
+            self.assertTrue(d["at"], d)
+            self.assertEqual((d["attempts"], d["error"]), (0, ""), d)
+            name = f"NFS-e {f['number']} série {sr['series']}"
+            folder = psql(f"SELECT fo.name || '|' || fo.external FROM files.file fi JOIN files.folder fo ON fo.id = fi.folder_id "
+                          f"WHERE fi.id = {d['danfse']}")
+            self.assertEqual(folder, "Notas fiscais|true")
+            self.assertEqual(psql(f"SELECT name FROM files.file WHERE id = {d['xml']}"), f"{name}.xml")
+            pdf = self.fetch_file(d["danfse"])
+            self.assertTrue(pdf.startswith(b"%PDF"))
+            key = self.note(f["document"])["access_key"]
+            self.assertIn(" ".join(key[i:i + 4] for i in range(0, 50, 4)).encode(), pdf)        # read from the note itself
+            self.assertIn(f"Tomador entrega {SUFFIX}".encode(), pdf)
+            self.assertIn(b"SEM VALOR FISCAL", pdf)                                            # homologation
+            xml = self.fetch_file(d["xml"])
+            self.assertIn(f'Id="NFS{key}"'.encode(), xml)
+            # Spec 044: to the taker, in the transaction of the delivery, with both files attached.
+            mail = json.loads(psql(f"SELECT payload::text FROM integration.outbox WHERE kind = 'email' "
+                                   f"AND payload->'to' ? '{email}' ORDER BY id DESC LIMIT 1"))
+            self.assertEqual(sorted(a["file"] for a in mail["attachments"]), sorted([d["danfse"], d["xml"]]))
+            self.assertIn(f"NFS-e {f['number']}", mail["subject"])
+            events = psql(f"SELECT string_agg(COALESCE(code, ''), ',' ORDER BY id) FROM fiscal.document_event "
+                          f"WHERE document_id = {f['document']} AND kind = 'note'")
+            self.assertEqual(events, "delivered")
+            # Navigation (spec 035): the bill opens the note, the note opens its files, its bills and its origin.
+            bill = self.ok("docs.view", kind="bill", key=str(inv["bill"]))
+            self.assertEqual(bill["fiscal_document"], f["document"])
+            view = self.ok("docs.view", kind="fiscal_document", key=str(f["document"]))
+            self.assertEqual((view["status"], view["delivered"], view["bills"]), ("authorized", True, [inv["bill"]]))
+            # Portal (spec 037): the customer's account sees and downloads its note; another company's account does not.
+            ext = f"nfx{SUFFIX}"
+            CREATED_USERS.append(ext)
+            s, c, _ = http("POST", "/api/admin/users", {"username": ext, "role": "external", "party_id": customer,
+                                                        "password": "Initial-pass-1"}, self.token)
+            self.assertEqual(s, 200, c)
+            tk = login(ext, "Initial-pass-1")
+            s, c, _ = http("POST", "/api/me/password", {"current": "Initial-pass-1", "new": "Changed-pass-1"}, tk)
+            self.assertEqual(s, 200, c)
+            s, c, _ = self.run_program("fiscal.note_file", {"document": f["document"], "kind": "danfse"}, token=tk)
+            self.assertEqual(s, 200, c)
+            self.assertEqual(c["result"]["_download"], {"file": d["danfse"]})
+            self.assertTrue(self.fetch_file(d["danfse"], token=tk).startswith(b"%PDF"))
+            s, c, _ = self.run_program("files.my_invoices", {}, token=tk)
+            self.assertEqual((s, c["result"]["notes"]), (200, 1), c)
+            other = self.ok("base.save_party", name=f"Outro cliente {SUFFIX}")["id"]
+            ext2 = f"nfy{SUFFIX}"
+            CREATED_USERS.append(ext2)
+            http("POST", "/api/admin/users", {"username": ext2, "role": "external", "party_id": other,
+                                              "password": "Initial-pass-1"}, self.token)
+            tk2 = login(ext2, "Initial-pass-1")
+            http("POST", "/api/me/password", {"current": "Initial-pass-1", "new": "Changed-pass-1"}, tk2)
+            s, c, _ = self.run_program("fiscal.note_file", {"document": f["document"]}, token=tk2)
+            self.assertEqual(c["error"]["code"], "FISCAL_NOT_FOUND", c)
+            s, c, _ = self.run_program("docs.view", {"kind": "fiscal_document", "key": str(f["document"])}, token=tk2)
+            self.assertEqual(c["error"]["code"], "DOCUMENT_NOT_FOUND", c)
+        finally:
+            unmail()
+            undo()
+
+    def test_t_059_09_a_delivery_that_keeps_failing_becomes_a_task_that_delivers_again(self):
+        sr, undo = self.emitting()
+        try:
+            code = f"ENF{SUFFIX}"
+            self.emission_project(code, f"Tomador entrega falha {SUFFIX}")
+            inv = self.ok("projects.invoice_project", project=code)
+            f = inv["fiscal"]
+            self.assertEqual(self.wait(f["transmission"])["status"], "authorized")
+            first = self.delivered(f["document"])
+            self.assertTrue(first["at"], first)
+        finally:
+            undo()
+        # The note loses (by test) its way to the government's answer in the archive: the delivery fails, is tried
+        # again up to three times (the robot's safety timer may take one of them), then becomes a task for group fiscal.
+        tid = f["transmission"]
+        psql(f"UPDATE fiscal.document SET delivered_at = NULL, danfse_file = NULL, xml_file = NULL, transmission_id = NULL "
+             f"WHERE id = {f['document']}")
+        try:
+            for _ in range(3):
+                if int(psql(f"SELECT delivery_attempts FROM fiscal.document WHERE id = {f['document']}")) >= 3:
+                    break
+                self.ok("fiscal.deliver")
+            self.assertEqual(psql(f"SELECT delivery_attempts || '|' || (delivered_at IS NULL) FROM fiscal.document "
+                                  f"WHERE id = {f['document']}"), "3|true")
+            task = int(psql(f"SELECT task_id FROM fiscal.document WHERE id = {f['document']}"))
+            row = psql(f"SELECT status || '|' || group_name || '|' || program || '|' || params::text FROM bpm.task "
+                       f"WHERE id = {task}").split("|")
+            self.assertEqual(row[:3], ["waiting", "fiscal", "fiscal.deliver"], row)
+            self.assertEqual(json.loads(row[3]), {"document": f["document"]})
+            self.assertIn("guarda legal", psql(f"SELECT instructions FROM bpm.task WHERE id = {task}"))
+            # The robot leaves it alone after the last attempt (no loop): only the task's action tries again.
+            self.assertEqual(pcount("fiscal.document", f"id = {f['document']} AND status = 'authorized' AND delivered_at IS NULL "
+                                                       f"AND delivery_attempts < 3"), 0)
+            self.ok("fiscal.deliver")
+            self.assertEqual(psql(f"SELECT delivery_attempts FROM fiscal.document WHERE id = {f['document']}"), "3")
+        finally:
+            psql(f"UPDATE fiscal.document SET transmission_id = {tid} WHERE id = {f['document']}")
+        # The archive back, the task's action delivers it, and the task closes by itself.
+        r = self.ok("fiscal.deliver", document=f["document"])
+        self.assertEqual(r["delivered"], 1, r)
+        self.assertEqual(psql(f"SELECT status || '|' || how || '|' || outcome FROM bpm.task WHERE id = {task}"),
+                         "done|auto|delivered")

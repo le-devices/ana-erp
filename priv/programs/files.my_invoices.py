@@ -1,4 +1,4 @@
-# ana:description Minhas faturas: títulos e PDFs do cliente da conta do portal
+# ana:description Minhas faturas: títulos, PDFs e notas fiscais do cliente da conta do portal
 # ana:portal yes
 # ana:command faturas
 # ana:category Documentos e arquivos/Portal
@@ -26,6 +26,20 @@ def main(customer=None):
                 "_actions": [{"label": "PDF", "program": "finance.bill_pdf", "params": {"bill": b["id"]}, "download": True}]}
                for b in bills],
               title="Faturas")
+    # Spec 059 (D7): the authorized notes, with the DANFSE and the XML delivered to the customer's folder.
+    notes = ana.sql("SELECT id, number, status, amount, delivered_at, danfse_file, xml_file FROM fiscal.document "
+                    "WHERE party_id = $1 AND status IN ('authorized', 'cancelled') ORDER BY id DESC LIMIT 200", party)
+    if notes:
+        ana.table([{"nota": n["number"], "_open": doc_link("fiscal_document", n["id"]), "valor": money(n["amount"]),
+                    "situação": "autorizada" if n["status"] == "authorized" else "cancelada",
+                    "entregue": n["delivered_at"] or "a caminho",
+                    "_actions": [a for a in ({"label": "DANFSE", "program": "fiscal.note_file",
+                                              "params": {"document": n["id"], "kind": "danfse"}, "download": True}
+                                             if n["danfse_file"] else None,
+                                             {"label": "XML", "program": "fiscal.note_file",
+                                              "params": {"document": n["id"], "kind": "xml"}, "download": True}
+                                             if n["xml_file"] else None) if a]}
+                   for n in notes], title="Notas fiscais")
     try:
         folder = ana.files.folder(entity=("party", int(party)), subfolder="Faturas", create=False)
         pdfs = ana.files.list(folder)["files"]
@@ -34,4 +48,4 @@ def main(customer=None):
     if pdfs:
         ana.table([{"arquivo": f["name"], "atualizado": f["updated_at"]} for f in pdfs],
                   title="PDFs (baixe em Arquivos)")
-    return {"bills": len(bills), "pdfs": [f["name"] for f in pdfs]}
+    return {"bills": len(bills), "pdfs": [f["name"] for f in pdfs], "notes": len(notes)}

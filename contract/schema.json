@@ -875,6 +875,10 @@
    "code": "text",
    "created_at": "timestamp with time zone not null",
    "created_by": "text not null",
+   "danfse_file": "bigint",
+   "delivered_at": "timestamp with time zone",
+   "delivery_attempts": "smallint not null",
+   "delivery_error": "text",
    "id": "bigint not null",
    "issued_on": "date not null",
    "message": "text",
@@ -888,7 +892,8 @@
    "status": "text not null",
    "task_id": "bigint",
    "transmission_id": "bigint",
-   "updated_at": "timestamp with time zone not null"
+   "updated_at": "timestamp with time zone not null",
+   "xml_file": "bigint"
   },
   "fiscal.document_event": {
    "at": "timestamp with time zone not null",
@@ -2299,7 +2304,7 @@
    "updated_by": "text not null"
   }
  },
- "migration": "122_invoice_emission",
+ "migration": "123_nfse_delivery",
  "values": {
   "analytics.refresh_state.fact_mode": [
    "appended",
@@ -3619,6 +3624,7 @@
   "finance.bill_fiscal_guard",
   "finance.receipt_follow_line",
   "finance.receipt_forget_lines",
+  "fiscal.close_delivery_task",
   "fiscal.close_task",
   "fiscal.document_created",
   "fiscal.document_guard",
