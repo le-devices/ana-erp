@@ -1087,6 +1087,66 @@
    }
   }
  },
+ "fiscal.documents": {
+  "errors": [
+   "FISCAL_DUPLICATE",
+   "FISCAL_NOT_FOUND",
+   "FISCAL_STATUS"
+  ],
+  "functions": {
+   "note": {
+    "kwargs": false,
+    "optional": [
+     "code"
+    ],
+    "required": [
+     "document_id",
+     "description"
+    ],
+    "varargs": false
+   },
+   "reserve": {
+    "kwargs": false,
+    "optional": [
+     "party_id",
+     "user"
+    ],
+    "required": [
+     "series_id",
+     "origin_kind",
+     "origin_key",
+     "amount"
+    ],
+    "varargs": false
+   },
+   "series_for": {
+    "kwargs": false,
+    "optional": [
+     "environment",
+     "issuer_document"
+    ],
+    "required": [
+     "model"
+    ],
+    "varargs": false
+   },
+   "set_status": {
+    "kwargs": false,
+    "optional": [
+     "access_key",
+     "code",
+     "message",
+     "protocol",
+     "transmission_id"
+    ],
+    "required": [
+     "document_id",
+     "status"
+    ],
+    "varargs": false
+   }
+  }
+ },
  "flows.common": {
   "errors": [
    "FLOW_NOT_FOUND"

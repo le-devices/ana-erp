@@ -5,6 +5,7 @@
  "demo.hello": "dados de demonstração da instalação nova: não é uso de negócio",
  "finance.create_charge": "sistema externo: a cobrança vai ao gateway de pagamento, que a simulação não chama (RNF-067-01); coberta pelos testes de integração com o gateway simulado (RF-017-08, CA-017-02)",
  "finance.settle_charge": "sistema externo: a cobrança vai ao gateway de pagamento, que a simulação não chama (RNF-067-01); coberta pelos testes de integração com o gateway simulado (RF-017-08, CA-017-02)",
+ "fiscal.save_series": "implantação: a série nasce uma vez, com o CNPJ válido da empresa e o município emissor; o uso simulado passa a emitir por ela na etapa 4 da spec 059 (faturar e emitir num passo), que tira esta exceção; coberta pela bateria (CA-059-06)",
  "flows.act": "intervenção à mão numa etapa parada de uma esteira ligada (reprocessar, executar ou pular); a rodada só liga as esteiras com a opção flows e nunca deixa etapa parada para destravar; coberta pela bateria (spec 030)",
  "integration.generic_gateway_in": "modelo de conector chamado pelo núcleo com o aviso do gateway de pagamento (sistema externo, RNF-067-01); coberto pela bateria (spec 017)",
  "integration.generic_gateway_out": "modelo de conector chamado pelo núcleo para entregar a cobrança ao gateway de pagamento (sistema externo, RNF-067-01); coberto pela bateria (spec 017)",
