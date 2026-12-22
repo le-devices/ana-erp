@@ -1,0 +1,143 @@
+# 059 — Plano
+
+A nota é um documento do ANA (esquema `fiscal`) montado pelos programas Python a partir da fatura. Quem assina,
+transmite, consulta antes de repetir e guarda é o canal da spec 072 (núcleo Erlang). Este plano não cria outro
+caminho até o órgão: cada leiaute novo é um **perfil de mensagem** do canal mais um **montador** do documento.
+
+## Fases
+
+| Fase | O quê | Tarefas | Depende de |
+|---|---|---|---|
+| **1** | NFS-e do padrão nacional, ponta a ponta contra o simulador | T-059-01..04, a parte da NFS-e das T-059-09 e 13 | 072 fase 1 (feita), 049 fase 1 (feita) |
+| **1h** | Homologação real da NFS-e (CA-059-01 no ambiente de produção restrita) | T-059-11 para a NFS-e | certificado ICP-Brasil (o e-CPF da 072 fase 2, T-072-13) |
+| **2** | NF-e modelo 55, eventos e contingência | T-059-05..07 | 049 fase 2 (feita), pacotes de leiaute da 072 (T-072-04, 05) |
+| **3** | NFC-e, notas e CT-e de entrada, reforma tributária, painel completo, uso simulado | T-059-08, 10, 12, 13, 14 | fase 2 |
+
+A fase 1 é inteira testável no CI, como a 072 fase 1: certificados gerados na hora do teste e o simulador local
+(`tests/integration/gov_sim.py`) respondendo como a Sefin Nacional. Ela não depende do certificado real; só a
+homologação (fase 1h) depende.
+
+## O que a fonte oficial diz (conferido em 22/12/2026)
+
+Do manual dos contribuintes da API do Emissor Público Nacional (v1.2), com a documentação de produção restrita de
+dezembro de 2026:
+- `POST /nfse` gera a NFS-e de forma **síncrona** a partir da DPS. Rejeita com o motivo, ou devolve o XML da NFS-e.
+  Uma DPS que traz a chave de uma NFS-e a substituir gera também o evento de cancelamento por substituição;
+- `GET /nfse/{chaveAcesso}` consulta a NFS-e;
+- `GET /dps/{id}` devolve a chave da NFS-e gerada por uma DPS, se quem consulta for prestador, tomador ou
+  intermediário. `HEAD /dps/{id}` diz só se foi gerada. É a **consulta antes de repetir** do canal (CA-072-01);
+- o id da DPS é "DPS" + município emissor (7) + tipo de inscrição (1) + CNPJ, ou CPF com zeros à esquerda (14) +
+  série (5) + número (15): 45 posições;
+- `POST /nfse/{chaveAcesso}/eventos` registra eventos (cancelamento e outros). `GET` na mesma rota os consulta;
+- as mensagens da API são JSON, e o documento é XML assinado por quem o emite;
+- a conexão é identificada pelo certificado digital, também em produção restrita: sem certificado ICP-Brasil não há
+  homologação real (por isso a fase 1h).
+
+Os nomes exatos dos campos JSON, os códigos de rejeição e o leiaute da DPS (versão, grupos, regras) estão no Swagger de
+produção restrita (`adn.producaorestrita.nfse.gov.br/contribuintes/docs`), no Anexo I (DPS e NFS-e), no Anexo II
+(eventos) e nos esquemas XSD. Eles entram como **dados** no pacote do leiaute (T-072-04), nunca no código (P21). A
+etapa 2 confere esses dados contra o Swagger e grava no simulador o que conferiu.
+
+## Fase 1 em etapas (uma PR cada)
+
+### Etapa 1 — Documento fiscal, série e numeração (T-059-01, RF-059-06, D6, CA-059-06)
+
+Migração `fiscal`:
+- `fiscal.series`: empresa, estabelecimento (CNPJ ou CPF do emitente), modelo (`nfse`, `nfe`, `nfce`), série, próximo
+  número e ambiente (`test`, `production`);
+- `fiscal.document`:
+  - modelo, série e número, emitente, destinatário (`party_id`), origem (o tipo e a chave do documento da spec 035,
+    como `field_invoice`/`OS-12`), valor e data;
+  - `status` (a resposta do órgão: `draft`, `queued`, `authorized`, `rejected`, `cancelled`, `denied`, e `voided`
+    para o número inutilizado), código e
+    motivo do último retorno, chave de acesso, protocolo e `transmission_id` (a comunicação fica na
+    `gov.transmission` e é lida de lá, sem cópia — D11);
+- `fiscal.document_event`: a linha do tempo (envio, retorno, cancelamento, correção), com hora, quem, código e
+  descrição em termos de negócio. Só acréscimo: um gatilho recusa `UPDATE` e `DELETE` dentro da guarda legal
+  (CA-059-10), como a `gov.archive`.
+
+**Numeração no banco.** `fiscal.next_number(series)` faz `UPDATE … SET next = next + 1 RETURNING` na transação da
+emissão:
+- dois nós na mesma série esperam a trava da linha e nunca repetem o número (CA-059-06);
+- se a emissão desfaz, o número volta junto, e não fica buraco;
+- um documento numerado nunca é apagado: o abandonado vira `voided`, que é a inutilização na NF-e (fase 2). Na NFS-e
+  nacional não há inutilização: a DPS rejeitada é corrigida e reenviada com o mesmo número.
+
+**Teste:** 2 × 200 numerações em paralelo por duas conexões, sem repetição nem buraco.
+
+### Etapa 2 — Perfil NFS-e nacional no canal (072) e simulador
+
+- `gov.service.profile` aceita `nfse_rest`. O módulo `ana_gov_nfse` monta as requisições como o `ana_gov_nfe` faz para
+  o SOAP:
+  - envio: `POST /nfse` com a DPS assinada, comprimida e em base64 no JSON;
+  - consulta: `GET /dps/{id}` e depois `GET /nfse/{chave}`;
+  - estado do serviço: a consulta de parâmetros do convênio do município (`GET /parametros_municipais/{cMun}/convenio`);
+- o `ana_gov_worker` escolhe o módulo pelo perfil;
+- o `ana_gov_http` ganha `GET` e `HEAD`;
+- a assinatura usa o algoritmo do serviço (`sign_alg`) sobre o `infDPS`;
+- o simulador ganha as mesmas rotas, com os cenários de sempre: autorizar, rejeitar com código, fora do ar e resposta
+  perdida (a consulta por `/dps/{id}` acha a nota e não reenvia).
+
+**Testes:** integração contra o simulador, nos mesmos moldes da `TestGovernmentChannel`, e EUnit do montador de
+requisições.
+
+### Etapa 3 — DPS a partir das faturas de serviço (T-059-02, RF-059-01, 02, D1, D2)
+
+- Programa de biblioteca `fiscal.nfse`. Monta a DPS a partir de:
+  - a fatura da OS (`field.invoice_orders`), do projeto (`projects.invoice_project`) e a de venda de serviços
+    (`sales.invoice_order`);
+  - os impostos já calculados e gravados pelo motor (`tax.calculation` do documento, spec 049, RF-049-11): ISS,
+    retenções e Simples, sem recalcular;
+  - o prestador (empresa e estabelecimento, inscrição municipal) e o tomador (cadastro fiscal da spec 043);
+  - o serviço: código de tributação nacional, NBS e município de incidência, dos atributos fiscais do item (spec 049).
+- **Pendências antes de faturar** (T-059-04): o que falta no cadastro (inscrição municipal, código do serviço,
+  endereço do tomador) é recusado com a mensagem e o link para o cadastro, antes de numerar.
+- **Teste:** cada origem gera uma DPS que passa no esquema do pacote, com os valores dos casos de teste do motor.
+
+### Etapa 4 — Faturar e emitir num passo (T-059-03, RF-059-03, D3, RNF-059-02)
+
+- **Política.** Liga por operação (`fiscal.policy`: tipo de documento de origem → modelo e série). Desligada, faturar
+  continua como hoje.
+- **Ligada, a fatura nasce retida.** Os títulos são gravados com `fiscal_hold`: não são cobrados, não vão ao portal e
+  não entram na identificação de recebimentos (spec 080). A nota vai para a fila do canal na mesma transação
+  (`ana.gov.submit`).
+- **Autorizada.** Um gatilho na `gov.transmission` atualiza o `fiscal.document` e solta a retenção dos títulos, na
+  mesma transação em que o resultado é gravado (D3: pelo banco, nunca por conciliação depois). A cobrança e o e-mail
+  seguem pelo `on_result`, que só lê.
+- **Rejeitada.** A fatura fica "aguardando autorização", com o motivo e a correção ao lado. Corrigido o cadastro, a
+  mesma DPS (mesmo número) é montada de novo e reenviada. Desistir é cancelar a fatura pelo caminho de hoje, e a
+  retenção impede baixa em duplicidade.
+- **Teste:** com a política ligada, autorizada solta e rejeitada segura. Também a invariante (RNF-059-02): nenhum
+  título solto sem nota autorizada, e nenhuma nota autorizada com fatura cancelada.
+
+### Etapa 5 — DANFSE, guarda e entrega; prévia e painel mínimo (T-059-09 e 13, parte NFS-e; RF-059-07, 11)
+
+- **XML.** O XML autorizado já fica na guarda legal pelo canal (`gov.archive`).
+- **DANFSE.** É gerado pelo ANA (`util.pdf`), no leiaute da nota técnica do DANFSE, e guardado no repositório (spec
+  016). Vai ao cliente por e-mail (spec 044) e aparece no portal (spec 037) e na navegação (spec 035).
+- **Prévia na fatura.** Mostra "vai sair assim": serviço, ISS, retenções com a explicação do motor e pendências.
+- **Painel "Notas" mínimo.** Situação do órgão e da comunicação lado a lado, linha do tempo e reenvio. O painel completo,
+  com lote, assistente e filtros pela chave, é da fase 3.
+- **Teste:** e-mail no servidor de teste com o PDF, portal do cliente e verificador da spec 050.
+
+## Desempenho e escrita (RNF-059-01, RNF-059-03, spec 063)
+
+| Operação | Meta | Medida em |
+|---|---|---|
+| Fatura de serviço → DPS na fila, parte do ANA | ≤ 300 ms no p95 com 50 itens | etapa 4 (`baseline` da bateria) |
+| Escritas por NFS-e autorizada | 1 linha em `fiscal.document`; 2 eventos; 1 atualização de situação; 1 da série; o XML assinado e a resposta uma vez cada, comprimidos, na guarda | etapa 4, no orçamento por operação da spec 063 |
+| Situação parada | nenhuma escrita: o estado só é gravado quando muda | etapa 4 |
+
+## Segurança
+
+- **Certificado.** O certificado nunca sai do núcleo (spec 072). O montador entrega XML sem assinatura.
+- **Grupos de acesso.** Os programas `fiscal.*` ficam no grupo `fiscal`. Ver nota não dá acesso a emitir.
+- **Dados pessoais.** O CPF do tomador pessoa física segue a máscara da spec 080 (D8) nas listas.
+- **Rotinas.** As rotinas novas entram no inventário de segurança (spec 084) e no contrato (spec 085).
+
+## Lições aplicadas (P22)
+
+- **L-084.** Toda rotina nova que grava entra num cenário da simulação ou nas exceções com motivo, na mesma PR.
+- **L-079.** As regras que existem no gatilho e no código são comparadas por teste.
+- **L-011 e L-002.** Nomes reservados ficam fora das colunas. As regras do banco usam "CÓDIGO: mensagem".
+- **L-001.** Datas e horas vão como `timestamptz`, no fuso da instalação.
