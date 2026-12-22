@@ -24,7 +24,7 @@ A automação não substitui pessoas. Antes de cada versão maior, recomenda-se 
 | `admin` | papel administrador | 174 |
 | `team` | equipe técnica (administradores e grupos das políticas técnicas) | 6 |
 
-313 rotinas no contrato (`contract/routines.json`), 209 delas gravam.
+314 rotinas no contrato (`contract/routines.json`), 210 delas gravam.
 
 ## Identidades
 

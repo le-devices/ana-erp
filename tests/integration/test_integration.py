@@ -9167,6 +9167,47 @@ class TestIdentifiedReceipts(Base):
         self.wait_receipt(f"id = {by['O4']['id']}", "posted")
         self.assertEqual(self.receipt(f"id = {rin['id']}")[0]["status"], "returned")
 
+    # ---------------------------------------------------------------- fase 2, etapa 4 (T-080-10): the mass action
+    def test_ca_080_09_a_mass_action_runs_only_with_the_code_of_the_rehearsal_of_the_same_selection(self):
+        bank = self.bank()
+        fees = [self.amount(30 + i) for i in range(3)]
+        self.statement_lines(bank, *[(f"L{SUFFIX}M{i}", -a, f"TARIFA PACOTE {SUFFIX}", {}) for i, a in enumerate(fees)])
+        where = f"bank_account = '{bank}' AND direction = 'out'"
+        self.assertEqual({x["status"] for x in self.receipt(where)}, {"stopped"})
+        params = {"action": "post_to", "direction": "out", "bank_account": bank, "text": f"PACOTE {SUFFIX}",
+                  "account": "5.2.3", "note": "tarifas do pacote"}
+        # Never without the rehearsal (D4).
+        with self.assertRaises(AnaRemoteError) as e:
+            self.ok("finance.receipts_bulk", **params)
+        self.assertEqual(e.exception.code, "REHEARSAL_REQUIRED")
+        # The rehearsal: the effect and the code of this selection, and nothing kept.
+        s, c, _ = self.run_program("finance.receipts_bulk", params, rehearse=True)
+        self.assertEqual(s, 200, c)
+        self.assertEqual(c["result"]["selected"], 3, c["result"])
+        code = c["result"]["code"]
+        self.assertIn("finance.journal_entry", [t["table"] for t in c["rehearsal"]["tables"]])
+        self.assertEqual({x["status"] for x in self.receipt(where)}, {"stopped"})
+        actions = [e for e in c["events"] if e.get("kind") == "actions"][-1]["data"]["items"]
+        self.assertEqual(actions[0]["params"]["confirm"], code)
+        # A new fee arrived after the rehearsal: the selection changed, the old code is refused.
+        self.statement_lines(bank, (f"L{SUFFIX}M9", -self.amount(39), f"TARIFA PACOTE {SUFFIX}", {}))
+        with self.assertRaises(AnaRemoteError) as e:
+            self.ok("finance.receipts_bulk", **params, confirm=code)
+        self.assertEqual(e.exception.code, "SELECTION_CHANGED")
+        s, c, _ = self.run_program("finance.receipts_bulk", params, rehearse=True)
+        r = self.ok("finance.receipts_bulk", **params, confirm=c["result"]["code"])
+        self.assertEqual((r["selected"], r["done"]), (4, 4), r)
+        self.assertEqual({x["status"] for x in self.receipt(where)}, {"posted"})
+        self.assertEqual(self.count("finance.bank_statement_line", f"bank_account = '{bank}' AND status = 'open'"), 0)
+        # Receipts: a day of PIX nobody here knows, given back in one action.
+        self.statement_lines(bank, *[(f"L{SUFFIX}N{i}", self.amount(40 + i), "PIX RECEBIDO", {"payer_document": self.doc()})
+                                     for i in range(2)])
+        back = {"action": "returned", "bank_account": bank, "reason": "payer_unknown", "note": "depósitos por engano"}
+        s, c, _ = self.run_program("finance.receipts_bulk", back, rehearse=True)
+        r = self.ok("finance.receipts_bulk", **back, confirm=c["result"]["code"])
+        self.assertEqual(r["done"], 2, r)
+        self.assertEqual({x["status"] for x in self.receipt(f"bank_account = '{bank}' AND direction = 'in'")}, {"returned"})
+
     def test_ca_080_07_a_card_file_dropped_with_the_statements_goes_to_its_own_import(self):
         cust = self.customer("Cartão pasta", self.doc())
         b = self.bill(cust, Decimal("45.00"))
