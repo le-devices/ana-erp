@@ -114,5 +114,79 @@ def json_key(params):
     return json.dumps(params, sort_keys=True)
 
 
+
+class TestAbBaselineOrchestration(unittest.TestCase):
+    """L-086: the order of the rounds in tests/load/ab_baseline.sh, with git, docker, curl and python3 replaced by
+    recorders — nothing is built, started or measured. The script only runs whole in the CI (its first version failed
+    there on `set -u` before measuring anything)."""
+
+    STUB = {
+        "git": """#!/bin/bash
+[ "$1" = -C ] && shift 2
+case "$1" in
+  rev-parse) echo abc1234 ;;
+  worktree) [ "$2" = add ] && mkdir -p "$5" ;;
+esac
+exit 0
+""",
+        "docker": """#!/bin/bash
+echo "docker $*" >> "$LOG"
+[ "$2" = config ] && echo '{}'
+exit 0
+""",
+        "curl": "#!/bin/bash\nexit 0\n",
+        "python3": """#!/bin/bash
+[ "$1" = -c ] && { cat >/dev/null; exit 0; }
+case "$1" in
+  *core_baseline.py) echo "measure $3 ${5##*/}" >> "$LOG"; echo '{}' > "$5" ;;
+  *ab_compare.py)
+    n=$(grep -c '^compare' "$LOG" 2>/dev/null); echo "compare $*" >> "$LOG"
+    set -- $COMPARE_RC; shift "$n"; exit "${1:-0}" ;;
+esac
+exit 0
+""",
+    }
+
+    def run_script(self, compare_rc):
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            stubs = os.path.join(tmp, "bin")
+            os.makedirs(stubs)
+            for name, body in self.STUB.items():
+                path = os.path.join(stubs, name)
+                with open(path, "w") as f:
+                    f.write(body)
+                os.chmod(path, 0o755)
+            log = os.path.join(tmp, "log")
+            env = dict(os.environ, PATH=stubs + os.pathsep + os.environ["PATH"], LOG=log,
+                       AB_OUT=os.path.join(tmp, "ab"), COMPARE_RC=compare_rc)
+            r = subprocess.run(["bash", os.path.join(HERE, "..", "load", "ab_baseline.sh"), "dev"], env=env,
+                               capture_output=True, text=True, timeout=60)
+            with open(log) as f:
+                steps = [line.split()[0] + " " + (line.split()[-1] if line.startswith("measure") else "")
+                         for line in f if line.startswith(("measure", "compare"))]
+            return r.returncode, [s.strip() for s in steps], r.stderr
+
+    def test_l_086_one_round_when_nothing_is_to_confirm(self):
+        rc, steps, err = self.run_script("0")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(steps, ["measure depois.json", "measure antes.json", "compare"])
+
+    def test_l_086_an_exact_regression_fails_at_once(self):
+        rc, steps, err = self.run_script("1")
+        self.assertEqual(rc, 1, err)
+        self.assertEqual(steps[-1], "compare")
+        self.assertEqual(len(steps), 3)
+
+    def test_l_086_a_measured_regression_is_measured_again_base_first(self):
+        rc, steps, err = self.run_script("2 0")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(steps, ["measure depois.json", "measure antes.json", "compare",
+                                 "measure antes2.json", "measure depois2.json", "compare"])
+        rc, _, err = self.run_script("2 1")
+        self.assertEqual(rc, 1, err)
+
+
 if __name__ == "__main__":
     unittest.main()

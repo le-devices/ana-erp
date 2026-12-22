@@ -37,7 +37,7 @@ trap 'git -C "$REPO" worktree remove --force "$WORK/base" 2>/dev/null || true' E
 
 # The change: its stack is up already in the first round; brought up again (fresh volumes) in the second.
 measure_after() {
-  if [ "$2" = start ]; then
+  if [ "${2:-}" = start ]; then
     (cd "$REPO" && docker compose up -d --build)
     wait_live
   fi
