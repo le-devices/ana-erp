@@ -104,6 +104,34 @@ a conhece. O que se guarda como resposta é o XML da NFS-e, não o JSON. Os cód
   endereço do tomador) é recusado com a mensagem e o link para o cadastro, antes de numerar.
 - **Teste:** cada origem gera uma DPS que passa no esquema do pacote, com os valores dos casos de teste do motor.
 
+**Feito (22/12/2026):**
+- **Montador.** Biblioteca `fiscal.nfse`. Lê:
+  - as linhas de serviço da fatura (as peças e mercadorias ficam para a NF-e);
+  - o cálculo gravado da parte `service_sale` (o mais recente, porque um pedido refaturado guarda os antigos);
+  - o cadastro da empresa, da série e do tomador;
+  - os atributos fiscais.
+- **Leiaute como dado.** O pacote `fiscal.nfse_layout` traz os elementos, a ordem, os formatos, os limites, as
+  condições ("quando", "a menos que", "padrão") e, para cada fato, o rótulo e o lugar de correção. O montador não
+  escreve nenhum elemento nem nomeia nenhum tributo, e um teste confere isso (P21). A vigência do pacote numa tabela
+  continua na T-072-04.
+- **Tributo no leiaute.** Coluna `tax.tax.layout_code` (migração 121), com os valores iss, irrf, pis, cofins, csll,
+  inss e simples. Vem do pacote de regras (`br_services` 2026.12.1), do cadastro do tributo (`tax.save_tax`) e do ISS
+  criado pela alíquota do projeto. Dois tributos com o mesmo código somam.
+- **Código do serviço.** Os atributos `national_service_code` (código de tributação nacional, 6 dígitos) e `nbs`
+  valem para item, contrato e empresa. A busca segue essa ordem: primeiro o item, depois o contrato, por fim a
+  empresa. Itens com códigos diferentes na mesma fatura viram pendência, porque uma NFS-e leva um serviço.
+- **Pendências (T-059-04).** Cada uma vem com a rotina que corrige:
+  - o tomador abre `base.save_party`;
+  - o código abre `tax.set_attribute` no item, no contrato ou na empresa;
+  - a série abre `fiscal.save_series`;
+  - a inscrição municipal da empresa aponta para "Administração → Empresa", porque ainda não há rotina para isso.
+
+  O tomador no exterior também é pendência, porque a NFS-e de exportação vem depois. O endereço do tomador não
+  entrou como pendência: para um tomador no Brasil, o leiaute nacional o trata como opcional. Se a homologação
+  (fase 1h) mostrar o contrário, basta marcá-lo como obrigatório no pacote, sem mudar o programa.
+- **Rotina `fiscal.dps_check`.** É só leitura e está na visita de consultas da simulação. Mostra o que vai na DPS e
+  o que falta, sem reservar número: o número exibido é o próximo da série.
+
 ### Etapa 4 — Faturar e emitir num passo (T-059-03, RF-059-03, D3, RNF-059-02)
 
 - **Política.** Liga por operação (`fiscal.policy`: tipo de documento de origem → modelo e série). Desligada, faturar

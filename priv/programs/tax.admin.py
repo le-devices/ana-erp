@@ -324,12 +324,14 @@ def _write_package(pname, content, add, retire, reason, adopt_rows=frozenset()):
             ana.sql_exec("INSERT INTO finance.default_account (key, account, description) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
                          a["key"], a["code"], a.get("key_description") or a["description"])
     for t in content["taxes"]:
-        ana.sql_exec("INSERT INTO tax.tax (code, name, sequence, scope, roles, package, updated_by) "
-                     "VALUES ($1, $2, $3, $4, $5::text::jsonb, $6, $7) ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, "
+        # Spec 059: the layout code a package gives the tax; one the company chose stays when the package has none.
+        ana.sql_exec("INSERT INTO tax.tax (code, name, sequence, scope, roles, package, updated_by, layout_code) "
+                     "VALUES ($1, $2, $3, $4, $5::text::jsonb, $6, $7, $8) ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, "
                      "sequence = EXCLUDED.sequence, scope = EXCLUDED.scope, roles = tax.tax.roles || EXCLUDED.roles, "
-                     "package = EXCLUDED.package, updated_at = now(), updated_by = EXCLUDED.updated_by",
+                     "package = EXCLUDED.package, updated_at = now(), updated_by = EXCLUDED.updated_by, "
+                     "layout_code = COALESCE(EXCLUDED.layout_code, tax.tax.layout_code)",
                      t["code"], t["name"], int(t.get("sequence", 100)), t.get("scope", "item"),
-                     engine.canonical(t.get("roles", {})), pname, user)
+                     engine.canonical(t.get("roles", {})), pname, user, t.get("layout_code"))
     for a in content["attributes"]:
         ana.sql_exec("INSERT INTO tax.attribute (entity, code, value_type, code_list, source, description, package) "
                      "VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (entity, code) DO UPDATE SET value_type = EXCLUDED.value_type, "
@@ -508,8 +510,8 @@ def contract_rate(code, rate, withheld, on=None):
     if tax is None:
         if rate <= 0:
             return None
-        ana.sql_exec("INSERT INTO tax.tax (code, name, sequence, scope, roles, updated_by) VALUES ('iss', 'ISS', 30, 'item', "
-                     "'{\"expense\": \"tax_on_revenue\", \"payable\": \"iss_payable\", \"withheld\": \"iss_payable\"}', $1)",
+        ana.sql_exec("INSERT INTO tax.tax (code, name, sequence, scope, roles, updated_by, layout_code) VALUES ('iss', 'ISS', 30, 'item', "
+                     "'{\"expense\": \"tax_on_revenue\", \"payable\": \"iss_payable\", \"withheld\": \"iss_payable\"}', $1, 'iss')",
                      ana.context.user)
     on = on or datetime.date.today()
     crit = {"contract.code": code, "doc.operation": "service_sale"}

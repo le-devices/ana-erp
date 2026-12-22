@@ -11,7 +11,7 @@ withholding rules for services; the company's tax officer validates them before 
 """
 
 NAME = "br_services"
-VERSION = "2026.11.2"
+VERSION = "2026.12.1"
 TITLE = "Serviços no Brasil: Simples Nacional (anexos III e V, fator R), ISS e retenções"
 NOTICE = "Pacote de exemplo do produto — conferir com o contador antes de usar."
 
@@ -48,16 +48,16 @@ INDICATORS = [
 ]
 
 TAXES = [
-    {"code": "simples", "name": "Simples Nacional (DAS)", "sequence": 10, "scope": "item",
+    {"code": "simples", "layout_code": "simples", "name": "Simples Nacional (DAS)", "sequence": 10, "scope": "item",
      "roles": {"expense": "tax_on_revenue", "payable": "simples_payable"}},
-    {"code": "iss_simples_wh", "name": "ISS retido de prestador do Simples", "sequence": 20, "scope": "item",
+    {"code": "iss_simples_wh", "layout_code": "iss", "name": "ISS retido de prestador do Simples", "sequence": 20, "scope": "item",
      "roles": {"withheld": "simples_payable"}},
-    {"code": "iss", "name": "ISS", "sequence": 30, "scope": "item",
+    {"code": "iss", "layout_code": "iss", "name": "ISS", "sequence": 30, "scope": "item",
      "roles": {"expense": "tax_on_revenue", "payable": "iss_payable", "withheld": "iss_payable"}},
-    {"code": "irrf_wh", "name": "IRRF retido", "sequence": 40, "scope": "document", "roles": {"withheld": "federal_withheld"}},
-    {"code": "pis_wh", "name": "PIS retido", "sequence": 41, "scope": "document", "roles": {"withheld": "federal_withheld"}},
-    {"code": "cofins_wh", "name": "COFINS retida", "sequence": 42, "scope": "document", "roles": {"withheld": "federal_withheld"}},
-    {"code": "csll_wh", "name": "CSLL retida", "sequence": 43, "scope": "document", "roles": {"withheld": "federal_withheld"}},
+    {"code": "irrf_wh", "layout_code": "irrf", "name": "IRRF retido", "sequence": 40, "scope": "document", "roles": {"withheld": "federal_withheld"}},
+    {"code": "pis_wh", "layout_code": "pis", "name": "PIS retido", "sequence": 41, "scope": "document", "roles": {"withheld": "federal_withheld"}},
+    {"code": "cofins_wh", "layout_code": "cofins", "name": "COFINS retida", "sequence": 42, "scope": "document", "roles": {"withheld": "federal_withheld"}},
+    {"code": "csll_wh", "layout_code": "csll", "name": "CSLL retida", "sequence": 43, "scope": "document", "roles": {"withheld": "federal_withheld"}},
 ]
 
 # Progressive brackets: key "<annex>/<order>", value = upper limit of the RBT12, data = nominal rate, deduction

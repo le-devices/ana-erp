@@ -752,7 +752,7 @@ class TestProjects(Base):
     def test_ca_008_05_expense_consumes_stock(self):
         p = self.make_project()
         # The test brings the stock it consumes (repeated runs must not exhaust the demo balance).
-        self.client.call("inventory.stock_in", product="SENSOR-IMU", quantity=2, warehouse="LAB", document=f"TEST-{SUFFIX}")
+        self.client.call("inventory.stock_in", product="SENSOR-IMU", quantity=2, warehouse="LAB", document=f"TEST-X{SUFFIX}")
         before = self.scalar("SELECT sum(quantity) FROM inventory.stock_movement m JOIN base.product p "
                              "ON p.id = m.product_id WHERE p.code = 'SENSOR-IMU'")
         r = self.client.call("projects.post_expense", project=p, kind="component", description="IMU",
@@ -4071,7 +4071,7 @@ class TestTransports(Base):
         self.assertIn(a, c["current"])                                       # side-by-side comparison source
 
     def test_ca_034_05_masked_copy_dry_run(self):
-        email, doc = f"segredo{SUFFIX}@empresa-real.com.br", cnpj(f"{SUFFIX}0002")
+        email, doc = f"segredo{SUFFIX}@empresa-real.com.br", fresh_cnpj()
         name = f"Cliente Sigiloso {SUFFIX}"
         p1 = self.client.call("base.save_party", name=name, email=email, tax_id=doc, state="SP")["id"]
         p2 = self.client.call("base.save_party", name=f"Outra {SUFFIX}", email=email, state="SP")["id"]
@@ -4118,7 +4118,7 @@ class TestTransports(Base):
         self.fail("copy did not finish")
 
     def test_ca_034_06_outbound_blocked(self):
-        name = f"test.outbound_{SUFFIX}"
+        name = f"test.outbound_x{SUFFIX}"
         self.save(name, "def main():\n    try:\n        ana.http('qualquer', 'GET', '/')\n    except ana.Error as e:\n        return e.code\n")
         try:
             self.assertEqual(http("PUT", "/api/admin/settings/outbound_blocked", {"value": 1}, self.token)[0], 200)
@@ -4434,7 +4434,7 @@ class TestGeo(Base):
     def test_ca_032_02_schedule_estimates_travel(self):
         emp = self.client.call("projects.save_employee", name=f"Técnico Geo {SUFFIX}", profile="TEC", hourly_cost="60")["id"]
         self.call("field.save_technician", employee=emp, warehouse=self.wh)
-        os_ = self.call("field.open_order", customer=self.customer, description=f"Calibração {SUFFIX}")["number"]
+        os_ = self.call("field.open_order", customer=self.customer, description=f"Calibração X {SUFFIX}")["number"]
         start = (ana_now() + datetime.timedelta(days=40)).replace(hour=9, minute=0, second=0, microsecond=0)
         r = self.call("field.schedule", order=os_, technician=emp, start=start.isoformat(timespec="minutes"))
         self.assertEqual((Decimal(str(r["distance_km"])), r["travel_min"]), (Decimal("109.2"), 132))
@@ -5309,11 +5309,11 @@ class TestIntegratedFinance(Base):
         d = today.strftime("%Y%m%d")
         amount = Decimal(f"5{SUFFIX[-3:]}.37")
         r = self.ok("finance.import_statement", bank_account=a, closing_balance=str(-amount - Decimal("35.90")), closing_date=today.isoformat(),
-                    content=self.ofx((d, "-35.90", f"T1{SUFFIX}", "TARIFA PACOTE SERVICOS"), (d, str(-amount), f"T2{SUFFIX}", "TED MESMA TITULARIDADE")))
+                    content=self.ofx((d, "-35.90", f"T1X{SUFFIX}", "TARIFA PACOTE SERVICOS"), (d, str(-amount), f"T2X{SUFFIX}", "TED MESMA TITULARIDADE")))
         self.assertEqual(r["reconciled"]["rules"], 1)
-        self.assertEqual(self.scalar(f"SELECT rule FROM finance.bank_statement_line WHERE id = {self.line(a, f'T1{SUFFIX}')}")[:5], "rule:")
+        self.assertEqual(self.scalar(f"SELECT rule FROM finance.bank_statement_line WHERE id = {self.line(a, f'T1X{SUFFIX}')}")[:5], "rule:")
         r = self.ok("finance.import_statement", bank_account=b, closing_balance=str(amount), closing_date=today.isoformat(),
-                    content=self.ofx((d, str(amount), f"T3{SUFFIX}", "TED RECEBIDA")))
+                    content=self.ofx((d, str(amount), f"T3X{SUFFIX}", "TED RECEBIDA")))
         self.assertEqual(r["reconciled"]["transfers"], 1)
         self.assertEqual(self.scalar(f"SELECT count(*) FROM finance.bank_statement_line WHERE bank_account IN ('{a}', '{b}') AND status = 'open'"), 0)
         rec = self.reconciliation()
@@ -6499,7 +6499,7 @@ class TestTrailSmallFixes(Base):
         if self.scalar("SELECT supplier_invoice FROM supply.policy") != "receipt":
             self.skipTest("política de nota do fornecedor não é 'no recebimento'")
         po = self.scalar("SELECT number FROM supply.purchase_order WHERE status = 'received' ORDER BY id DESC LIMIT 1")
-        e = self.err("supply.register_invoice", order=po, number=f"NF{SUFFIX}", amount="10")
+        e = self.err("supply.register_invoice", order=po, number=f"NFX{SUFFIX}", amount="10")
         self.assertEqual(e["code"], "BILL_AT_RECEIPT")
         self.assertIn("nasce no recebimento", e["message"])
 
@@ -6566,7 +6566,7 @@ class TestMoreDocuments(Base):
             self.assertEqual((v["result"]["po"], v["result"]["bill"]), (po, None))
             items = [e["data"] for e in v["events"] if e.get("kind") == "table" and e["data"]["title"] == "Itens recebidos"][0]
             self.assertEqual(len(items["rows"]), 1)
-            note = self.ok("supply.register_invoice", order=po, number=f"NF{SUFFIX}", amount="20.00")["result"]
+            note = self.ok("supply.register_invoice", order=po, number=f"NFY{SUFFIX}", amount="20.00")["result"]
             n = self.ok("docs.view", kind="supplier_invoice", key=str(note["invoice"]))
             self.assertEqual((n["result"]["status"], n["result"]["bill"]), ("accepted", note["bill"]))
             confronted = [e["data"] for e in n["events"] if e.get("kind") == "table" and e["data"]["title"] == "Recebimentos confrontados"][0]
@@ -6787,7 +6787,7 @@ class TestMasterData(Base):
             self.assertTrue(s["total"] >= 1 and s["rows"] and s["columns"], e)
             rec = self.ok("master.get", entity=e, key=str(s["rows"][0]["key"]))
             self.assertEqual(set(rec), {"entity", "id", "key", "title", "active", "version", "values", "titles", "tabs", "pending"})
-        code = f"MD{SUFFIX}"
+        code = f"MDX{SUFFIX}"
         sup = self.party(f"Fornecedor MD {SUFFIX}", kind="supplier")
         self.ok("master.save", entity="product", values={"code": code, "description": f"Item mestre {SUFFIX}", "price": "12,50"},
                 tabs={"Produção e custo": {"make_or_buy": "buy", "standard_cost": "7,25", "lead_time_days": "5"},
@@ -6811,7 +6811,7 @@ class TestMasterData(Base):
         r = self.ok("master.import", entity="party", content=f"Nome;CNPJ/CPF\nDoc errado CSV {SUFFIX};{bad}\n")
         self.assertEqual(r["error"], 1)
         self.assertIn("confira os números", r["errors"][0]["detalhe"])
-        good = cnpj(f"{SUFFIX}0001")
+        good = fresh_cnpj()
         p = self.ok("base.save_party", name=f"Doc certo {SUFFIX}", tax_id=good.replace(".", "").replace("/", "").replace("-", ""))
         self.assertEqual(self.ok("master.get", entity="party", key=str(p["id"]))["values"]["tax_id"], good)   # formatted
 
@@ -6875,7 +6875,7 @@ class TestMasterData(Base):
     def test_ca_040_06_import_preview_confirm_and_reimport_without_duplicates(self):
         lines = ["Nome;Tipo;CNPJ/CPF;E-mail;UF"]
         for i in range(1000):
-            lines.append(f"Importado {SUFFIX} {i:04d};customer;{cnpj(f'{SUFFIX[-4:]}{i:04d}0001')};imp{i}.{SUFFIX}@exemplo.com.br;SP")
+            lines.append(f"Importado {SUFFIX} {i:04d};customer;{fresh_cnpj()};imp{i}.{SUFFIX}@exemplo.com.br;SP")
         lines[10] = f"Importado {SUFFIX} ruim 1;customer;11.222.333/0001-82;x@y.com;SP"
         lines[20] = f"Importado {SUFFIX} ruim 2;cliente-vip;;x@y.com;SP"
         lines[30] = f"Importado {SUFFIX} ruim 3;customer;;nao-e-email;SP"
@@ -7437,6 +7437,30 @@ def fresh_root():
     return "".join(random.choice(string.ascii_uppercase + string.digits) for _ in range(8))
 
 
+_DOCS = set()
+
+
+def fresh_cnpj():
+    """L-089: a CNPJ no other test of this run uses and no earlier run left in the database — random base, kept in
+    the run. Never derived from SUFFIX: two tests deriving their own documents from it collide (DUPLICATE_TAX_ID)."""
+    import random
+    while True:
+        doc = cnpj(f"{random.randrange(10**11, 10**12):012d}")
+        if doc not in _DOCS:
+            _DOCS.add(doc)
+            return doc
+
+
+def fresh_cpf():
+    """L-089: a CPF unique in the run (see fresh_cnpj)."""
+    import random
+    while True:
+        doc = cpf(f"{random.randrange(10**8, 10**9):09d}")
+        if doc not in _DOCS:
+            _DOCS.add(doc)
+            return doc
+
+
 class TestFiscalRegistry(Base):
     """Spec 043: alphanumeric CNPJ, CPF, fiscal data, duplicates and branches, CNPJ lookup."""
 
@@ -7508,7 +7532,7 @@ class TestFiscalRegistry(Base):
         root = fresh_root()
         head, branch = cnpj_alnum(root + "0001"), cnpj_alnum(root + "0002")
         p = self.ok("base.save_party", name=f"Matriz {SUFFIX}", tax_id=head)
-        e = self.err("base.save_party", name=f"Outra {SUFFIX}", tax_id=head.lower())
+        e = self.err("base.save_party", name=f"Outra X {SUFFIX}", tax_id=head.lower())
         self.assertEqual(e.code, "DUPLICATE_TAX_ID")
         self.assertIn(f"Matriz {SUFFIX}", e.message)                   # says who already has it
         self.ok("base.save_party", name=f"Filial {SUFFIX}", tax_id=branch)
@@ -8725,7 +8749,7 @@ class TestIdentifiedReceipts(Base):
 
     def doc(self):
         type(self).seq += 1
-        return cpf(f"{SUFFIX[-6:]}{self.seq:03d}")
+        return fresh_cpf()
 
     def customer(self, tag, tax_id=None):
         return self.ok("base.save_party", kind="customer", name=f"Cliente {tag} {SUFFIX}", tax_id=tax_id)["id"]
@@ -8778,7 +8802,7 @@ class TestIdentifiedReceipts(Base):
         bill = self.bill(cust, amount)
         ext, e2e = f"CH{SUFFIX}A", f"E2E{SUFFIX}A"
         self.ok(f"test.rec_charge_{SUFFIX}", bill=bill, ext=ext, connector=self.gw)
-        payer = cpf(f"{SUFFIX[-6:]}900")
+        payer = fresh_cpf()
         for _ in range(2):                                           # the gateway's webhook, repeated
             self.ok("finance.settle_charge", external_id=ext, amount=str(amount), end_to_end_id=e2e, payer_document=payer,
                     payer_name="Pagador Repetido")
@@ -8801,7 +8825,7 @@ class TestIdentifiedReceipts(Base):
         cust = self.customer("Associado")                             # no CPF/CNPJ on the record
         a1, a2 = self.amount(2), self.amount(3)
         b1, b2 = self.bill(cust, a1), self.bill(cust, a2)
-        payer = cpf(f"{SUFFIX[-6:]}901")
+        payer = fresh_cpf()
         bank = self.bank()
         r = self.pix(bank, (f"L{SUFFIX}B1", a1, {"payer_document": payer, "payer_name": "Maria Pagadora"}),
                      (f"L{SUFFIX}B2", a2, {"payer_document": payer, "payer_name": "Maria Pagadora"}))
@@ -8829,7 +8853,7 @@ class TestIdentifiedReceipts(Base):
         self.assertEqual(self.bill_status(b3), "settled")
 
     def test_ca_080_02_registering_the_customer_and_the_bill_reprocess_by_event(self):
-        payer = cpf(f"{SUFFIX[-6:]}902")
+        payer = fresh_cpf()
         bank = self.bank()
         amount = self.amount(5)
         self.pix(bank, (f"L{SUFFIX}C", amount, {"payer_document": payer, "payer_name": "Novo Cliente"}))
@@ -8850,7 +8874,7 @@ class TestIdentifiedReceipts(Base):
         self.assertEqual((s, x[0]["username"]), (200, "system"))       # P14: run by the robot, not by a person
 
     def test_ca_080_02_released_block_reprocesses(self):
-        payer = cpf(f"{SUFFIX[-6:]}903")
+        payer = fresh_cpf()
         cust = self.customer("Bloqueado", payer)
         amount = self.amount(6)
         bill = self.bill(cust, amount)
@@ -8867,7 +8891,7 @@ class TestIdentifiedReceipts(Base):
 
     def test_ca_080_03_the_charge_wins_over_the_same_amount_paid_by_another(self):
         amount = self.amount(7)
-        payer_b = cpf(f"{SUFFIX[-6:]}904")
+        payer_b = fresh_cpf()
         a, b = self.customer("Da cobrança"), self.customer("Outro", payer_b)
         bill_a, bill_b = self.bill(a, amount), self.bill(b, amount)
         ext = f"CH{SUFFIX}E"
@@ -8884,12 +8908,13 @@ class TestIdentifiedReceipts(Base):
         self.assertEqual(self.scalar(f"SELECT status FROM finance.charge WHERE external_id = '{ext}'"), "paid")
 
     def test_ca_080_05_each_receipt_says_why_and_what_resolves_it(self):
-        cust = self.customer("Ambíguo", cpf(f"{SUFFIX[-6:]}905"))
+        shared = fresh_cpf()
+        cust = self.customer("Ambíguo", shared)
         amount = self.amount(8)
         b1, b2 = self.bill(cust, amount), self.bill(cust, amount)
         bank = self.bank()
-        self.pix(bank, (f"L{SUFFIX}F", amount, {"payer_document": cpf(f"{SUFFIX[-6:]}905")}),
-                 (f"L{SUFFIX}G", self.amount(9), {"payer_document": cpf(f"{SUFFIX[-6:]}906"), "payer_name": "Sem Cadastro"}))
+        self.pix(bank, (f"L{SUFFIX}F", amount, {"payer_document": shared}),
+                 (f"L{SUFFIX}G", self.amount(9), {"payer_document": fresh_cpf(), "payer_name": "Sem Cadastro"}))
         s, c, _ = self.run_program("finance.receipts", {"view": "stopped", "bank_account": bank})
         self.assertEqual(s, 200, c)
         table = [e for e in c["events"] if e.get("kind") == "table"][0]["data"]
@@ -8951,7 +8976,7 @@ class TestIdentifiedReceipts(Base):
         b1, b2 = self.bill(cust, a1), self.bill(cust, a2)
         d1, d2 = self.bill_document(b1), self.bill_document(b2)
         bank = self.bank()
-        stranger = cpf(f"{SUFFIX[-6:]}950")
+        stranger = fresh_cpf()
         day = ana_today()
         paid_on, credit = (day - datetime.timedelta(days=1)).strftime("%d%m%Y"), day.strftime("%d%m%Y")
         content = self.cnab(
@@ -9659,7 +9684,7 @@ class TestDiskEndurance(Base):
     def receipt_setup(self):
         type(self).receipt_round = getattr(type(self), "receipt_round", 0) + 1
         tag = f"{SUFFIX}{self.receipt_round}"
-        doc = cpf(f"{SUFFIX[-5:]}{self.receipt_round:03d}9"[-9:])
+        doc = fresh_cpf()
         party = self.run_ok("base.save_party", {"name": f"Disco Recebimento {tag}", "kind": "customer", "tax_id": doc})["id"]
         account = f"1.1.89.{tag}"
         psql(f"INSERT INTO finance.account (code, description, nature) VALUES ('{account}', 'Banco disco {tag}', 'asset') "
@@ -9965,7 +9990,7 @@ class TestPerformanceBudget(Base):
 
     def receipt_setup(self):
         bank = self.bank()
-        doc = cpf(f"{SUFFIX[-5:]}{self.round:03d}7"[-9:])
+        doc = fresh_cpf()
         party = self.run_ok("base.save_party", {"name": f"Desempenho Recebimento {bank}", "kind": "customer", "tax_id": doc})["id"]
         self.run_ok("inventory.stock_in", {"product": "ACUCAR-1", "quantity": 10, "document": f"PERF-R{bank}"})
         amounts = []
@@ -10328,7 +10353,7 @@ class TestTaxEngine(Base):
         inside, on_top = self.goods_taxes(cust)
         prod = f"MG{SUFFIX}"
         self.client.call("base.save_product", code=prod, description=f"Controlador {SUFFIX}", price="100")
-        self.client.call("inventory.stock_in", product=prod, quantity=20, unit_cost="40", document=f"TEST-{SUFFIX}")
+        self.client.call("inventory.stock_in", product=prod, quantity=20, unit_cost="40", document=f"TEST-Y{SUFFIX}")
         o = self.client.call("sales.create_order", customer=cust, items=[{"product": prod, "quantity": 10, "price": "100"}])
         inv = self.client.call("sales.invoice_order", number=o["number"])
         doc = f"ORD-{o['number']}"
@@ -10355,7 +10380,7 @@ class TestTaxEngine(Base):
 
     def test_t_049_08_order_without_taxes_is_as_before(self):
         cust = self.client.call("base.save_party", name=f"Cliente sem tributos {SUFFIX}")["id"]
-        self.client.call("inventory.stock_in", product="ACUCAR-1", quantity=2, document=f"TEST-{SUFFIX}")
+        self.client.call("inventory.stock_in", product="ACUCAR-1", quantity=2, document=f"TEST-Y{SUFFIX}")
         o = self.client.call("sales.create_order", customer=cust, items=[{"product": "ACUCAR-1", "quantity": 2}])
         inv = self.client.call("sales.invoice_order", number=o["number"])
         self.assertEqual((inv["receivable"], inv["taxes"]), (inv["total"], []))
@@ -10797,7 +10822,7 @@ class TestCertifiedSuppliers(Base):
     @classmethod
     def new_cnpj(cls):
         cls.seq += 1
-        return cnpj(f"{(int(SUFFIX) * 7 + cls.seq * 7919) % 10**10:010d}{cls.seq:02d}")
+        return fresh_cnpj()
 
     @classmethod
     def make_supplier(cls, tag, group=None, tax_id=None):
@@ -12085,8 +12110,7 @@ class TestPremiumExperiencePhase2(Base):
         super().setUpClass()
         c = cls.client
         cls.sfx = SUFFIX[-6:]
-        import random
-        cls.tax_id = cnpj(f"{random.randrange(10**7, 10**8)}0009")      # never the root another test derives from SUFFIX
+        cls.tax_id = fresh_cnpj()
         cls.customer = c.call("base.save_party", name=f"Cliente Paleta {SUFFIX}", state="SP", tax_id=cls.tax_id)["id"]
         cls.supplier = c.call("base.save_party", name=f"Fornecedor Paleta {SUFFIX}", kind="supplier", state="SP")["id"]
 
@@ -14553,7 +14577,7 @@ class TestChangeWatchSecurity(Base):
         self.assertEqual(next(x for x in rules if x["id"] == rid)["out_of_reach"], 1)
 
     def test_ca_068_07_personal_data_only_to_a_connector_authorized_by_two_people(self):
-        name = f"cw{SUFFIX}"
+        name = f"cwx{SUFFIX}"
         s, c, _ = http("PUT", f"/api/admin/connectors/{name}", {"kind": "http_api", "base_url": "https://exemplo.com.br/api",
                                                                  "allowed_hosts": ["exemplo.com.br"]}, self.token)
         self.assertEqual(s, 200, c)
@@ -15374,7 +15398,8 @@ class TestFiscalDocuments(Base):
         digits = "".join(ch for ch in (company.get("tax_id") or "") if ch.isalnum()).upper()
         assert len(digits) == 14, f"a empresa de teste precisa de CNPJ: {company.get('tax_id')}"
         # A branch of the company (same root), its own per run: the series is new each time.
-        cls.issuer = cnpj_alnum(digits[:8] + f"{2 + int(SUFFIX[-3:]):04d}")
+        import random
+        cls.issuer = cnpj_alnum(digits[:8] + f"{random.randrange(2, 10000):04d}")
         cls.reserve = f"test.fiscal_reserve_{SUFFIX}"
         CREATED_PROGRAMS.add(cls.reserve)
         s, r, _ = http("PUT", f"/api/programs/{cls.reserve}", {"exposed": True, "source":
@@ -15438,16 +15463,16 @@ class TestFiscalDocuments(Base):
 
     def test_ca_059_10_the_situation_follows_its_paths_and_the_timeline_only_grows(self):
         sr = self.series()
-        d = self.ok(self.reserve, series=sr["id"], origin=f"T{SUFFIX}", status=["queued", "rejected", "queued", "authorized"])
+        d = self.ok(self.reserve, series=sr["id"], origin=f"TX{SUFFIX}", status=["queued", "rejected", "queued", "authorized"])
         events = self.rows(f"SELECT kind, code, description FROM fiscal.document_event WHERE document_id = {d['id']} ORDER BY id")
         self.assertEqual([e[0] for e in events], ["created", "queued", "rejected", "queued", "authorized"], events)
         self.assertIn(f"protocolo 135{d['number']}", events[-1][2])
         # A path the law does not have: refused by the library and by the database.
         with self.assertRaises(AnaRemoteError) as e:
-            self.ok(self.reserve, series=sr["id"], origin=f"T{SUFFIX}B", status=["authorized"])
+            self.ok(self.reserve, series=sr["id"], origin=f"TX{SUFFIX}B", status=["authorized"])
         self.assertEqual(e.exception.code, "FISCAL_STATUS")
         with self.assertRaises(AnaRemoteError) as e:
-            self.ok(self.reserve, series=sr["id"], origin=f"T{SUFFIX}C",
+            self.ok(self.reserve, series=sr["id"], origin=f"TX{SUFFIX}C",
                     raw="UPDATE fiscal.document SET status = 'authorized' WHERE id = $1")
         self.assertEqual(e.exception.code, "FISCAL_STATUS")
         # The number: a program cannot even write the column (no grant, L-085); the owner is stopped by the trigger.
@@ -15469,6 +15494,147 @@ class TestFiscalDocuments(Base):
                 self.assertIn("FISCAL_KEEP", str(e.exception))
         self.assertEqual(len(self.rows(f"SELECT id FROM fiscal.document_event WHERE document_id = {d['id']}")), 5)
 
+
+    # ------------------------------------------------------------ etapa 3: the DPS from the service invoices
+    def dps(self, origin, key, **extra):
+        return self.ok("fiscal.dps_check", origin=origin, key=str(key), **extra)
+
+    def pending(self, c):
+        return {p["fact"]: p for p in c["pending"]}
+
+    def company_registration(self, value):
+        """The company's municipal registration, set for the test; returns the one it had (restored by the caller)."""
+        old = psql("SELECT COALESCE(municipal_registration, '') FROM base.company ORDER BY id LIMIT 1")
+        psql("UPDATE base.company SET municipal_registration = " + (f"'{value}'" if value else "NULL") +
+             " WHERE id = (SELECT min(id) FROM base.company)")
+        return old
+
+    def taker(self, n, with_document=True):
+        doc = fresh_cnpj()
+        return self.ok("base.save_party", name=f"Tomador NFS-e {n} {SUFFIX}", **({"tax_id": doc} if with_document else {}))["id"], \
+            "".join(ch for ch in doc if ch.isalnum())
+
+    def test_t_059_02_04_project_invoice_dps_with_iss_and_withholdings_after_the_pendencias(self):
+        sr = self.series()
+        customer, doc = self.taker(1, with_document=False)
+        code = f"N{SUFFIX}"
+        employee = self.ok("projects.save_employee", name=f"Engenheira NFS-e {SUFFIX}", profile="HW", hourly_cost="90")["id"]
+        self.ok("projects.save_project", code=code, name="Projeto da NFS-e", customer=customer, manager="admin",
+                status="active", billing="hourly", tasks=[{"code": "1", "name": "Firmware"}],
+                team=[{"employee": employee, "profile": "HW"}], rates={"HW": "200"},
+                service_tax_rate="0.05", service_tax_withheld=True)
+        # A withholding of this test only, which the layout knows by its code (P21: the program names no tax).
+        irrf = f"n{SUFFIX}"
+        self.ok("tax.save_tax", code=irrf, name="IRRF retido (teste da NFS-e)", sequence=940, scope="document",
+                roles={"withheld": "federal_withheld"}, layout_code="irrf")
+        r = self.ok("tax.save_rule", tax=irrf, name="IRRF do teste", valid_from="2020-01-01", criteria={"contract.code": code},
+                    formulas=[["base", "amount"], ["rate", "0.015"], ["value", "round(base * rate, 2)"], ["withheld", "value"]])
+        self.assertTrue(self.ok("tax.activate_rule", rule=r["rule"], reason="teste da spec 059", confirm=True)["activated"])
+        self.ok("projects.log_time", project=code, task="1", hours=10, description="firmware da placa", employee=employee,
+                entry_date=str(ana_today() - datetime.timedelta(days=2)))
+        self.ok("projects.approve_time", project=code)
+        inv = self.ok("projects.invoice_project", project=code)
+        old = self.company_registration(None)
+        try:
+            # T-059-04: what is missing comes back before any number, each with where to fix it.
+            first = self.dps("project_invoice", inv["number"], series=sr["id"])
+            self.assertFalse(first["ready"], first)
+            p = self.pending(first)
+            self.assertLessEqual({"taker.document", "service.national_code", "issuer.municipal_registration"}, set(p), p)
+            self.assertEqual(p["taker.document"]["action"]["program"], "base.save_party")
+            self.assertEqual(p["taker.document"]["action"]["params"]["id"], customer)
+            self.assertEqual(p["service.national_code"]["action"]["params"],
+                             {"attribute": "contract.national_service_code", "target": code})
+            self.assertEqual((p["issuer.municipal_registration"]["fix"], p["issuer.municipal_registration"]["action"]),
+                             ("company", None))
+            self.assertEqual(int(self.scalar(f"SELECT next_number FROM fiscal.series WHERE id = {sr['id']}")),
+                             int(first["values"]["number"]), "a conferência não reserva número")
+            # Fixed where the pendências pointed, the same invoice gives the DPS.
+            self.ok("base.save_party", id=customer, name=f"Tomador NFS-e 1 {SUFFIX}", tax_id=doc)
+            self.ok("tax.set_attribute", attribute="contract.national_service_code", target=code, value="010101",
+                    valid_from="2020-01-01")
+            self.company_registration("1234567")
+            c = self.dps("project_invoice", inv["number"], series=sr["id"])
+        finally:
+            self.company_registration(old)
+        self.assertTrue(c["ready"], c["pending"])
+        v = c["values"]
+        # The values the engine recorded with the invoice (the same as CA-049-01), never recalculated.
+        taxes = {t["tax"]: t for t in inv["taxes"]}
+        self.assertEqual((v["amount.services"], Decimal(v["tax.iss.rate"]), v["tax.iss.withheld"], v["tax.irrf.withheld"]),
+                         ("2000.00", Decimal("0.05"), taxes["iss"]["withheld"], taxes[irrf]["withheld"]))
+        self.assertEqual((taxes["iss"]["withheld"], taxes[irrf]["withheld"]), ("100.00", "30.00"))
+        self.assertEqual((v["taker.document"], v["service.national_code"]), (doc, "010101"))
+        self.assertEqual(len(c["id"]), 45)
+        self.assertTrue(c["id"].startswith("DPS3550308" + "2" + "".join(ch for ch in self.issuer if ch.isalnum())), c["id"])
+        import xml.etree.ElementTree as ET
+        ns = "{http://www.sped.fazenda.gov.br/nfse}"
+        inf = ET.fromstring(c["xml"].split("?>", 1)[1]).find(ns + "infDPS")
+        self.assertEqual(inf.get("Id"), c["id"])
+        trib = f"{ns}valores/{ns}trib/"
+        self.assertEqual((inf.findtext(trib + f"{ns}tribMun/{ns}pAliq"), inf.findtext(trib + f"{ns}tribMun/{ns}tpRetISSQN"),
+                          inf.findtext(trib + f"{ns}tribFed/{ns}vRetIRRF")), ("5.00", "2", "30.00"))
+        self.assertEqual(inf.findtext(f"{ns}prest/{ns}IM"), "1234567")
+        self.assertEqual(inf.findtext(f"{ns}toma/{ns}CNPJ"), doc)
+        # A cancelled invoice gives no note.
+        self.assertEqual(self.err_code("fiscal.dps_check", origin="project_invoice", key="999999999"), "FISCAL_ORIGIN")
+
+    def test_t_059_02_service_order_and_sale_give_the_dps_with_the_codes_of_the_company_and_the_item(self):
+        sr = self.series()
+        customer, doc = self.taker(2)
+        tech = self.ok("projects.save_employee", name=f"Técnico NFS-e {SUFFIX}", profile="TEC", hourly_cost="60")["id"]
+        self.ok("field.save_technician", employee=tech)
+        o = self.ok("field.open_order", customer=customer, description="Calibração em campo")
+        self.ok("field.log_work", order=o["number"], kind="work", hours=2, technician=tech)
+        self.ok("field.sign_off", order=o["number"], signed_by="Cliente da NFS-e")
+        self.ok("field.invoice_orders", orders=[o["number"]])
+        old = self.company_registration("1234567")
+        try:
+            # No item and no contract: the company's code, with the place to inform it.
+            c = self.dps("field_invoice", o["number"], series=sr["id"])
+            self.assertEqual(self.pending(c)["service.national_code"]["action"]["params"],
+                             {"attribute": "company.national_service_code"})
+            self.ok("tax.set_attribute", attribute="company.national_service_code", value="140101", valid_from="2020-01-01")
+            try:
+                c = self.dps("field_invoice", f"OS-{o['number']}", series=sr["id"])
+            finally:
+                psql("DELETE FROM tax.attribute_value WHERE entity = 'company' AND attribute = 'national_service_code'")
+            self.assertTrue(c["ready"], c["pending"])
+            rate = Decimal(self.scalar("SELECT hourly_rate FROM projects.rate_profile WHERE code = 'TEC'"))
+            self.assertEqual((c["values"]["service.national_code"], Decimal(c["values"]["amount.services"])), ("140101", 2 * rate))
+            self.assertEqual(c["origin"], {"kind": "field_invoice", "key": f"OS-{o['number']}"})
+            # A sale: the service item's own code and NBS; the goods stay out (they go in the NF-e).
+            svc, other, goods = f"NSX{SUFFIX}", f"NT{SUFFIX}", f"NG{SUFFIX}"
+            self.ok("base.save_product", code=svc, description="Projeto de placa", price="150", kind="service")
+            self.ok("base.save_product", code=other, description="Suporte técnico", price="80", kind="service")
+            self.ok("base.save_product", code=goods, description="Placa montada", price="10")
+            for item, nat in ((svc, "010101"), (other, "010701")):
+                self.ok("tax.set_attribute", attribute="item.national_service_code", target=item, value=nat, valid_from="2020-01-01")
+            self.ok("tax.set_attribute", attribute="item.nbs", target=svc, value="1.1503.10.00", valid_from="2020-01-01")
+            order = self.ok("sales.create_order", customer=customer, items=[{"product": svc, "quantity": 4}])
+            self.ok("sales.invoice_order", number=order["number"])
+            c = self.dps("sales_invoice", order["number"], series=sr["id"])
+            self.assertTrue(c["ready"], c["pending"])
+            self.assertEqual((c["values"]["service.national_code"], c["values"]["service.nbs"], c["values"]["amount.services"]),
+                             ("010101", "1.1503.10.00", "600.00"))
+            self.assertIn("<cNBS>115031000</cNBS>", c["xml"])
+            # Two services with different codes: one NFS-e carries one service.
+            mixed = self.ok("sales.create_order", customer=customer,
+                            items=[{"product": svc, "quantity": 1}, {"product": other, "quantity": 1}])
+            self.ok("sales.invoice_order", number=mixed["number"])
+            c = self.dps("sales_invoice", mixed["number"], series=sr["id"])
+            self.assertFalse(c["ready"])
+            self.assertIn("uma NFS-e leva um serviço", " ".join(p["text"] for p in c["pending"]))
+            # Not invoiced yet: no note.
+            fresh = self.ok("sales.create_order", customer=customer, items=[{"product": svc, "quantity": 1}])
+            self.assertEqual(self.err_code("fiscal.dps_check", origin="sales_invoice", key=str(fresh["number"])), "FISCAL_ORIGIN")
+        finally:
+            self.company_registration(old)
+
+    def err_code(self, program, **params):
+        s, c, _ = self.run_program(program, params)
+        self.assertIn("error", c, c)
+        return c["error"]["code"]
 
 class TestGovernmentChannel(Base):
     """Spec 072, phase 1: the A1 certificate read in the core (AES and legacy 3DES files), wrong password and another

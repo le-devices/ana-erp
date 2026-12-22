@@ -4009,6 +4009,47 @@
   },
   "writes": true
  },
+ "fiscal.dps_check": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "exposed": "yes",
+   "read_only": "yes"
+  },
+  "params": {
+   "key": {
+    "required": true,
+    "type": "str"
+   },
+   "origin": {
+    "choices": [
+     "field_invoice",
+     "project_invoice",
+     "sales_invoice"
+    ],
+    "default": "project_invoice",
+    "required": true,
+    "type": "str"
+   },
+   "series": {
+    "required": false,
+    "type": "int"
+   }
+  },
+  "result": {
+   "keys": [
+    "calculated",
+    "id",
+    "origin",
+    "pending",
+    "ready",
+    "values",
+    "xml"
+   ]
+  },
+  "writes": false
+ },
  "fiscal.save_series": {
   "errors": [
    "COMPANY_MISSING",
@@ -11564,6 +11605,10 @@
    },
    "code": {
     "required": true,
+    "type": "str"
+   },
+   "layout_code": {
+    "required": false,
     "type": "str"
    },
    "name": {

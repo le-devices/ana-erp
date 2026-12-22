@@ -2266,6 +2266,7 @@
   "tax.tax": {
    "active": "boolean not null",
    "code": "text not null",
+   "layout_code": "text",
    "name": "text not null",
    "package": "text",
    "roles": "jsonb not null",
@@ -2286,7 +2287,7 @@
    "updated_by": "text not null"
   }
  },
- "migration": "120_nfse_channel",
+ "migration": "121_nfse_dps",
  "values": {
   "analytics.refresh_state.fact_mode": [
    "appended",
