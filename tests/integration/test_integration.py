@@ -15450,12 +15450,17 @@ class TestFiscalDocuments(Base):
             self.ok(self.reserve, series=sr["id"], origin=f"T{SUFFIX}C",
                     raw="UPDATE fiscal.document SET status = 'authorized' WHERE id = $1")
         self.assertEqual(e.exception.code, "FISCAL_STATUS")
+        # The number: a program cannot even write the column (no grant, L-085); the owner is stopped by the trigger.
         with self.assertRaises(AnaRemoteError) as e:
             self.ok(self.reserve, series=sr["id"], origin=f"T{SUFFIX}D",
                     raw="UPDATE fiscal.document SET number = number + 1000 WHERE id = $1")
-        self.assertEqual(e.exception.code, "FISCAL_IMMUTABLE")
+        self.assertEqual((e.exception.code, (e.exception.data.get("data") or {}).get("sqlstate")), ("SQL", "42501"),
+                         e.exception.data)
         # Nothing is deleted, nothing of the timeline changes — not even by the database's owner (CA-059-10).
         if psql_available():
+            with self.assertRaises(Exception) as e:
+                psql(f"UPDATE fiscal.document SET number = number + 1000 WHERE id = {d['id']}")
+            self.assertIn("FISCAL_IMMUTABLE", str(e.exception))
             for sql in (f"DELETE FROM fiscal.document WHERE id = {d['id']}",
                         f"UPDATE fiscal.document_event SET description = 'outra' WHERE document_id = {d['id']}",
                         f"DELETE FROM fiscal.document_event WHERE document_id = {d['id']}"):
