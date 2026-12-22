@@ -15470,6 +15470,147 @@ class TestFiscalDocuments(Base):
         self.assertEqual(len(self.rows(f"SELECT id FROM fiscal.document_event WHERE document_id = {d['id']}")), 5)
 
 
+    # ------------------------------------------------------------ etapa 3: the DPS from the service invoices
+    def dps(self, origin, key, **extra):
+        return self.ok("fiscal.dps_check", origin=origin, key=str(key), **extra)
+
+    def pending(self, c):
+        return {p["fact"]: p for p in c["pending"]}
+
+    def company_registration(self, value):
+        """The company's municipal registration, set for the test; returns the one it had (restored by the caller)."""
+        old = psql("SELECT COALESCE(municipal_registration, '') FROM base.company ORDER BY id LIMIT 1")
+        psql("UPDATE base.company SET municipal_registration = " + (f"'{value}'" if value else "NULL") +
+             " WHERE id = (SELECT min(id) FROM base.company)")
+        return old
+
+    def taker(self, n, with_document=True):
+        doc = cnpj_alnum(f"{SUFFIX}{n:04d}")
+        return self.ok("base.save_party", name=f"Tomador NFS-e {n} {SUFFIX}", **({"tax_id": doc} if with_document else {}))["id"], \
+            "".join(ch for ch in doc if ch.isalnum())
+
+    def test_t_059_02_04_project_invoice_dps_with_iss_and_withholdings_after_the_pendencias(self):
+        sr = self.series()
+        customer, doc = self.taker(1, with_document=False)
+        code = f"N{SUFFIX}"
+        employee = self.ok("projects.save_employee", name=f"Engenheira NFS-e {SUFFIX}", profile="HW", hourly_cost="90")["id"]
+        self.ok("projects.save_project", code=code, name="Projeto da NFS-e", customer=customer, manager="admin",
+                status="active", billing="hourly", tasks=[{"code": "1", "name": "Firmware"}],
+                team=[{"employee": employee, "profile": "HW"}], rates={"HW": "200"},
+                service_tax_rate="0.05", service_tax_withheld=True)
+        # A withholding of this test only, which the layout knows by its code (P21: the program names no tax).
+        irrf = f"n{SUFFIX}"
+        self.ok("tax.save_tax", code=irrf, name="IRRF retido (teste da NFS-e)", sequence=940, scope="document",
+                roles={"withheld": "federal_withheld"}, layout_code="irrf")
+        r = self.ok("tax.save_rule", tax=irrf, name="IRRF do teste", valid_from="2020-01-01", criteria={"contract.code": code},
+                    formulas=[["base", "amount"], ["rate", "0.015"], ["value", "round(base * rate, 2)"], ["withheld", "value"]])
+        self.assertTrue(self.ok("tax.activate_rule", rule=r["rule"], reason="teste da spec 059", confirm=True)["activated"])
+        self.ok("projects.log_time", project=code, task="1", hours=10, description="firmware da placa", employee=employee,
+                entry_date=str(ana_today() - datetime.timedelta(days=2)))
+        self.ok("projects.approve_time", project=code)
+        inv = self.ok("projects.invoice_project", project=code)
+        old = self.company_registration(None)
+        try:
+            # T-059-04: what is missing comes back before any number, each with where to fix it.
+            first = self.dps("project_invoice", inv["number"], series=sr["id"])
+            self.assertFalse(first["ready"], first)
+            p = self.pending(first)
+            self.assertLessEqual({"taker.document", "service.national_code", "issuer.municipal_registration"}, set(p), p)
+            self.assertEqual(p["taker.document"]["action"]["program"], "base.save_party")
+            self.assertEqual(p["taker.document"]["action"]["params"]["id"], customer)
+            self.assertEqual(p["service.national_code"]["action"]["params"],
+                             {"attribute": "contract.national_service_code", "target": code})
+            self.assertEqual((p["issuer.municipal_registration"]["fix"], p["issuer.municipal_registration"]["action"]),
+                             ("company", None))
+            self.assertEqual(int(self.scalar(f"SELECT next_number FROM fiscal.series WHERE id = {sr['id']}")),
+                             int(first["values"]["number"]), "a conferência não reserva número")
+            # Fixed where the pendências pointed, the same invoice gives the DPS.
+            self.ok("base.save_party", id=customer, name=f"Tomador NFS-e 1 {SUFFIX}", tax_id=doc)
+            self.ok("tax.set_attribute", attribute="contract.national_service_code", target=code, value="010101",
+                    valid_from="2020-01-01")
+            self.company_registration("1234567")
+            c = self.dps("project_invoice", inv["number"], series=sr["id"])
+        finally:
+            self.company_registration(old)
+        self.assertTrue(c["ready"], c["pending"])
+        v = c["values"]
+        # The values the engine recorded with the invoice (the same as CA-049-01), never recalculated.
+        taxes = {t["tax"]: t for t in inv["taxes"]}
+        self.assertEqual((v["amount.services"], Decimal(v["tax.iss.rate"]), v["tax.iss.withheld"], v["tax.irrf.withheld"]),
+                         ("2000.00", Decimal("0.05"), taxes["iss"]["withheld"], taxes[irrf]["withheld"]))
+        self.assertEqual((taxes["iss"]["withheld"], taxes[irrf]["withheld"]), ("100.00", "30.00"))
+        self.assertEqual((v["taker.document"], v["service.national_code"]), (doc, "010101"))
+        self.assertEqual(len(c["id"]), 45)
+        self.assertTrue(c["id"].startswith("DPS3550308" + "2" + "".join(ch for ch in self.issuer if ch.isalnum())), c["id"])
+        import xml.etree.ElementTree as ET
+        ns = "{http://www.sped.fazenda.gov.br/nfse}"
+        inf = ET.fromstring(c["xml"].split("?>", 1)[1]).find(ns + "infDPS")
+        self.assertEqual(inf.get("Id"), c["id"])
+        trib = f"{ns}valores/{ns}trib/"
+        self.assertEqual((inf.findtext(trib + f"{ns}tribMun/{ns}pAliq"), inf.findtext(trib + f"{ns}tribMun/{ns}tpRetISSQN"),
+                          inf.findtext(trib + f"{ns}tribFed/{ns}vRetIRRF")), ("5.00", "2", "30.00"))
+        self.assertEqual(inf.findtext(f"{ns}prest/{ns}IM"), "1234567")
+        self.assertEqual(inf.findtext(f"{ns}toma/{ns}CNPJ"), doc)
+        # A cancelled invoice gives no note.
+        self.assertEqual(self.err_code("fiscal.dps_check", origin="project_invoice", key="999999999"), "FISCAL_ORIGIN")
+
+    def test_t_059_02_service_order_and_sale_give_the_dps_with_the_codes_of_the_company_and_the_item(self):
+        sr = self.series()
+        customer, doc = self.taker(2)
+        tech = self.ok("projects.save_employee", name=f"Técnico NFS-e {SUFFIX}", profile="TEC", hourly_cost="60")["id"]
+        self.ok("field.save_technician", employee=tech)
+        o = self.ok("field.open_order", customer=customer, description="Calibração em campo")
+        self.ok("field.log_work", order=o["number"], kind="work", hours=2, technician=tech)
+        self.ok("field.sign_off", order=o["number"], signed_by="Cliente da NFS-e")
+        self.ok("field.invoice_orders", orders=[o["number"]])
+        old = self.company_registration("1234567")
+        try:
+            # No item and no contract: the company's code, with the place to inform it.
+            c = self.dps("field_invoice", o["number"], series=sr["id"])
+            self.assertEqual(self.pending(c)["service.national_code"]["action"]["params"],
+                             {"attribute": "company.national_service_code"})
+            self.ok("tax.set_attribute", attribute="company.national_service_code", value="140101", valid_from="2020-01-01")
+            try:
+                c = self.dps("field_invoice", f"OS-{o['number']}", series=sr["id"])
+            finally:
+                psql("DELETE FROM tax.attribute_value WHERE entity = 'company' AND attribute = 'national_service_code'")
+            self.assertTrue(c["ready"], c["pending"])
+            rate = Decimal(self.scalar("SELECT hourly_rate FROM projects.rate_profile WHERE code = 'TEC'"))
+            self.assertEqual((c["values"]["service.national_code"], Decimal(c["values"]["amount.services"])), ("140101", 2 * rate))
+            self.assertEqual(c["origin"], {"kind": "field_invoice", "key": f"OS-{o['number']}"})
+            # A sale: the service item's own code and NBS; the goods stay out (they go in the NF-e).
+            svc, other, goods = f"NS{SUFFIX}", f"NT{SUFFIX}", f"NG{SUFFIX}"
+            self.ok("base.save_product", code=svc, description="Projeto de placa", price="150", kind="service")
+            self.ok("base.save_product", code=other, description="Suporte técnico", price="80", kind="service")
+            self.ok("base.save_product", code=goods, description="Placa montada", price="10")
+            for item, nat in ((svc, "010101"), (other, "010701")):
+                self.ok("tax.set_attribute", attribute="item.national_service_code", target=item, value=nat, valid_from="2020-01-01")
+            self.ok("tax.set_attribute", attribute="item.nbs", target=svc, value="1.1503.10.00", valid_from="2020-01-01")
+            order = self.ok("sales.create_order", customer=customer, items=[{"product": svc, "quantity": 4}])
+            self.ok("sales.invoice_order", number=order["number"])
+            c = self.dps("sales_invoice", order["number"], series=sr["id"])
+            self.assertTrue(c["ready"], c["pending"])
+            self.assertEqual((c["values"]["service.national_code"], c["values"]["service.nbs"], c["values"]["amount.services"]),
+                             ("010101", "1.1503.10.00", "600.00"))
+            self.assertIn("<cNBS>115031000</cNBS>", c["xml"])
+            # Two services with different codes: one NFS-e carries one service.
+            mixed = self.ok("sales.create_order", customer=customer,
+                            items=[{"product": svc, "quantity": 1}, {"product": other, "quantity": 1}])
+            self.ok("sales.invoice_order", number=mixed["number"])
+            c = self.dps("sales_invoice", mixed["number"], series=sr["id"])
+            self.assertFalse(c["ready"])
+            self.assertIn("uma NFS-e leva um serviço", " ".join(p["text"] for p in c["pending"]))
+            # Not invoiced yet: no note.
+            fresh = self.ok("sales.create_order", customer=customer, items=[{"product": svc, "quantity": 1}])
+            self.assertEqual(self.err_code("fiscal.dps_check", origin="sales_invoice", key=str(fresh["number"])), "FISCAL_ORIGIN")
+        finally:
+            self.company_registration(old)
+
+    def err_code(self, program, **params):
+        s, c, _ = self.run_program(program, params)
+        self.assertIn("error", c, c)
+        return c["error"]["code"]
+
 class TestGovernmentChannel(Base):
     """Spec 072, phase 1: the A1 certificate read in the core (AES and legacy 3DES files), wrong password and another
     company refused without touching the current one, programs that cannot read the certificate, XML signed in the core

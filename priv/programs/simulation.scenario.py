@@ -1236,6 +1236,7 @@ def consultas(state, s, r):
         or latest("SELECT code FROM projects.project ORDER BY id DESC LIMIT 1")
     case = latest("SELECT max(id) FROM bpm.case")
     calc = latest("SELECT max(id) FROM tax.calculation")
+    pinv = latest("SELECT max(number) FROM projects.invoice WHERE status = 'issued'")
     no_geo = ("NO_COORDINATES",)
     steps = [
         # sales: what the salesperson looks at
@@ -1287,6 +1288,8 @@ def consultas(state, s, r):
         visit(run("financeiro", "tax.which_rule", {"document": {"date": today(), "recipient": cust, "operation": "sale",
                                                                 "items": [{"product": goods[0], "quantity": 1, "unit_price": 50}]}})),
         visit(run("fiscal", "fiscal.series", {})),                     # spec 059: the series of the fiscal documents
+        # spec 059 (etapa 3): the NFS-e an invoice would give and what the registry still lacks (reads only)
+        visit(run("fiscal", "fiscal.dps_check", {"origin": "project_invoice", "key": str(pinv or 1)}), ("FISCAL_ORIGIN",)),
         visit(run("financeiro", "gov.panel", {})),
         visit(run("financeiro", "gov.archive_search", {})),
         visit(run("financeiro", "legislation.overview", {})),

@@ -1147,6 +1147,119 @@
    }
   }
  },
+ "fiscal.nfse": {
+  "errors": [
+   "FISCAL_ORIGIN",
+   "FISCAL_PENDING"
+  ],
+  "functions": {
+   "build": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "kind",
+     "key",
+     "series",
+     "number"
+    ],
+    "varargs": false
+   },
+   "check": {
+    "kwargs": false,
+    "optional": [
+     "number",
+     "series"
+    ],
+    "required": [
+     "kind",
+     "key"
+    ],
+    "varargs": false
+   },
+   "dps_id": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "municipality",
+     "issuer_document",
+     "series",
+     "number"
+    ],
+    "varargs": false
+   },
+   "gather": {
+    "kwargs": false,
+    "optional": [
+     "number",
+     "series"
+    ],
+    "required": [
+     "kind",
+     "key"
+    ],
+    "varargs": false
+   },
+   "limit_of": {
+    "kwargs": false,
+    "optional": [
+     "template"
+    ],
+    "required": [
+     "slot"
+    ],
+    "varargs": false
+   },
+   "origin_key": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "kind",
+     "key"
+    ],
+    "varargs": false
+   },
+   "pending_of": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "facts",
+     "problems"
+    ],
+    "varargs": false
+   },
+   "render": {
+    "kwargs": false,
+    "optional": [
+     "template"
+    ],
+    "required": [
+     "facts"
+    ],
+    "varargs": false
+   },
+   "series_row": {
+    "kwargs": false,
+    "optional": [
+     "series_id"
+    ],
+    "required": [],
+    "varargs": false
+   },
+   "taxes_of": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "result",
+     "layout_codes"
+    ],
+    "varargs": false
+   }
+  }
+ },
+ "fiscal.nfse_layout": {
+  "errors": [],
+  "functions": {}
+ },
  "flows.common": {
   "errors": [
    "FLOW_NOT_FOUND"
