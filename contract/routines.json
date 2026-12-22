@@ -1666,6 +1666,7 @@
      "entry",
      "milestone",
      "order",
+     "payment",
      "project_invoice",
      "purchase_order",
      "purchase_request",

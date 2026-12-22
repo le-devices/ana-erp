@@ -2243,7 +2243,7 @@
    "updated_by": "text not null"
   }
  },
- "migration": "117_payments_made",
+ "migration": "118_receipt_navigation",
  "values": {
   "analytics.refresh_state.fact_mode": [
    "appended",

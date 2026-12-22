@@ -6,6 +6,7 @@
 its row. Portal accounts see only documents of their own company (others: not found)."""
 
 from ana_lib.docs import common
+from ana_lib.finance import receipt_rules as rr
 from ana_lib.docs import fields as company
 from ana_lib.util.format import compact, money
 
@@ -16,7 +17,8 @@ PARAMS = {
                          ["work_order", "Ordem de produção"], ["shipment", "Expedição"], ["transfer", "Transferência"],
                          ["entry", "Lançamento contábil"], ["project_invoice", "Fatura de projeto"],
                          ["statement_line", "Linha do extrato"], ["milestone", "Marco (medição) do projeto"],
-                         ["receipt", "Recebimento de compra"], ["supplier_invoice", "Nota do fornecedor"]]},
+                         ["receipt", "Recebimento de compra"], ["supplier_invoice", "Nota do fornecedor"],
+                         ["payment", "Recebimento ou pagamento (dinheiro que entrou ou saiu)"]]},
     "key": {"type": "str", "required": True, "label": "número", "order": 2, "scan": True},
 }
 # Spec 085 (T-085-04): what main returns, as contract — the reader of the contract cannot tell it from the code.
@@ -195,6 +197,7 @@ def view_bill(key):
         acts.append({"label": "Recibo", "program": "docs.pdf", "params": {"kind": "receipt", "key": str(b["id"])}, "download": True})
     if not ana.context.party:
         settled_by(b)
+        money_of(b)
     extra = company.section("bill", b["id"], b["custom"])          # spec 081 fase 2
     acts += entry_link(b["entry_id"])
     acts.append({"label": "Todas as faturas do cliente", "program": "files.my_invoices", "params": {"customer": b["party_id"]}, "open": True})
@@ -389,6 +392,10 @@ def view_entry(key):
     if pair:                                   # a compensation: the credit used and the bill it paid
         acts += [{"label": f"Abrir o crédito ({pair[0]})", **common.link("bill", pair[0]), "open": True},
                  {"label": f"Abrir o título compensado ({pair[1]})", **common.link("bill", pair[1]), "open": True}]
+    if ana.can_run("finance.receipts"):                      # T-080-11: the receipt or payment this entry posted
+        acts += [{"label": f"Abrir o {'pagamento' if r['direction'] == 'out' else 'recebimento'} de R$ {r['amount']:.2f}",
+                  **common.link("payment", r["id"]), "open": True}
+                 for r in ana.sql("SELECT id, direction, amount FROM finance.receipt WHERE entry_id = $1 ORDER BY id LIMIT 5", e["id"])]
     if acts:
         ana.actions(acts, title="Relacionados")
     return {"kind": "entry", "id": e["id"], "document": e["document"]}
@@ -452,9 +459,90 @@ def view_statement_line(key):
     bills = ana.sql("SELECT b.id, b.document, x.amount FROM finance.bank_match x JOIN finance.bill b ON b.id = x.bill_id WHERE x.line_id = $1", l["id"])
     if bills:
         ana.table([{"título": b["document"], "valor": money(b["amount"]), "_open": common.link("bill", b["id"])} for b in bills], title="Títulos baixados")
+    if ana.can_run("finance.receipts"):     # T-080-11: the receipt or payment of this line, or the card sales it paid out
+        moves = ana.sql("SELECT id, direction, occurred_at, method, amount, status FROM finance.receipt "
+                        "WHERE line_id = $1 OR payout_line_id = $1 ORDER BY occurred_at, id LIMIT 200", l["id"])
+        if moves:
+            ana.table([money_row(r) for r in moves], title="Recebimentos e pagamentos desta linha")
     ana.actions(entry_link(l["entry_id"]) + [{"label": "Conciliação da conta", "program": "finance.reconciliation",
                                                "params": {"bank_account": l["bank_account"]}, "open": True}], title="Relacionados")
     return {"kind": "statement_line", "id": l["id"], "status": l["status"]}
+
+
+def money_row(r):
+    return {"quando": r["occurred_at"], "sentido": "saída" if r["direction"] == "out" else "entrada",
+            "forma": rr.METHODS.get(r["method"], r["method"]), "valor": money(r["amount"]), "situação": rr.STATUS[r["status"]],
+            "_open": common.link("payment", r["id"])}
+
+
+def money_of(b):
+    """T-080-11 (RF-080-07): the receipts (a bill to receive) or payments (a bill to pay) that settled this bill or
+    point to it — identified and waiting for the statement included. Read from both records, never copied: the
+    receipt's own bills and the reconciliation of its statement line (a line the reconciliation settled before the
+    receipt existed, or a person matched by hand; undoing the match takes it away by itself)."""
+    if not ana.can_run("finance.receipts"):
+        return
+    rows = ana.sql("SELECT id, direction, occurred_at, method, amount, status FROM finance.receipt "
+                   "WHERE bill_ids @> ARRAY[$1]::bigint[] "
+                   "UNION SELECT r.id, r.direction, r.occurred_at, r.method, r.amount, r.status FROM finance.bank_match m "
+                   "JOIN finance.receipt r ON r.line_id = m.line_id WHERE m.bill_id = $1 "
+                   "ORDER BY occurred_at, id", b["id"])
+    if rows:
+        ana.table([money_row(r) for r in rows], title="Pagamentos" if b["kind"] == "payable" else "Recebimentos")
+
+
+def view_payment(key):
+    """T-080-11 (RF-080-07, spec 035): one receipt or payment — what came in or went out, how it was identified or
+    why it stopped, and the bills, statement line, entry and charge it touches, each opening from here."""
+    if not ana.can_run("finance.receipts"):
+        not_found("payment", key)
+    r = ana.sql_one("SELECT r.id, r.direction, r.method, r.occurred_at, r.amount, r.bank_account, r.payer_document, r.payer_name, "
+                    "  r.payer_bank, r.status, r.reason, r.layer, r.explanation, r.bill_ids, r.line_id, r.charge_id, r.entry_id, "
+                    "  r.payout_line_id, r.sources, p.name AS party "
+                    "FROM finance.receipt r LEFT JOIN base.party p ON p.id = r.party_id WHERE r.id = $1", number("payment", key))
+    if not r:
+        not_found("payment", key)
+    out = r["direction"] == "out"
+    noun = "Pagamento" if out else "Recebimento"
+    full = ana.can_run("finance.receipt_action")                      # D8: the CPF in full only for who acts on it
+    who = " — ".join(x for x in ((r["payer_document"] if full else rr.masked(r["payer_document"])), r["payer_name"]) if x) or "—"
+    ana.metrics([{"label": "Valor", "value": money(r["amount"])}, {"label": "Quando", "value": f"{r['occurred_at']:%d/%m/%Y %H:%M}"},
+                 {"label": "Forma", "value": rr.METHODS.get(r["method"], r["method"])},
+                 {"label": "Situação", "value": rr.STATUS[r["status"]] + (f": {rr.reason_text(r['direction'], r['reason'])}" if r["reason"] else ""),
+                  "status": "bad" if r["status"] == "stopped" else "ok" if r["status"] == "posted" else None}],
+                title=f"{noun} {r['id']} — {r['party'] or who}")
+    ana.table([{"campo": k, "valor": v} for k, v in (
+        ("favorecido" if out else "pagador", who), ("banco de quem " + ("recebeu" if out else "pagou"), r["payer_bank"] or "—"),
+        ("fornecedor" if out else "cliente", r["party"] or "—"), ("conta bancária", r["bank_account"] or "—"),
+        ("como foi identificado", rr.LAYERS.get(r["layer"], "—") if r["layer"] else "—"), ("explicação", r["explanation"] or "—"),
+        ("de onde veio", ", ".join(SOURCES.get(s, s) for s in r["sources"])))], title="Detalhes")
+    bills = ana.sql("SELECT b.id, b.document, b.amount, b.status, b.due_date, COALESCE(rb.amount, m.amount) AS settled "
+                    "FROM finance.bill b LEFT JOIN finance.receipt_bill rb ON rb.bill_id = b.id AND rb.receipt_id = $2 "
+                    "LEFT JOIN finance.bank_match m ON m.bill_id = b.id AND m.line_id = $3 "
+                    "WHERE b.id = ANY($1) OR b.id IN (SELECT bill_id FROM finance.bank_match WHERE line_id = $3) "
+                    "ORDER BY b.due_date, b.id", r["bill_ids"] or [], r["id"], r["line_id"])
+    if bills:
+        ana.table([{"título": b["document"], "vencimento": b["due_date"], "valor do título": money(b["amount"]),
+                    "baixado por este": money(b["settled"]) if b["settled"] else "—", "situação": st(b["status"]),
+                    "_open": common.link("bill", b["id"])} for b in bills],
+                  title="Títulos a pagar" if out else "Títulos")
+    acts = []
+    if r["line_id"]:
+        acts.append({"label": "Abrir a linha do extrato", **common.link("statement_line", r["line_id"]), "open": True})
+    if r["payout_line_id"]:
+        acts.append({"label": "Abrir o crédito da operadora no extrato", **common.link("statement_line", r["payout_line_id"]), "open": True})
+    acts += entry_link(r["entry_id"])
+    view = {"stopped": "stopped", "identified": "identified", "posted": "posted", "returned": "returned"}[r["status"]]
+    acts.append({"label": "Resolver em " + ("Pagamentos" if out else "Recebimentos") if r["status"] == "stopped" else
+                 "Ver em " + ("Pagamentos" if out else "Recebimentos"), "program": "finance.receipts",
+                 "params": {"view": view, "direction": r["direction"], "bank_account": r["bank_account"]}, "open": True,
+                 "style": "primary" if r["status"] == "stopped" and full else None})
+    ana.actions([{k: v for k, v in a.items() if v is not None} for a in acts], title="Relacionados")
+    return {"kind": "payment", "id": r["id"], "direction": r["direction"], "status": r["status"], "amount": r["amount"],
+            "bills": [b["id"] for b in bills], "line": r["line_id"], "entry": r["entry_id"]}
+
+
+SOURCES = {"gateway": "gateway de pagamento", "statement": "extrato", "return_file": "arquivo de retorno", "manual": "manual"}
 
 
 def view_milestone(key):
@@ -539,7 +627,7 @@ def view_supplier_invoice(key):
 VIEWS = {"order": view_order, "bill": view_bill, "service_order": view_service_order, "purchase_request": view_purchase_request,
          "purchase_order": view_purchase_order, "work_order": view_work_order, "shipment": view_shipment, "transfer": view_transfer,
          "entry": view_entry, "project_invoice": view_project_invoice, "statement_line": view_statement_line,
-         "milestone": view_milestone, "receipt": view_receipt, "supplier_invoice": view_supplier_invoice}
+         "milestone": view_milestone, "receipt": view_receipt, "supplier_invoice": view_supplier_invoice, "payment": view_payment}
 
 
 def main(kind, key):

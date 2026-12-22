@@ -9,6 +9,7 @@ masked for who cannot act on receipts (D8). The payments the company made are th
 
 import datetime
 
+from ana_lib.docs import common
 from ana_lib.finance import receipt_rules as rr
 
 PARAMS = {
@@ -109,7 +110,7 @@ def main(view="stopped", reason=None, method=None, bank_account=None, start=None
             {"pagador": payer, "cliente": r["customer"] or "—"}
         out.append({"quando": r["occurred_at"], "forma": rr.METHODS.get(r["method"], r["method"]), "valor": r["amount"], **who,
                     "situação": rr.STATUS[r["status"]] + (f": {rr.reason_text(direction, r['reason'])}" if r["reason"] else ""),
-                    "como": r["explanation"] or "—", "_actions": acts})
+                    "como": r["explanation"] or "—", "_actions": acts, "_open": common.link("payment", r["id"])})
     if paying:
         empty = {"stopped": "Nenhum pagamento parado: tudo o que saiu foi identificado.",
                  "identified": "Nenhum pagamento identificado esperando a baixa."}.get(view, "Nenhum pagamento neste filtro.")
