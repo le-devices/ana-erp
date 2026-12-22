@@ -1,4 +1,15 @@
 {
  "_doc": "L-086: increases of the counted work (SQL statements and rows read per action of the load mix, in tests/load/core_baseline.py) accepted on purpose, with the reason. Values are per census pass (3 runs). An entry is needed only while the base does not carry the new count yet; the comparison says when it can go.",
- "actions": {}
+ "actions": {
+  "criar pedido": {
+   "sql": 111,
+   "rows": 120,
+   "reason": "059 etapa 3 (PR #174): 6 atributos fiscais novos (national_service_code e nbs de item, contrato e empresa); o motor lê a definição dos atributos uma vez por execução: +6 linhas × 3 execuções por passada"
+  },
+  "faturar pedido": {
+   "sql": 84,
+   "rows": 66,
+   "reason": "059 etapa 3 (PR #174): 6 atributos fiscais novos (national_service_code e nbs de item, contrato e empresa); o motor lê a definição dos atributos uma vez por execução: +6 linhas × 3 execuções por passada"
+  }
+ }
 }

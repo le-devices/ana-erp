@@ -6,6 +6,9 @@ the real runtime process, and refused; what programs legitimately use keeps work
 Run: python3 -m unittest tests/runtime/test_sandbox.py
 """
 
+import ast
+import glob
+import importlib.util
 import os
 import sys
 import unittest
@@ -39,6 +42,46 @@ ESCAPES = {
 
 def program(body):
     return "def main():\n    " + body + "\n"
+
+
+PROGRAMS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "priv", "programs")
+
+
+def program_imports():
+    """Every module a program or library of priv/programs imports, outside ana_lib: {module: [program, ...]}."""
+    out = {}
+    for path in sorted(glob.glob(os.path.join(PROGRAMS, "*.py"))):
+        name = os.path.basename(path)[:-3]
+        with open(path, encoding="utf-8") as fh:
+            tree = ast.parse(fh.read())
+        for node in ast.walk(tree):
+            mods = [a.name for a in node.names] if isinstance(node, ast.Import) else \
+                [node.module] if isinstance(node, ast.ImportFrom) and node.module and not node.level else []
+            for m in mods:
+                if m.split(".")[0] != "ana_lib":
+                    out.setdefault(m, []).append(name)
+    return out
+
+
+class TestProgramImportsInsideTheSandbox(unittest.TestCase):
+    def test_l_088_every_module_the_programs_import_loads_inside_the_sandbox(self):
+        """L-088: the runtime tests load the libraries outside the sandbox, so a standard module that pulls a forbidden
+        one behind the scenes (xml.sax.saxutils → urllib.request → socket) passed here and failed only in the core.
+        Each module the programs import is loaded by a real program in the real sandbox."""
+        mods = {m: p for m, p in program_imports().items() if importlib.util.find_spec(m.split(".")[0]) is not None}
+        source = ("import importlib\n"
+                  "def main(mods):\n"
+                  "    bad = {}\n"
+                  "    for m in mods:\n"
+                  "        try:\n"
+                  "            importlib.import_module(m)\n"
+                  "        except Exception as e:\n"
+                  "            bad[m] = str(e)[:120]\n"
+                  "    return bad\n")
+        end, _ = run(source, {"mods": sorted(mods)}, limits={"cpu_ms": 20000, "memory_mb": 512})
+        self.assertTrue(end.get("ok"), end)
+        refused = {m: (why, mods[m][:3]) for m, why in end["result"].items()}
+        self.assertEqual(refused, {}, "módulo que um programa importa e a caixa de areia recusa: use outro (ou as APIs do ANA)")
 
 
 class TestSandbox(unittest.TestCase):

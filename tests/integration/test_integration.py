@@ -4071,7 +4071,7 @@ class TestTransports(Base):
         self.assertIn(a, c["current"])                                       # side-by-side comparison source
 
     def test_ca_034_05_masked_copy_dry_run(self):
-        email, doc = f"segredo{SUFFIX}@empresa-real.com.br", cnpj(f"{SUFFIX}0002")
+        email, doc = f"segredo{SUFFIX}@empresa-real.com.br", fresh_cnpj()
         name = f"Cliente Sigiloso {SUFFIX}"
         p1 = self.client.call("base.save_party", name=name, email=email, tax_id=doc, state="SP")["id"]
         p2 = self.client.call("base.save_party", name=f"Outra {SUFFIX}", email=email, state="SP")["id"]
@@ -6811,7 +6811,7 @@ class TestMasterData(Base):
         r = self.ok("master.import", entity="party", content=f"Nome;CNPJ/CPF\nDoc errado CSV {SUFFIX};{bad}\n")
         self.assertEqual(r["error"], 1)
         self.assertIn("confira os números", r["errors"][0]["detalhe"])
-        good = cnpj(f"{SUFFIX}0001")
+        good = fresh_cnpj()
         p = self.ok("base.save_party", name=f"Doc certo {SUFFIX}", tax_id=good.replace(".", "").replace("/", "").replace("-", ""))
         self.assertEqual(self.ok("master.get", entity="party", key=str(p["id"]))["values"]["tax_id"], good)   # formatted
 
@@ -6875,7 +6875,7 @@ class TestMasterData(Base):
     def test_ca_040_06_import_preview_confirm_and_reimport_without_duplicates(self):
         lines = ["Nome;Tipo;CNPJ/CPF;E-mail;UF"]
         for i in range(1000):
-            lines.append(f"Importado {SUFFIX} {i:04d};customer;{cnpj(f'{SUFFIX[-4:]}{i:04d}0001')};imp{i}.{SUFFIX}@exemplo.com.br;SP")
+            lines.append(f"Importado {SUFFIX} {i:04d};customer;{fresh_cnpj()};imp{i}.{SUFFIX}@exemplo.com.br;SP")
         lines[10] = f"Importado {SUFFIX} ruim 1;customer;11.222.333/0001-82;x@y.com;SP"
         lines[20] = f"Importado {SUFFIX} ruim 2;cliente-vip;;x@y.com;SP"
         lines[30] = f"Importado {SUFFIX} ruim 3;customer;;nao-e-email;SP"
@@ -7435,6 +7435,30 @@ def fresh_root():
     import random
     import string
     return "".join(random.choice(string.ascii_uppercase + string.digits) for _ in range(8))
+
+
+_DOCS = set()
+
+
+def fresh_cnpj():
+    """L-089: a CNPJ no other test of this run uses and no earlier run left in the database — random base, kept in
+    the run. Never derived from SUFFIX: two tests deriving their own documents from it collide (DUPLICATE_TAX_ID)."""
+    import random
+    while True:
+        doc = cnpj(f"{random.randrange(10**11, 10**12):012d}")
+        if doc not in _DOCS:
+            _DOCS.add(doc)
+            return doc
+
+
+def fresh_cpf():
+    """L-089: a CPF unique in the run (see fresh_cnpj)."""
+    import random
+    while True:
+        doc = cpf(f"{random.randrange(10**8, 10**9):09d}")
+        if doc not in _DOCS:
+            _DOCS.add(doc)
+            return doc
 
 
 class TestFiscalRegistry(Base):
@@ -8725,7 +8749,7 @@ class TestIdentifiedReceipts(Base):
 
     def doc(self):
         type(self).seq += 1
-        return cpf(f"{SUFFIX[-6:]}{self.seq:03d}")
+        return fresh_cpf()
 
     def customer(self, tag, tax_id=None):
         return self.ok("base.save_party", kind="customer", name=f"Cliente {tag} {SUFFIX}", tax_id=tax_id)["id"]
@@ -8778,7 +8802,7 @@ class TestIdentifiedReceipts(Base):
         bill = self.bill(cust, amount)
         ext, e2e = f"CH{SUFFIX}A", f"E2E{SUFFIX}A"
         self.ok(f"test.rec_charge_{SUFFIX}", bill=bill, ext=ext, connector=self.gw)
-        payer = cpf(f"{SUFFIX[-6:]}900")
+        payer = fresh_cpf()
         for _ in range(2):                                           # the gateway's webhook, repeated
             self.ok("finance.settle_charge", external_id=ext, amount=str(amount), end_to_end_id=e2e, payer_document=payer,
                     payer_name="Pagador Repetido")
@@ -8801,7 +8825,7 @@ class TestIdentifiedReceipts(Base):
         cust = self.customer("Associado")                             # no CPF/CNPJ on the record
         a1, a2 = self.amount(2), self.amount(3)
         b1, b2 = self.bill(cust, a1), self.bill(cust, a2)
-        payer = cpf(f"{SUFFIX[-6:]}901")
+        payer = fresh_cpf()
         bank = self.bank()
         r = self.pix(bank, (f"L{SUFFIX}B1", a1, {"payer_document": payer, "payer_name": "Maria Pagadora"}),
                      (f"L{SUFFIX}B2", a2, {"payer_document": payer, "payer_name": "Maria Pagadora"}))
@@ -8829,7 +8853,7 @@ class TestIdentifiedReceipts(Base):
         self.assertEqual(self.bill_status(b3), "settled")
 
     def test_ca_080_02_registering_the_customer_and_the_bill_reprocess_by_event(self):
-        payer = cpf(f"{SUFFIX[-6:]}902")
+        payer = fresh_cpf()
         bank = self.bank()
         amount = self.amount(5)
         self.pix(bank, (f"L{SUFFIX}C", amount, {"payer_document": payer, "payer_name": "Novo Cliente"}))
@@ -8850,7 +8874,7 @@ class TestIdentifiedReceipts(Base):
         self.assertEqual((s, x[0]["username"]), (200, "system"))       # P14: run by the robot, not by a person
 
     def test_ca_080_02_released_block_reprocesses(self):
-        payer = cpf(f"{SUFFIX[-6:]}903")
+        payer = fresh_cpf()
         cust = self.customer("Bloqueado", payer)
         amount = self.amount(6)
         bill = self.bill(cust, amount)
@@ -8867,7 +8891,7 @@ class TestIdentifiedReceipts(Base):
 
     def test_ca_080_03_the_charge_wins_over_the_same_amount_paid_by_another(self):
         amount = self.amount(7)
-        payer_b = cpf(f"{SUFFIX[-6:]}904")
+        payer_b = fresh_cpf()
         a, b = self.customer("Da cobrança"), self.customer("Outro", payer_b)
         bill_a, bill_b = self.bill(a, amount), self.bill(b, amount)
         ext = f"CH{SUFFIX}E"
@@ -8884,12 +8908,13 @@ class TestIdentifiedReceipts(Base):
         self.assertEqual(self.scalar(f"SELECT status FROM finance.charge WHERE external_id = '{ext}'"), "paid")
 
     def test_ca_080_05_each_receipt_says_why_and_what_resolves_it(self):
-        cust = self.customer("Ambíguo", cpf(f"{SUFFIX[-6:]}905"))
+        shared = fresh_cpf()
+        cust = self.customer("Ambíguo", shared)
         amount = self.amount(8)
         b1, b2 = self.bill(cust, amount), self.bill(cust, amount)
         bank = self.bank()
-        self.pix(bank, (f"L{SUFFIX}F", amount, {"payer_document": cpf(f"{SUFFIX[-6:]}905")}),
-                 (f"L{SUFFIX}G", self.amount(9), {"payer_document": cpf(f"{SUFFIX[-6:]}906"), "payer_name": "Sem Cadastro"}))
+        self.pix(bank, (f"L{SUFFIX}F", amount, {"payer_document": shared}),
+                 (f"L{SUFFIX}G", self.amount(9), {"payer_document": fresh_cpf(), "payer_name": "Sem Cadastro"}))
         s, c, _ = self.run_program("finance.receipts", {"view": "stopped", "bank_account": bank})
         self.assertEqual(s, 200, c)
         table = [e for e in c["events"] if e.get("kind") == "table"][0]["data"]
@@ -8951,7 +8976,7 @@ class TestIdentifiedReceipts(Base):
         b1, b2 = self.bill(cust, a1), self.bill(cust, a2)
         d1, d2 = self.bill_document(b1), self.bill_document(b2)
         bank = self.bank()
-        stranger = cpf(f"{SUFFIX[-6:]}950")
+        stranger = fresh_cpf()
         day = ana_today()
         paid_on, credit = (day - datetime.timedelta(days=1)).strftime("%d%m%Y"), day.strftime("%d%m%Y")
         content = self.cnab(
@@ -9659,7 +9684,7 @@ class TestDiskEndurance(Base):
     def receipt_setup(self):
         type(self).receipt_round = getattr(type(self), "receipt_round", 0) + 1
         tag = f"{SUFFIX}{self.receipt_round}"
-        doc = cpf(f"{SUFFIX[-5:]}{self.receipt_round:03d}9"[-9:])
+        doc = fresh_cpf()
         party = self.run_ok("base.save_party", {"name": f"Disco Recebimento {tag}", "kind": "customer", "tax_id": doc})["id"]
         account = f"1.1.89.{tag}"
         psql(f"INSERT INTO finance.account (code, description, nature) VALUES ('{account}', 'Banco disco {tag}', 'asset') "
@@ -9965,7 +9990,7 @@ class TestPerformanceBudget(Base):
 
     def receipt_setup(self):
         bank = self.bank()
-        doc = cpf(f"{SUFFIX[-5:]}{self.round:03d}7"[-9:])
+        doc = fresh_cpf()
         party = self.run_ok("base.save_party", {"name": f"Desempenho Recebimento {bank}", "kind": "customer", "tax_id": doc})["id"]
         self.run_ok("inventory.stock_in", {"product": "ACUCAR-1", "quantity": 10, "document": f"PERF-R{bank}"})
         amounts = []
@@ -10797,7 +10822,7 @@ class TestCertifiedSuppliers(Base):
     @classmethod
     def new_cnpj(cls):
         cls.seq += 1
-        return cnpj(f"{(int(SUFFIX) * 7 + cls.seq * 7919) % 10**10:010d}{cls.seq:02d}")
+        return fresh_cnpj()
 
     @classmethod
     def make_supplier(cls, tag, group=None, tax_id=None):
@@ -12085,8 +12110,7 @@ class TestPremiumExperiencePhase2(Base):
         super().setUpClass()
         c = cls.client
         cls.sfx = SUFFIX[-6:]
-        import random
-        cls.tax_id = cnpj(f"{random.randrange(10**7, 10**8)}0009")      # never the root another test derives from SUFFIX
+        cls.tax_id = fresh_cnpj()
         cls.customer = c.call("base.save_party", name=f"Cliente Paleta {SUFFIX}", state="SP", tax_id=cls.tax_id)["id"]
         cls.supplier = c.call("base.save_party", name=f"Fornecedor Paleta {SUFFIX}", kind="supplier", state="SP")["id"]
 
@@ -15374,7 +15398,8 @@ class TestFiscalDocuments(Base):
         digits = "".join(ch for ch in (company.get("tax_id") or "") if ch.isalnum()).upper()
         assert len(digits) == 14, f"a empresa de teste precisa de CNPJ: {company.get('tax_id')}"
         # A branch of the company (same root), its own per run: the series is new each time.
-        cls.issuer = cnpj_alnum(digits[:8] + f"{2 + int(SUFFIX[-3:]):04d}")
+        import random
+        cls.issuer = cnpj_alnum(digits[:8] + f"{random.randrange(2, 10000):04d}")
         cls.reserve = f"test.fiscal_reserve_{SUFFIX}"
         CREATED_PROGRAMS.add(cls.reserve)
         s, r, _ = http("PUT", f"/api/programs/{cls.reserve}", {"exposed": True, "source":
@@ -15485,7 +15510,7 @@ class TestFiscalDocuments(Base):
         return old
 
     def taker(self, n, with_document=True):
-        doc = cnpj_alnum(f"{SUFFIX}{n:04d}")
+        doc = fresh_cnpj()
         return self.ok("base.save_party", name=f"Tomador NFS-e {n} {SUFFIX}", **({"tax_id": doc} if with_document else {}))["id"], \
             "".join(ch for ch in doc if ch.isalnum())
 

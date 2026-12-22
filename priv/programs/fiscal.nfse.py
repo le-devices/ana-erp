@@ -22,7 +22,6 @@ pendência with the place to fix it, before any number is reserved (T-059-04).
 import json
 import re
 from decimal import Decimal, ROUND_HALF_UP
-from xml.sax.saxutils import escape, quoteattr
 
 from ana_lib.fiscal import nfse_layout as layout
 
@@ -50,6 +49,16 @@ def dps_id(municipality, issuer_document, series, number):
     (14) + series (5) + number (15): 45 positions."""
     doc = str(issuer_document)
     return f"DPS{municipality}{'2' if len(doc) == 14 else '1'}{doc.zfill(14)}{int(series):05d}{int(number):015d}"
+
+
+def _escape(text):
+    """XML text: &, < and > as entities (xml.sax.saxutils pulls socket, outside the sandbox — L-088)."""
+    return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _quoteattr(text):
+    """An XML attribute value between double quotes."""
+    return '"' + _escape(text).replace('"', "&quot;").replace("\n", "&#10;").replace("\r", "&#13;").replace("\t", "&#9;") + '"'
 
 
 def _present(v):
@@ -86,7 +95,7 @@ def render(facts, template=None):
             return ""
         tag = el["tag"]
         where = f"{path}/{tag}" if path else tag
-        attrs = "".join(f" {k}={quoteattr(_fill(v))}" for k, v in (el.get("attrs") or {}).items())
+        attrs = "".join(f" {k}={_quoteattr(_fill(v))}" for k, v in (el.get("attrs") or {}).items())
         if "children" in el:
             inner = "".join(node(c, where) for c in el["children"])
             return f"<{tag}{attrs}>{inner}</{tag}>" if inner else ""
@@ -104,7 +113,7 @@ def render(facts, template=None):
             problems.append({"fact": el.get("slot"), "tag": where, "problem": "long", "max": el["max"]})
         if el.get("pattern") and not re.match(el["pattern"], value):
             problems.append({"fact": el.get("slot"), "tag": where, "problem": "format", "value": value})
-        return f"<{tag}{attrs}>{escape(value)}</{tag}>"
+        return f"<{tag}{attrs}>{_escape(value)}</{tag}>"
 
     def _fill(v):
         m = re.fullmatch(r"\{([a-z_.]+)\}", str(v))
