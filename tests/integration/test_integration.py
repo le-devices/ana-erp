@@ -15474,7 +15474,9 @@ class TestFiscalDocuments(Base):
     def test_ca_059_10_the_situation_follows_its_paths_and_the_timeline_only_grows(self):
         sr = self.series()
         d = self.ok(self.reserve, series=sr["id"], origin=f"TX{SUFFIX}", status=["queued", "rejected", "queued", "authorized"])
-        events = self.rows(f"SELECT kind, code, description FROM fiscal.document_event WHERE document_id = {d['id']} ORDER BY id")
+        # The situation's steps (kind <> 'note'): the delivery robot may add its notes at any moment (L-095).
+        events = self.rows(f"SELECT kind, code, description FROM fiscal.document_event WHERE document_id = {d['id']} "
+                           f"AND kind <> 'note' ORDER BY id")
         self.assertEqual([e[0] for e in events], ["created", "queued", "rejected", "queued", "authorized"], events)
         self.assertIn(f"protocolo 135{d['number']}", events[-1][2])
         # A path the law does not have: refused by the library and by the database.
@@ -15502,7 +15504,8 @@ class TestFiscalDocuments(Base):
                 with self.assertRaises(Exception) as e:
                     psql(sql)
                 self.assertIn("FISCAL_KEEP", str(e.exception))
-        self.assertEqual(len(self.rows(f"SELECT id FROM fiscal.document_event WHERE document_id = {d['id']}")), 5)
+        self.assertEqual(len(self.rows(f"SELECT id FROM fiscal.document_event WHERE document_id = {d['id']} "
+                                       f"AND kind <> 'note'")), 5)
 
 
     # ------------------------------------------------------------ etapa 3: the DPS from the service invoices
@@ -16105,7 +16108,8 @@ class TestGovernmentChannel(Base):
         self.assertEqual((n["status"], n["access_key"]), ("authorized", r["protocol"]), n)
         self.assertEqual(len(n["access_key"]), 50)
         self.assertFalse(self.held(inv["bill"]))
-        events = psql(f"SELECT string_agg(kind, ',' ORDER BY id) FROM fiscal.document_event WHERE document_id = {f['document']}")
+        events = psql(f"SELECT string_agg(kind, ',' ORDER BY id) FROM fiscal.document_event WHERE document_id = {f['document']} "
+                      f"AND kind <> 'note'")
         self.assertEqual(events, "created,queued,authorized")
         # An authorized note never stays with a cancelled invoice: the note is cancelled first (D4, later).
         self.assertEqual(self.err("projects.cancel_invoice", number=inv["number"], reason="teste da spec 059")["code"],
@@ -16230,7 +16234,7 @@ class TestGovernmentChannel(Base):
             name = f"NFS-e {f['number']} série {sr['series']}"
             folder = psql(f"SELECT fo.name || '|' || fo.external FROM files.file fi JOIN files.folder fo ON fo.id = fi.folder_id "
                           f"WHERE fi.id = {d['danfse']}")
-            self.assertEqual(folder, "Notas fiscais|t")
+            self.assertEqual(folder, "Notas fiscais|true")
             self.assertEqual(psql(f"SELECT name FROM files.file WHERE id = {d['xml']}"), f"{name}.xml")
             pdf = self.fetch_file(d["danfse"])
             self.assertTrue(pdf.startswith(b"%PDF"))
@@ -16245,9 +16249,9 @@ class TestGovernmentChannel(Base):
                                    f"AND payload->'to' ? '{email}' ORDER BY id DESC LIMIT 1"))
             self.assertEqual(sorted(a["file"] for a in mail["attachments"]), sorted([d["danfse"], d["xml"]]))
             self.assertIn(f"NFS-e {f['number']}", mail["subject"])
-            events = psql(f"SELECT string_agg(kind || ':' || COALESCE(code, ''), ',' ORDER BY id) FROM fiscal.document_event "
-                          f"WHERE document_id = {f['document']}")
-            self.assertTrue(events.endswith("note:delivered"), events)
+            events = psql(f"SELECT string_agg(COALESCE(code, ''), ',' ORDER BY id) FROM fiscal.document_event "
+                          f"WHERE document_id = {f['document']} AND kind = 'note'")
+            self.assertEqual(events, "delivered")
             # Navigation (spec 035): the bill opens the note, the note opens its files, its bills and its origin.
             bill = self.ok("docs.view", kind="bill", key=str(inv["bill"]))
             self.assertEqual(bill["fiscal_document"], f["document"])

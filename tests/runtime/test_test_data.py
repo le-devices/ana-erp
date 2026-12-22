@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 André Luis Pereira dos Santos
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""L-089, L-090, L-094: what a test creates belongs to its own test.
+"""L-089, L-090, L-094, L-095: what a test creates belongs to its own test.
 
 L-089: the documents (CNPJ, CPF) the battery registers come from one allocator per run (fresh_cnpj, fresh_cpf in
 tests/integration/test_integration.py). Two tests that each derived their own from SUFFIX ("{SUFFIX}0002") made the same
@@ -8,6 +8,9 @@ CNPJ, and the second one failed with DUPLICATE_TAX_ID — depending only on whic
 
 L-094: a runtime test that puts a stub module (without a spec) into sys.modules when it is imported leaks it into every
 test of the same run; one that stubbed `ana` broke the sandbox test, which asks the import system about `ana`.
+
+L-095: a timeline that a background worker also writes (the delivery robot adds its notes to a fiscal document's
+timeline) cannot be read whole by a test: the count depends on who comes first. Tests read it by the kind of step.
 
 Run: python3 -m unittest tests/runtime/test_test_data.py
 """
@@ -89,6 +92,37 @@ class TestNoStubLeaksAtImport(unittest.TestCase):
         self.assertEqual(r.stdout.strip(), "", "módulo falso deixado em sys.modules ao importar um teste: "
                                                "ponha o falso só no módulo que o usa, ou restaure no fim")
 
+
+
+# Tables a background worker also writes, and the column a test must filter by when it reads them (L-095).
+SHARED_TIMELINES = {"fiscal.document_event": "kind"}
+
+
+class TestTimelinesReadByKind(unittest.TestCase):
+    @staticmethod
+    def texts(tree):
+        """(line, SQL text) of every string literal; an f-string counts by its literal parts (adjacent pieces are one)."""
+        inside = {id(v) for n in ast.walk(tree) if isinstance(n, ast.JoinedStr) for v in n.values}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in inside:
+                yield node.lineno, node.value
+            elif isinstance(node, ast.JoinedStr):
+                yield node.lineno, "".join(v.value if isinstance(v, ast.Constant) else "{}" for v in node.values)
+
+    def test_l_095_a_timeline_written_in_the_background_is_read_by_kind(self):
+        bad = []
+        for path in sorted(glob.glob(os.path.join(ROOT, "tests", "**", "test_*.py"), recursive=True)):
+            with open(path, encoding="utf-8") as fh:
+                source = fh.read()
+            if not any(t in source for t in SHARED_TIMELINES):
+                continue
+            for line, text in self.texts(ast.parse(source)):
+                for table, column in SHARED_TIMELINES.items():
+                    if f"FROM {table}" not in text or text.lstrip().upper().startswith(("UPDATE", "DELETE")):
+                        continue
+                    if not any(f"{column} {op}" in text for op in ("=", "<>", "IN", "NOT IN")):
+                        bad.append(f"{os.path.relpath(path, ROOT)}:{line}")
+        self.assertEqual(bad, [], "linha do tempo que um robô também escreve lida inteira: filtre pelo tipo do passo")
 
 if __name__ == "__main__":
     unittest.main()
