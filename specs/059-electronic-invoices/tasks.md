@@ -4,7 +4,7 @@ Depende da spec 072 (canal), da spec 049 (fase 2 para ICMS e IPI na NF-e; a NFS-
 certificado A1 de teste. Começar pela NFS-e nacional: é o caso das empresas de serviço e o primeiro cliente.
 
 Plano em plan.md (22/12/2026). Fase 1 (NFS-e nacional contra o simulador, uma PR por etapa): etapa 1 T-059-01;
-etapa 2 perfil NFS-e no canal da 072 e simulador ✓ (PR #171); etapa 3 T-059-02 com as pendências da T-059-04; etapa 4 T-059-03;
+etapa 2 perfil NFS-e no canal da 072 e simulador ✓ (PR #171); etapa 3 T-059-02 com as pendências da T-059-04 ✓ (PR #174: a DPS e as pendências; a prévia na fatura fica na etapa 5); etapa 4 T-059-03;
 etapa 5 parte NFS-e das T-059-09 e 13. Fase 1h: homologação real da NFS-e (T-059-11), com o certificado ICP-Brasil.
 Fase 2: T-059-05..07. Fase 3: T-059-08, 10, 12, 13, 14.
 
@@ -14,9 +14,9 @@ O plan.md cobre:
 - as medições de desempenho e de escrita (RNF-059-01, RNF-059-03).
 
 - [x] T-059-01 Documento fiscal no banco: modelo, série e numeração sem repetição nem buraco, estados e eventos (RF-059-06, CA-059-06; fase 1 etapa 1, migração 119, PR #170, 22/12/2026, L-085)
-- [ ] T-059-02 NFS-e padrão nacional a partir das faturas de serviço, OS e projeto, com ISS e retenções do motor (RF-059-01, 02, CA-059-01)
+- [~] T-059-02 (DPS das três faturas ✓ PR #174; a emissão na etapa 4) NFS-e padrão nacional a partir das faturas de serviço, OS e projeto, com ISS e retenções do motor (RF-059-01, 02, CA-059-01)
 - [ ] T-059-03 Faturar e emitir num passo: confirmação da fatura só com a nota autorizada, na mesma transação do retorno (RF-059-03, RNF-059-02)
-- [ ] T-059-04 Pendências de cadastro antes de faturar e prévia "vai sair assim" na fatura (RF-059-01, RF-059-11)
+- [~] T-059-04 (pendências com o link para corrigir ✓ PR #174; a prévia na fatura na etapa 5) Pendências de cadastro antes de faturar e prévia "vai sair assim" na fatura (RF-059-01, RF-059-11)
 - [ ] T-059-05 NF-e modelo 55: venda, devolução, remessa, transferência; ICMS, ST, DIFAL, FCP e IPI do motor (RF-059-02, CA-059-02)
 - [ ] T-059-06 Eventos: cancelamento (desfaz a fatura), carta de correção, inutilização automática, comprovante de entrega (RF-059-04)
 - [ ] T-059-07 Contingência (SVC, EPEC, off-line da NFC-e) com retransmissão e prazo vigiado (RF-059-05, CA-059-03)
