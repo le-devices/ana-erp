@@ -14,4 +14,4 @@ Plano em plan.md (fase 1: T-080-01..07; fase 2: T-080-08..11).
 - [x] T-080-08b Arquivo do cartão (leiaute por credenciadora, parcelas, taxa, líquido) no mesmo modelo (D6; etapa 2, PR #165, 21/12/2026, L-081, L-082)
 - [x] T-080-09 Pagamentos feitos pela empresa (saídas) no mesmo registro (RF-080-08, CA-080-08; etapa 3, PR #166, 21/12/2026, L-083)
 - [x] T-080-10 Seleção em massa com ensaio para casos excepcionais (D4, spec 056, CA-080-09; etapa 4, PR #167, 22/12/2026, L-084)
-- [ ] T-080-11 Título ↔ recebimento navegável nos dois sentidos (RF-080-07, spec 035)
+- [ ] T-080-11 Título ↔ recebimento navegável nos dois sentidos (RF-080-07, spec 035, CA-080-10; etapa 5)

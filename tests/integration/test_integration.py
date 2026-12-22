@@ -9210,6 +9210,61 @@ class TestIdentifiedReceipts(Base):
         self.assertEqual(r["done"], 2, r)
         self.assertEqual({x["status"] for x in self.receipt(f"bank_account = '{bank}' AND direction = 'in'")}, {"returned"})
 
+    # ---------------------------------------------------------------- fase 2, etapa 5 (T-080-11): navigation
+    def opened(self, c, title):
+        """The (kind, key) each row of a table opens (the `_open` of ana.table, as the core sends it: row_open)."""
+        t = [e["data"] for e in c["events"] if e.get("type") == "output" and e.get("kind") == "table"
+             and e["data"].get("title") == title]
+        self.assertTrue(t, f"tabela {title!r} ausente: {[e['data'].get('title') for e in c['events'] if e.get('kind') == 'table']}")
+        return [(o["params"]["kind"], o["params"]["key"]) if o else None for o in t[0].get("row_open") or []]
+
+    def test_ca_080_10_the_bill_and_the_receipt_that_settled_it_open_each_other(self):
+        cust = self.customer("Navegação", self.doc())
+        amount = self.amount(50)
+        bill = self.bill(cust, amount)
+        ext, e2e = f"CH{SUFFIX}N", f"E2E{SUFFIX}N"
+        self.ok(f"test.rec_charge_{SUFFIX}", bill=bill, ext=ext, connector=self.gw)
+        self.ok("finance.settle_charge", external_id=ext, amount=str(amount), end_to_end_id=e2e, payer_document=self.doc(),
+                payer_name="Pagador Navegação")
+        bank = self.bank()
+        self.pix(bank, (f"L{SUFFIX}NV", amount, {"end_to_end_id": e2e}))
+        rec = self.receipt(f"txn_key = 'pix:{e2e}'")[0]
+        self.assertEqual(rec["status"], "posted", rec)
+        # Bill → receipt.
+        s, c, _ = self.run_program("docs.view", {"kind": "bill", "key": str(bill)})
+        self.assertEqual(s, 200, c)
+        self.assertIn(("payment", str(rec["id"])), self.opened(c, "Recebimentos"))
+        # Receipt → bill, statement line and entry.
+        s, c, _ = self.run_program("docs.view", {"kind": "payment", "key": str(rec["id"])})
+        self.assertEqual(s, 200, c)
+        self.assertEqual((c["result"]["status"], c["result"]["bills"]), ("posted", [bill]), c["result"])
+        self.assertEqual(self.opened(c, "Títulos"), [("bill", str(bill))])
+        acts = [a for e in c["events"] if e.get("kind") == "actions" for a in e["data"]["items"]]
+        opens = {(a["params"].get("kind"), a["params"].get("key")) for a in acts if a.get("program") == "docs.view"}
+        self.assertIn(("statement_line", str(rec["line_id"])), opens)
+        self.assertIn(("entry", str(rec["entry_id"])), opens)
+        # The statement line and the receipts list open it too.
+        s, c, _ = self.run_program("docs.view", {"kind": "statement_line", "key": str(rec["line_id"])})
+        self.assertIn(("payment", str(rec["id"])), self.opened(c, "Recebimentos e pagamentos desta linha"))
+        s, c, _ = self.run_program("finance.receipts", {"view": "posted", "bank_account": bank})
+        self.assertIn(("payment", str(rec["id"])), self.opened(c, "Recebimentos"))
+        # A payment and its bill to pay, the other direction — settled by the reconciliation (the bill's document in
+        # the text) before the payment existed: the navigation reads the line's match too.
+        sup = self.supplier("Navegação")
+        doc = f"NFP{SUFFIX}N"
+        payable = self.payable(sup, self.amount(51), doc)
+        self.statement_lines(bank, (f"L{SUFFIX}NP", -self.amount(51), f"PAG {doc} FORNECEDOR", {}))
+        out = self.receipt(f"line_id = {self.line_of(f'L{SUFFIX}NP')}")[0]
+        self.assertEqual((out["status"], out["layer"]), ("posted", "document"), out)
+        s, c, _ = self.run_program("docs.view", {"kind": "bill", "key": str(payable)})
+        self.assertIn(("payment", str(out["id"])), self.opened(c, "Pagamentos"))
+        s, c, _ = self.run_program("docs.view", {"kind": "payment", "key": str(out["id"])})
+        self.assertEqual(self.opened(c, "Títulos a pagar"), [("bill", str(payable))])
+        # Unknown id: not found, as every document.
+        with self.assertRaises(AnaRemoteError) as e:
+            self.ok("docs.view", kind="payment", key="999999999")
+        self.assertEqual(e.exception.code, "DOCUMENT_NOT_FOUND")
+
     def test_ca_080_07_a_card_file_dropped_with_the_statements_goes_to_its_own_import(self):
         cust = self.customer("Cartão pasta", self.doc())
         b = self.bill(cust, Decimal("45.00"))

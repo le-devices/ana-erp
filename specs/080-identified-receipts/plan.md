@@ -60,7 +60,14 @@
    a seleção e o **código** dela (hash da ação, do destino e dos ids) com o botão "Executar"; fora do ensaio, sem
    código a ação é recusada (`REHEARSAL_REQUIRED`) e com o código de outra seleção também (`SELECTION_CHANGED`) — o que
    roda é o que foi visto. A tela "Recebimentos" oferece "Ação em massa nesta seleção" com o filtro dela.
-5. **Título ↔ recebimento navegável** (T-080-11, spec 035).
+5. **Título ↔ recebimento navegável** (T-080-11, spec 035): o visualizador de documentos ganha o tipo `payment`
+   (recebimento ou pagamento: valor, forma, situação e motivo, pagador mascarado para quem não age sobre recebimentos
+   — D8 —, como foi identificado, os títulos com quanto este baixou, e a linha do extrato, o lançamento e o crédito da
+   operadora). O título mostra os recebimentos (ou pagamentos) dele; a linha do extrato e o lançamento, os seus; cada
+   linha da lista "Recebimentos" abre o seu. A ligação é lida dos dois registros, nunca copiada: os títulos do
+   recebimento (`bill_ids`, índice GIN da migração 118) e a conciliação da linha dele (`bank_match`) — a linha que a
+   conciliação baixou antes de o recebimento existir também navega, e desfazer a conciliação tira a ligação sozinho,
+   sem gravação a mais (P15). As linhas de recebimento no ensaio (spec 056) abrem no visualizador.
 
 ## Lições aplicadas (P22)
 - L-011: `auth_code`, não `authorization` (palavra reservada); as migrações são aplicadas do zero antes do envio.
