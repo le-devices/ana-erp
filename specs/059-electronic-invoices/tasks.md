@@ -13,7 +13,7 @@ O plan.md cobre:
 - o leiaute em pacote;
 - as medições de desempenho e de escrita (RNF-059-01, RNF-059-03).
 
-- [ ] T-059-01 Documento fiscal no banco: modelo, série e numeração sem repetição nem buraco, estados e eventos (RF-059-06, CA-059-06; fase 1 etapa 1, migração 119)
+- [x] T-059-01 Documento fiscal no banco: modelo, série e numeração sem repetição nem buraco, estados e eventos (RF-059-06, CA-059-06; fase 1 etapa 1, migração 119, PR #170, 22/12/2026, L-085)
 - [ ] T-059-02 NFS-e padrão nacional a partir das faturas de serviço, OS e projeto, com ISS e retenções do motor (RF-059-01, 02, CA-059-01)
 - [ ] T-059-03 Faturar e emitir num passo: confirmação da fatura só com a nota autorizada, na mesma transação do retorno (RF-059-03, RNF-059-02)
 - [ ] T-059-04 Pendências de cadastro antes de faturar e prévia "vai sair assim" na fatura (RF-059-01, RF-059-11)
