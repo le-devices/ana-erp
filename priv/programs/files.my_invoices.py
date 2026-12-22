@@ -18,7 +18,7 @@ def main(customer=None):
     if ana.context.party and customer and int(customer) != int(ana.context.party):
         raise ana.Error("FORBIDDEN", "a conta do portal só vê as próprias faturas")
     bills = ana.sql("SELECT id, document, issue_date, due_date, amount, status FROM finance.bill "
-                    "WHERE party_id = $1 AND kind = 'receivable' ORDER BY issue_date DESC, id DESC LIMIT 200", party)
+                    "WHERE party_id = $1 AND kind = 'receivable' AND NOT fiscal_hold ORDER BY issue_date DESC, id DESC LIMIT 200", party)
     labels = {"open": "em aberto", "settled": "paga", "cancelled": "cancelada"}
     # Spec 035 (CA-035-01): each invoice opens with its installments, charges and origin.
     ana.table([{"documento": b["document"], "_open": doc_link("bill", b["id"]), "emissão": b["issue_date"], "vencimento": b["due_date"],

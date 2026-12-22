@@ -11,6 +11,7 @@ concurrent invoicing never drives a balance negative. Services skip stock.
 import datetime
 
 from ana_lib.finance import invoice_pdf, terms
+from ana_lib.fiscal import emission
 from ana_lib.tax import documents as tax_documents
 from ana_lib.util import validation as v
 from ana_lib.sales import fulfillment
@@ -124,21 +125,26 @@ def main(number, payment_days=30):
         [d for _, d, _ in sched], [str(a) for _, _, a in sched])
     bill = bills[0]["id"]
     due = sched[0][1]
+    ana.sql_exec("UPDATE sales.sales_order SET status = 'INVOICED', invoiced_at = now() WHERE id = $1",
+                 order["id"])
+    tax_documents.save(calc, "sales_invoice", document)                    # RF-049-11
+    # Spec 059 (D3): with the emission on, the note of the services goes in this transaction and the bills wait for
+    # its authorization; the charges follow the authorization (finance.charge_after_note).
+    charging = bool(term and term["connector"] and term["method"] in ("pix", "boleto", "credit_card"))
+    fiscal = emission.on_invoice("sales_invoice", number, [b["id"] for b in bills],
+                                 services=any(i["kind"] == "service" for i in ordered),
+                                 on_result="finance.charge_after_note" if charging else None)
     charges = []
-    if term and term["connector"] and term["method"] in ("pix", "boleto", "credit_card"):
+    if charging and not fiscal:
         method = {"pix": "pix", "boleto": "boleto", "credit_card": "card_link"}[term["method"]]
         for b in bills:
             # one charge request per installment (queued in the outbox)
             charges.append(ana.call("finance.create_charge", bill=b["id"], connector=term["connector"], method=method)["charge"])
-
-    ana.sql_exec("UPDATE sales.sales_order SET status = 'INVOICED', invoiced_at = now() WHERE id = $1",
-                 order["id"])
-    tax_documents.save(calc, "sales_invoice", document)                    # RF-049-11
     ana.log(f"pedido {number} faturado: {money(order['total'])}, vencimento {due}")
     pdf = invoice_pdf.store(document)          # spec 035: the invoice PDF in the customer's folder (portal sees it)
     result = {"number": number, "total": gross, "freight": freight, "bill": bill, "bills": [b["id"] for b in bills],
               "installments": n, "entry": entry, "due_date": due, "charges": charges, "pdf": pdf,
               "receivable": due_total, "taxes": tax_documents.summary(calc), "charged": calc["totals"]["charged"],
-              "withheld": calc["totals"]["withheld"]}
+              "withheld": calc["totals"]["withheld"], "fiscal": fiscal}
     ana.extend("after_invoice_order", result)
     return result

@@ -12,6 +12,7 @@ import datetime
 from decimal import Decimal, ROUND_HALF_UP
 
 from ana_lib.docs import fields as company_fields
+from ana_lib.fiscal import emission
 from ana_lib.projects import access
 from ana_lib.tax import engine
 from ana_lib.util.format import money
@@ -109,6 +110,8 @@ def main(project, through=None, payment_days=30):
     calc_id = engine.save(calc, "project_invoice", inv["number"])                               # RF-049-11
     ana.sql_exec("UPDATE projects.invoice SET bill_id = $2, entry_id = $3, tax_calculation_id = $4 WHERE id = $1",
                  inv["id"], bill, entry, calc_id)
+    # Spec 059 (D3): with the emission on, the NFS-e goes in this transaction and the bill waits for its authorization.
+    fiscal = emission.on_invoice("project_invoice", inv["number"], [bill])
 
     ids = [i for h in hours for i in h["ids"]]
     if ids:
@@ -133,7 +136,7 @@ def main(project, through=None, payment_days=30):
               "taxes": [{"tax": t["tax"], "name": t["name"], "amount": t.get("amount", Decimal(0)),
                          "withheld": t.get("withheld", Decimal(0)), "charged": t.get("charged", Decimal(0))}
                         for t in calc["taxes"]],
-              "tax_calculation": calc_id, "company_fields": extra}
+              "tax_calculation": calc_id, "company_fields": extra, "fiscal": fiscal}
     ana.extend("after_invoice_project", {**result, "project": p["code"]})
     return result
 

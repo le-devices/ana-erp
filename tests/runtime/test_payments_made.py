@@ -47,10 +47,11 @@ def migrations():
     return out
 
 
-def last_definition(name):
+def last_definition(name, args=""):
     found = None
     for text in migrations():
-        m = re.findall(r"CREATE (?:OR REPLACE )?FUNCTION " + re.escape(name) + r"\(\).*?END \$\$;", text, re.S)
+        m = re.findall(r"CREATE (?:OR REPLACE )?FUNCTION " + re.escape(name) + r"\(" + re.escape(args) + r"\).*?END \$\$;",
+                       text, re.S)
         found = m[-1] if m else found
     return found
 
@@ -95,7 +96,9 @@ class TestOneRecordBothDirections(unittest.TestCase):
 
     def test_the_reprocessing_triggers_look_at_the_direction(self):
         # A bill to pay must not wake receipts, nor a payer link payments (and the reverse).
-        bill = last_definition("finance.receipt_recheck_bill")
+        # L-091: the rule of a bill lives in finance.receipt_recheck_for (the new bill and the released one call it).
+        self.assertIn("finance.receipt_recheck_for(", last_definition("finance.receipt_recheck_bill"))
+        bill = last_definition("finance.receipt_recheck_for", "p_kind text[], p_party integer[], p_amount numeric[]")
         self.assertIn("r.direction = CASE b.kind WHEN 'receivable' THEN 'in' ELSE 'out' END", bill)
         self.assertIn("r.direction = 'in'", last_definition("finance.receipt_recheck_link"))
         self.assertIn("r.direction = 'out'", last_definition("finance.receipt_recheck_payee"))

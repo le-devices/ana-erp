@@ -5,6 +5,7 @@
 each situation."""
 
 from ana_lib.fiscal import documents as fd
+from ana_lib.fiscal import nfse
 
 PARAMS = {
     "model": {"type": "str", "label": "modelo",
@@ -32,5 +33,18 @@ def main(model=None):
                for r in rows], title="Séries de documentos fiscais",
               empty="Nenhuma série ainda: cadastre a da NFS-e para emitir pelo ANA.",
               empty_action={"label": "Nova série", "program": "fiscal.save_series"})
-    ana.actions([{"label": "Nova série", "program": "fiscal.save_series", "style": "primary"}], title="Séries")
-    return {"series": len(rows)}
+    # Spec 059 (D3): which invoices issue the note in the same step, and by which series.
+    policies = ana.sql("SELECT p.origin_kind, p.obligation, p.service, p.active, s.id AS series_id, s.series, s.environment "
+                       "FROM fiscal.policy p JOIN fiscal.series s ON s.id = p.series_id ORDER BY p.origin_kind")
+    ana.table([{"fatura": nfse.ORIGINS.get(p["origin_kind"], p["origin_kind"]), "faturar emite": "sim" if p["active"] else "não",
+                "série": f"{p['series']} (id {p['series_id']}, {fd.ENVIRONMENTS[p['environment']]})",
+                "canal": p["service"] or f"o serviço ativo de {p['obligation']}",
+                "_actions": [{"label": "Alterar", "program": "fiscal.save_policy", "open": True,
+                              "params": {"_form": "1", "origin": p["origin_kind"], "series": p["series_id"],
+                                         "obligation": p["obligation"], "service": p["service"], "active": p["active"]}}]}
+               for p in policies], title="Faturar emite",
+              empty="Nenhuma fatura emite nota ainda: faturar continua como antes.",
+              empty_action={"label": "Ligar a emissão", "program": "fiscal.save_policy"})
+    ana.actions([{"label": "Nova série", "program": "fiscal.save_series", "style": "primary"},
+                 {"label": "Faturar emite", "program": "fiscal.save_policy"}], title="Séries")
+    return {"series": len(rows), "policies": len(policies)}

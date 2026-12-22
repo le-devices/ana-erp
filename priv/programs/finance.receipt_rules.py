@@ -160,10 +160,10 @@ def _bills_open_of(parties, kind):
         return {}
     if kind == "receivable":
         rows = ana.sql("SELECT id, party_id, document, amount, due_date FROM finance.bill "
-                       "WHERE kind = 'receivable' AND status = 'open' AND party_id = ANY($1)", sorted(parties))
+                       "WHERE kind = 'receivable' AND status = 'open' AND NOT fiscal_hold AND party_id = ANY($1)", sorted(parties))
     else:
         rows = ana.sql("SELECT id, party_id, document, amount, due_date FROM finance.bill "
-                       "WHERE kind = 'payable' AND status = 'open' AND party_id = ANY($1)", sorted(parties))
+                       "WHERE kind = 'payable' AND status = 'open' AND NOT fiscal_hold AND party_id = ANY($1)", sorted(parties))
     out = {}
     for b in rows:
         out.setdefault(b["party_id"], []).append(b)
@@ -204,7 +204,7 @@ def _context(rs, direction):
     if refs:
         for b in ana.sql("SELECT b.id, b.party_id, b.document, b.amount, b.due_date, p.name FROM finance.bill b "
                          "JOIN base.party p ON p.id = b.party_id "
-                         "WHERE b.kind = 'receivable' AND b.status = 'open' AND b.document = ANY($1)", refs):
+                         "WHERE b.kind = 'receivable' AND b.status = 'open' AND NOT b.fiscal_hold AND b.document = ANY($1)", refs):
             by_ref.setdefault(b["document"], []).append(b)
     parties = ({v[0] for v in by_doc.values()} | {c["party_id"] for c in charges.values()}
                | {b["party_id"] for bs in by_ref.values() for b in bs})
@@ -218,7 +218,7 @@ def _context(rs, direction):
     if amounts:
         for b in ana.sql("SELECT b.id, b.party_id, b.document, b.amount, b.due_date, p.name FROM finance.bill b "
                          "JOIN base.party p ON p.id = b.party_id "
-                         "WHERE b.kind = $2 AND b.status = 'open' AND b.amount = ANY($1::numeric[])", amounts, kind):
+                         "WHERE b.kind = $2 AND b.status = 'open' AND NOT b.fiscal_hold AND b.amount = ANY($1::numeric[])", amounts, kind):
             same_amount.setdefault(b["amount"], []).append(b)
     # What was received and marked "returned", still open in the statement: the payment that gives it back.
     returned = {}

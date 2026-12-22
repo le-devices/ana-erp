@@ -8617,7 +8617,8 @@ class TestDatabaseCostClasses(unittest.TestCase):
     # Spec 083 (D9, RF-083-08, CA-083-06): every function or trigger of the database that writes is listed in
     # priv/bulk_writing_functions.json — "volume" (the core marks the call and analyzes after the commit) or "bounded",
     # with the reason. The functions the change watch generates (automation.w_*) come from automation.watch_body.
-    WRITES = r"\m(insert\s+into|update\s+\S+\s+set|delete\s+from)\M"
+    # L-092: an UPDATE with an alias ("UPDATE finance.receipt r SET") writes too.
+    WRITES = r"\m(insert\s+into|update\s+(only\s+)?[\w.]+(\s+(as\s+)?(?!set\M)\w+)?\s+set|delete\s+from)\M"
 
     def writing_functions(self, schema_filter="true"):
         return set(psql(
@@ -16020,3 +16021,151 @@ class TestGovernmentChannel(Base):
             self.assertEqual(pcount("bpm.task", f"id = {int(first['warned'][0])} AND status IN ('ready', 'waiting')"), 1)
         finally:
             psql(f"UPDATE gov.certificate SET not_after = '{before}' WHERE id = {cid}")
+
+    # ------------------------------------------------------------ spec 059 etapa 4: invoicing issues (T-059-03, D3)
+    def ok(self, program, **params):
+        s, c, _ = self.run_program(program, params)
+        self.assertEqual(s, 200, c)
+        self.assertNotIn("error", c, c)
+        return c["result"]
+
+    def err(self, program, **params):
+        s, c, _ = self.run_program(program, params)
+        self.assertIn("error", c, c)
+        return c["error"]
+
+    def emission_project(self, code, taker_name):
+        """A project of a taker with CNPJ, the national code on its contract and 10 approved hours to invoice; returns
+        the taker and its CNPJ."""
+        doc = fresh_cnpj()
+        customer = self.ok("base.save_party", name=taker_name, tax_id=doc)["id"]
+        employee = self.ok("projects.save_employee", name=f"Engenheira {code}", profile="HW", hourly_cost="90")["id"]
+        self.ok("projects.save_project", code=code, name=f"Projeto {code}", customer=customer, manager="admin",
+                status="active", billing="hourly", tasks=[{"code": "1", "name": "Firmware"}],
+                team=[{"employee": employee, "profile": "HW"}], rates={"HW": "200"})
+        self.ok("tax.set_attribute", attribute="contract.national_service_code", target=code, value="010101",
+                valid_from="2020-01-01")
+        self.ok("projects.log_time", project=code, task="1", hours=10, description="firmware", employee=employee,
+                entry_date=str(ana_today() - datetime.timedelta(days=1)))
+        self.ok("projects.approve_time", project=code)
+        return customer, doc
+
+    def emitting(self):
+        """Turns "faturar emite" on for project invoices, by a series of this run and the simulator's NFS-e service;
+        the company gets a municipal registration. Returns the series and an undo (the policy and registration before)."""
+        import random
+        sr = self.ok("fiscal.save_series", model="nfse", series=random.randrange(1000, 99999), environment="test",
+                     municipality="3550308")
+        before = psql("SELECT COALESCE(row_to_json(p)::text, '') FROM fiscal.policy p WHERE origin_kind = 'project_invoice'")
+        reg = psql("SELECT COALESCE(municipal_registration, '') FROM base.company ORDER BY id LIMIT 1")
+        psql("UPDATE base.company SET municipal_registration = '1234567' WHERE id = (SELECT min(id) FROM base.company)")
+        self.ok("fiscal.save_policy", origin="project_invoice", series=sr["id"], obligation=self.ob_nfse,
+                service=self.nfse_service)
+
+        def undo():
+            psql("DELETE FROM fiscal.policy WHERE origin_kind = 'project_invoice'")
+            if before:
+                psql("INSERT INTO fiscal.policy SELECT * FROM json_populate_record(NULL::fiscal.policy, $j$" + before + "$j$)")
+            psql("UPDATE base.company SET municipal_registration = " + (f"'{reg}'" if reg else "NULL") +
+                 " WHERE id = (SELECT min(id) FROM base.company)")
+        return sr, undo
+
+    def note(self, doc):
+        row = psql(f"SELECT status, number, COALESCE(access_key, ''), COALESCE(task_id, 0), transmission_id, "
+                   f"COALESCE(code, '') FROM fiscal.document WHERE id = {int(doc)}").split("|")
+        return {"status": row[0], "number": int(row[1]), "access_key": row[2], "task": int(row[3]),
+                "transmission": int(row[4]), "code": row[5]}
+
+    def held(self, bill):
+        return psql(f"SELECT fiscal_hold FROM finance.bill WHERE id = {int(bill)}") == "t"
+
+    def test_t_059_03_invoicing_issues_and_the_authorization_releases_the_bill(self):
+        sr, undo = self.emitting()
+        try:
+            code = f"EMI{SUFFIX}"
+            self.emission_project(code, f"Tomador emissão {SUFFIX}")
+            inv = self.ok("projects.invoice_project", project=code)
+        finally:
+            undo()
+        f = inv["fiscal"]
+        self.assertEqual((f["held"], f["number"]), (1, int(sr["next_number"])), f)
+        r = self.wait(f["transmission"])
+        self.assertEqual(r["status"], "authorized", r)
+        # D3: the database moved the note and released the bill in the transaction that recorded the answer.
+        n = self.note(f["document"])
+        self.assertEqual((n["status"], n["access_key"]), ("authorized", r["protocol"]), n)
+        self.assertEqual(len(n["access_key"]), 50)
+        self.assertFalse(self.held(inv["bill"]))
+        events = psql(f"SELECT string_agg(kind, ',' ORDER BY id) FROM fiscal.document_event WHERE document_id = {f['document']}")
+        self.assertEqual(events, "created,queued,authorized")
+        # An authorized note never stays with a cancelled invoice: the note is cancelled first (D4, later).
+        self.assertEqual(self.err("projects.cancel_invoice", number=inv["number"], reason="teste da spec 059")["code"],
+                         "FISCAL_DOCUMENT_LIVE")
+        self.assertEqual(psql(f"SELECT status FROM finance.bill WHERE id = {int(inv['bill'])}"), "open")
+
+    def test_t_059_03_rejected_note_holds_the_bill_becomes_a_task_and_goes_again_with_the_same_number(self):
+        sr, undo = self.emitting()
+        try:
+            code = f"REJ{SUFFIX}"
+            customer, doc = self.emission_project(code, f"Tomador SIM:rejeitar {SUFFIX}")
+            inv = self.ok("projects.invoice_project", project=code)
+            f = inv["fiscal"]
+            r = self.wait(f["transmission"])
+            self.assertEqual((r["status"], r["code"]), ("rejected", "SIM225"), r)
+            n = self.note(f["document"])
+            self.assertEqual(n["status"], "rejected")
+            self.assertTrue(self.held(inv["bill"]), "rejeitada, o título segue retido")
+            # RNF-059-02: a held bill is neither settled nor charged, by any path (the database refuses).
+            with self.assertRaisesRegex(RuntimeError, "FISCAL_HOLD"):
+                psql(f"UPDATE finance.bill SET status = 'settled' WHERE id = {int(inv['bill'])}")
+            with self.assertRaisesRegex(RuntimeError, "FISCAL_HOLD"):
+                psql(f"UPDATE finance.bill SET fiscal_hold = false WHERE id = {int(inv['bill'])}")
+            self.assertEqual(self.err("finance.create_charge", bill=inv["bill"], connector="qualquer")["code"], "FISCAL_HOLD")
+            # The rejection is a task of who invoiced, written by the database with the reason and the action.
+            task = psql(f"SELECT status || '|' || assignee || '|' || group_name || '|' || program || '|' || params::text "
+                        f"FROM bpm.task WHERE id = {n['task']}").split("|")
+            self.assertEqual(task[:4], ["waiting", "admin", "fiscal", "fiscal.resend"], task)
+            self.assertEqual(json.loads(task[4]), {"document": f["document"]})
+            self.assertIn("código de tributação nacional inexistente",
+                          psql(f"SELECT instructions FROM bpm.task WHERE id = {n['task']}"))
+            # Fixed the registry, the same note (same number, same DPS) goes again; the task closes by itself.
+            self.ok("base.save_party", id=customer, name=f"Tomador corrigido {SUFFIX}", tax_id=doc)
+            again = self.ok("fiscal.resend", document=f["document"])
+            self.assertEqual((again["number"], again["dps"]), (f["number"], f["dps"]))
+            self.assertNotEqual(again["transmission"], f["transmission"])
+            self.assertEqual(psql(f"SELECT status || '|' || how FROM bpm.task WHERE id = {n['task']}"), "done|auto")
+            self.assertEqual(self.wait(again["transmission"])["status"], "authorized")
+            self.assertEqual(self.note(f["document"])["status"], "authorized")
+            self.assertFalse(self.held(inv["bill"]))
+            self.assertEqual(int(psql(f"SELECT next_number FROM fiscal.series WHERE id = {sr['id']}")), f["number"] + 1,
+                             "o reenvio não gasta número")
+            # Only a rejected note goes again.
+            self.assertEqual(self.err("fiscal.resend", document=f["document"])["code"], "FISCAL_STATUS")
+        finally:
+            undo()
+
+    def test_t_059_03_a_pendencia_refuses_the_whole_invoicing_and_a_rejected_invoice_given_up_voids_the_number(self):
+        sr, undo = self.emitting()
+        try:
+            # T-059-04 with D3: the pendência refuses the invoicing — nothing of the invoice stays, no number is spent.
+            code = f"PEN{SUFFIX}"
+            customer, doc = self.emission_project(code, f"Tomador pendente {SUFFIX}")
+            self.ok("base.save_party", id=customer, name=f"Tomador pendente {SUFFIX}")       # without the CNPJ
+            e = self.err("projects.invoice_project", project=code)
+            self.assertEqual(e["code"], "FISCAL_PENDING", e)
+            self.assertIn("taker.document", {p["fact"] for p in e["data"]["pending"]}, e)
+            self.assertEqual(int(psql(f"SELECT next_number FROM fiscal.series WHERE id = {sr['id']}")), int(sr["next_number"]))
+            self.assertEqual(pcount("projects.invoice i JOIN projects.project p ON p.id = i.project_id", f"p.code = '{code}'"), 0)
+            self.assertEqual(pcount("projects.time_entry t JOIN projects.project p ON p.id = t.project_id",
+                                    f"p.code = '{code}' AND t.status = 'approved'"), 1)
+            # A rejected note whose invoice is given up: cancelling the invoice voids the number and closes the task.
+            self.ok("base.save_party", id=customer, name=f"Tomador SIM:rejeitar desistente {SUFFIX}", tax_id=doc)
+            inv = self.ok("projects.invoice_project", project=code)
+            f = inv["fiscal"]
+            self.assertEqual(self.wait(f["transmission"])["status"], "rejected")
+            task = self.note(f["document"])["task"]
+            self.ok("projects.cancel_invoice", number=inv["number"], reason="desistência da nota rejeitada")
+            self.assertEqual(self.note(f["document"])["status"], "voided")
+            self.assertEqual(psql(f"SELECT status FROM bpm.task WHERE id = {task}"), "done")
+        finally:
+            undo()
