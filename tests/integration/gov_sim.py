@@ -14,10 +14,17 @@ access key (POST /consult). The scenario is chosen by the document itself, by a 
 Every authorization received is logged (data/gov.log, one JSON per line) so the tests check that a document lost on
 the way was consulted and not sent again (CA-072-01).
 
+Spec 059 (fase 1, etapa 2): the national NFS-e's API (Sefin Nacional), JSON under /sefin — POST /sefin/nfse (the
+signed DPS, gzip + base64), GET and HEAD /sefin/dps/{id}, GET /sefin/nfse/{chave} and GET
+/sefin/parametros_municipais/{municipio}/convenio. The same scenarios, by a marker anywhere in the DPS text; "fora"
+answers HTTP 503 the first time. The rejection codes are the simulator's own (SIM…), never the Sefin's.
+
     python gov_sim.py <port> <server.pem> <server.key> <client-ca.pem> <data dir>
 """
 
+import base64
 import datetime
+import gzip
 import http.server
 import json
 import os
@@ -29,14 +36,21 @@ import xml.etree.ElementTree as ET
 
 NFE = "http://www.portalfiscal.inf.br/nfe"
 SOAP = "http://www.w3.org/2003/05/soap-envelope"
+SPED = "http://www.sped.fazenda.gov.br/nfse"
 LOCK = threading.Lock()
 AUTHORIZED = {}          # key → protocol
+NFSE_BY_DPS = {}         # DPS id → access key (NFS-e)
+NFSE = {}                # access key → NFS-e XML
 SEEN = {}                # (key, scenario) → times
 COUNTER = [135260000000000]
 
 
 def now():
     return datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=-3))).replace(microsecond=0).isoformat()
+
+
+def gz64(data):
+    return base64.b64encode(gzip.compress(data)).decode()
 
 
 def envelope(wsdl, inner):
@@ -72,10 +86,87 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def json_answer(self, status, obj=None):
+        body = b"" if obj is None else json.dumps(obj, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def do_GET(self):
+        self.close_connection = True
+        parts = self.path.split("?")[0].strip("/").split("/")
+        if parts[:2] == ["sefin", "dps"] and len(parts) == 3:
+            key = NFSE_BY_DPS.get(parts[2])
+            self.record(action="nfse_consult", key=parts[2], known=key is not None, method=self.command)
+            if key:
+                self.json_answer(200, None if self.command == "HEAD" else {"chaveAcesso": key, "idDps": parts[2]})
+            else:
+                self.json_answer(404, None if self.command == "HEAD" else
+                                 {"erros": [{"Codigo": "SIM404", "Descricao": "DPS não encontrada (simulador)"}]})
+        elif parts[:2] == ["sefin", "nfse"] and len(parts) == 3:
+            self.record(action="nfse_fetch", key=parts[2], known=parts[2] in NFSE)
+            if parts[2] in NFSE:
+                self.json_answer(200, {"chaveAcesso": parts[2], "nfseXmlGZipB64": gz64(NFSE[parts[2]])})
+            else:
+                self.json_answer(404, {"erros": [{"Codigo": "SIM404", "Descricao": "NFS-e não encontrada (simulador)"}]})
+        elif parts[:2] == ["sefin", "parametros_municipais"] and parts[-1] == "convenio":
+            self.record(action="nfse_status")
+            self.json_answer(200, {"codigoMunicipio": parts[2], "aderenteAmbienteNacional": 1})
+        else:
+            self.send_error(404)
+
+    do_HEAD = do_GET
+
+    def nfse(self, raw):
+        """POST /sefin/nfse: the DPS, signed, compressed and in base64 — the NFS-e generated synchronously."""
+        try:
+            dps = gzip.decompress(base64.b64decode(json.loads(raw)["dpsXmlGZipB64"]))
+            root = ET.fromstring(dps)
+        except Exception:
+            self.json_answer(400, {"erros": [{"Codigo": "SIM400", "Descricao": "pedido ilegível (simulador)"}]})
+            return
+        inf = root.find(f".//{{{SPED}}}infDPS")
+        dps_id = inf.get("Id") if inf is not None else ""
+        signed = b"<Signature" in dps and b"<SignatureValue>" in dps
+        m = re.search(r"SIM:(\w+)", " ".join(root.itertext()))
+        scenario = m.group(1) if m else "autorizar"
+        with LOCK:
+            times = SEEN.get((dps_id, scenario), 0) + 1
+            SEEN[(dps_id, scenario)] = times
+        self.record(action="nfse_submit", key=dps_id, scenario=scenario, signed=signed, time=times)
+        if not signed:
+            self.json_answer(400, {"erros": [{"Codigo": "SIM297", "Descricao": "Assinatura ausente ou inválida (simulador)"}]})
+        elif dps_id in NFSE_BY_DPS:
+            self.json_answer(400, {"erros": [{"Codigo": "SIM204", "Descricao": "DPS já convertida em NFS-e (simulador)"}]})
+        elif scenario == "rejeitar":
+            self.json_answer(400, {"erros": [{"Codigo": "SIM225", "Descricao": "Rejeição simulada da DPS",
+                                              "Complemento": "código de tributação nacional inexistente"}]})
+        elif scenario == "fora" and times == 1:
+            self.json_answer(503)
+        else:
+            with LOCK:
+                COUNTER[0] += 1
+                n = COUNTER[0] % 10 ** 13
+                key = f"{dps_id[3:10]}22{dps_id[11:25]}{n:013d}{datetime.date.today():%y%m}{n % 10 ** 9:09d}1"
+                NFSE_BY_DPS[dps_id] = key
+                NFSE[key] = (f'<NFSe xmlns="{SPED}" versao="1.01"><infNFSe Id="NFS{key}"><nNFSe>{n}</nNFSe>'
+                             f'<dhProc>{now()}</dhProc>{dps.decode()}</infNFSe></NFSe>').encode()
+            if scenario == "perder" and times == 1:
+                self.connection.close()               # generated, and the answer is lost on the way
+                return
+            self.json_answer(201, {"chaveAcesso": key, "idDps": dps_id, "nfseXmlGZipB64": gz64(NFSE[key])})
+
     def do_POST(self):
         size = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(size)
         self.close_connection = True
+        if self.path == "/sefin/nfse":
+            self.nfse(raw)
+            return
         try:
             root = ET.fromstring(raw)
         except ET.ParseError:

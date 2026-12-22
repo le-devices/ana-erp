@@ -5,7 +5,7 @@
 %% standardized result (D1): authorized | rejected | processing | unavailable, with code, reason and protocol.
 %% Phase 2 brings the layouts with validity in packages; this profile is what the simulator of phase 1 speaks.
 -module(ana_gov_nfe).
--export([request/3, status_result/1, submit_result/1, consult_result/1, deep/2]).
+-export([request/3, http/3, answer/4, status_result/1, submit_result/1, consult_result/1, deep/2]).
 
 -define(SOAP, <<"http://www.w3.org/2003/05/soap-envelope">>).
 -define(NFE, <<"http://www.portalfiscal.inf.br/nfe">>).
@@ -26,6 +26,20 @@ request(consult, Svc, Key) ->
     msg(maps:get(<<"consult_url">>, Svc), <<"NFeConsultaProtocolo4">>, <<"nfeConsultaNF">>,
         <<"<consSitNFe versao=\"4.00\" xmlns=\"", (?NFE)/binary, "\"><tpAmb>", (tp_amb(Svc))/binary,
           "</tpAmb><xServ>CONSULTAR</xServ><chNFe>", (esc(Key))/binary, "</chNFe></consSitNFe>">>).
+
+%% The profile's contract with the worker (spec 059, etapa 2 — one per message profile, ana_gov_nfse the other):
+%% http/3 gives the request {Method, Url, Headers, Body}; answer/4 reads the answer by the HTTP status: {Result, What to
+%% archive}, {up | down, Code, Msg} for the status, or {http, Status} when it is no answer about the document.
+-spec http(status | submit | consult, map(), binary()) -> {binary(), binary(), [{binary(), binary()}], binary()}.
+http(Kind, Svc, Arg) ->
+    {Url, Headers, Body} = request(Kind, Svc, Arg),
+    {<<"POST">>, Url, Headers, Body}.
+
+-spec answer(status | submit | consult, map(), pos_integer(), binary()) -> term().
+answer(status, _, 200, Body) -> status_result(Body);
+answer(submit, _, 200, Body) -> {submit_result(Body), Body};
+answer(consult, _, 200, Body) -> {consult_result(Body), Body};
+answer(_, _, Http, _) -> {http, Http}.
 
 msg(Url, Wsdl, Op, Data) ->
     Body = <<"<?xml version=\"1.0\" encoding=\"UTF-8\"?><soap12:Envelope xmlns:soap12=\"", (?SOAP)/binary, "\">"

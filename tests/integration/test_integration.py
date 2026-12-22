@@ -15543,19 +15543,34 @@ class TestGovernmentChannel(Base):
             "submit_url": "https://gov-sim:8443/authorize", "consult_url": "https://gov-sim:8443/consult",
             "trust_roots": cls.ca, "timeout_ms": 10000}, cls.token)
         assert s == 200, c
+        # Spec 059 (fase 1, etapa 2): the national NFS-e (Sefin) of the simulator, REST profile, signature sha256 on the
+        # infDPS; the code that means "already an NFS-e" is data of the service.
+        cls.ob_nfse = f"nfse{SUFFIX}"
+        cls.nfse_service = f"sim-nfse-{SUFFIX}"
+        cls.nfse_body = {
+            "description": "Simulador da NFS-e nacional", "obligation": cls.ob_nfse, "authority": "Sefin de teste",
+            "environment": "homologation", "profile": "nfse_rest", "sign_alg": "sha256", "sign_placement": "sibling",
+            "status_url": "https://gov-sim:8443/sefin/parametros_municipais/3550308/convenio",
+            "submit_url": "https://gov-sim:8443/sefin/nfse", "consult_url": "https://gov-sim:8443/sefin/dps",
+            "trust_roots": cls.ca, "timeout_ms": 10000, "options": {"duplicate_codes": ["SIM204"]}}
+        s, c, _ = http("PUT", f"/api/admin/gov/services/{cls.nfse_service}", cls.nfse_body, cls.token)
+        assert s == 200, c
         # CA-072-02: the refusals first (nothing stored), then the legacy file, then the modern one replacing it.
         cls.loads = {}
         for label, body in (("wrong_password", {"file": cls.legacy, "password": "errada"}),
                             ("other_company", {"file": cls.other, "password": "Senha-ç-072"}),
                             ("garbage", {"file": base64.b64encode(b"nada disso").decode(), "password": "x"}),
-                            ("legacy", {"file": cls.legacy, "password": "Senha-ç-072", "obligations": [cls.ob]}),
-                            ("modern", {"file": cls.modern, "password": "Senha-ç-072", "obligations": [cls.ob]})):
+                            ("legacy", {"file": cls.legacy, "password": "Senha-ç-072",
+                                        "obligations": [cls.ob, cls.ob_nfse]}),
+                            ("modern", {"file": cls.modern, "password": "Senha-ç-072",
+                                        "obligations": [cls.ob, cls.ob_nfse]})):
             if label == "legacy":
                 cls.certs_before = pcount("gov.certificate")
             cls.loads[label] = http("POST", "/api/admin/gov/certificates", body, cls.token)[:2]
         cls.send_prog = f"test.gov_send_{SUFFIX}"
         cls.result_prog = f"test.gov_result_{SUFFIX}"
         cls.fetch_prog = f"test.gov_fetch_{SUFFIX}"
+        cls.dps_prog = f"test.gov_dps_{SUFFIX}"
 
     @classmethod
     def tearDownClass(cls):
@@ -15565,6 +15580,7 @@ class TestGovernmentChannel(Base):
             "obligation": cls.ob, "environment": "homologation", "status_url": "https://gov-sim:8443/status",
             "submit_url": "https://gov-sim:8443/authorize", "consult_url": "https://gov-sim:8443/consult",
             "trust_roots": cls.ca, "active": False}, cls.token)
+        http("PUT", f"/api/admin/gov/services/{cls.nfse_service}", {**cls.nfse_body, "active": False}, cls.token)
         for c in psql(f"SELECT id FROM gov.certificate WHERE document = '{cls.cnpj}' AND status <> 'revoked'").split():
             http("POST", f"/api/admin/gov/certificates/{c}/revoke", {"reason": "fim do teste da spec 072"}, cls.token)
         if cls.added_company:
@@ -15585,6 +15601,13 @@ class TestGovernmentChannel(Base):
                   "PARAMS['transmission'] = {'type': 'int'}\n"
                   "def main(transmission, doc_key, obligation, status, code=None, message=None, protocol=None):\n"
                   "    return {'seen': doc_key, 'status': status}\n", exposed=True)
+        self.save(self.dps_prog,
+                  "PARAMS = {'dps': {'type': 'str'}, 'desc': {'type': 'str'}, 'ob': {'type': 'str'}, 'on_result': {'type': 'str'}}\n"
+                  "def main(dps, desc, ob, on_result=None):\n"
+                  "    xml = ('<?xml version=\"1.0\" encoding=\"UTF-8\"?><DPS xmlns=\"http://www.sped.fazenda.gov.br/nfse\" versao=\"1.01\">'\n"
+                  "           f'<infDPS Id=\"{dps}\"><tpAmb>2</tpAmb><serie>1</serie><serv><cServ><xDescServ>{desc}</xDescServ>'\n"
+                  "           '</cServ></serv></infDPS></DPS>')\n"
+                  "    return {'id': ana.gov.submit(ob, dps, xml, ref=dps, on_result=on_result)}\n", exposed=True)
         self.save(self.fetch_prog,
                   "import base64\nPARAMS = {'file': {'type': 'int'}}\n"
                   "def main(file):\n    return {'data': base64.b64encode(ana.files.get(file)['data']).decode()}\n", exposed=True)
@@ -15733,6 +15756,84 @@ class TestGovernmentChannel(Base):
         # The one sent while the service was paused went again later.
         self.assertEqual([e["action"] for e in self.sim_log(down)].count("authorize"), 2)
         self.assertGreaterEqual(r_down["attempts"], 2)
+
+    def dps(self):
+        """A DPS id of 45 positions: municipality, kind of registration (2: CNPJ), the CNPJ, series and a number unique to
+        this run."""
+        self._seq[0] += 1
+        return f"DPS35503082{self.cnpj}00001{(int(SUFFIX) * 100 + self._seq[0]) % 10 ** 15:015d}"
+
+    def submit_dps(self, dps, desc="Projeto de placa SIM:autorizar", on_result=None):
+        return self.client.call(self.dps_prog, dps=dps, desc=desc, ob=self.ob_nfse, on_result=on_result)["id"]
+
+    def test_ca_059_01_nfse_generated_signed_on_the_dps_and_archived(self):
+        dps = self.dps()
+        self.assertEqual(len(dps), 45)
+        tid = self.submit_dps(dps, on_result=self.result_prog)
+        r = self.wait(tid)
+        self.assertEqual((r["status"], r["code"]), ("authorized", "201"), r)
+        # The access key of the NFS-e (50 positions) is the protocol.
+        self.assertEqual(len(r["protocol"]), 50, r)
+        self.assertTrue(r["protocol"].isdigit(), r)
+        got = [e for e in self.sim_log(dps) if e["action"] == "nfse_submit"]
+        self.assertEqual(len(got), 1, got)
+        self.assertTrue(got[0]["signed"])
+        self.assertIn(self.cnpj, got[0]["client"])
+        # The service's options were kept as given.
+        self.assertEqual(psql(f"SELECT options->'duplicate_codes'->>0 FROM gov.service WHERE code = '{self.nfse_service}'"),
+                         "SIM204")
+        # The signed DPS is archived and checked by another implementation: sha256 on the infDPS.
+        import gzip
+        arch = dict(line.split(":", 1) for line in psql(
+            f"SELECT a.kind || ':' || a.file_id FROM gov.archive a WHERE a.transmission_id = {int(tid)}").splitlines())
+        signed = gzip.decompress(base64.b64decode(self.client.call(self.fetch_prog, file=int(arch["signed"]))["data"]))
+        sys.path.insert(0, os.path.join(REPO, "tests", "integration"))
+        import xmldsig_verify
+        self.assertIn(self.cnpj, xmldsig_verify.verify(signed).subject.rfc4514_string())
+        self.assertIn(b"#rsa-sha256", signed)
+        self.assertIn(f'URI="#{dps}"'.encode(), signed)
+        # What is kept as the answer is the NFS-e itself (XML), not the JSON envelope.
+        nfse = gzip.decompress(base64.b64decode(self.client.call(self.fetch_prog, file=int(arch["response"]))["data"]))
+        self.assertTrue(nfse.startswith(b"<NFSe"), nfse[:80])
+        self.assertIn(r["protocol"].encode(), nfse)
+        deadline = time.time() + 20
+        while pcount("ana_system.execution", f"program = '{self.result_prog}' AND params->>'doc_key' = '{dps}'") < 1 \
+                and time.time() < deadline:
+            time.sleep(1)
+        self.assertEqual(pcount("ana_system.execution", f"program = '{self.result_prog}' AND params->>'doc_key' = '{dps}' "
+                                                         "AND params->>'status' = 'authorized'"), 1)
+
+    def test_ca_059_01_nfse_rejected_with_code_and_detail(self):
+        dps = self.dps()
+        r = self.wait(self.submit_dps(dps, desc="Serviço SIM:rejeitar"))
+        self.assertEqual((r["status"], r["code"], r["protocol"]), ("rejected", "SIM225", ""), r)
+        self.assertIn("código de tributação nacional inexistente", r["message"])
+        # Fixed, the same DPS goes again.
+        self.assertEqual(self.wait(self.submit_dps(dps))["status"], "authorized")
+
+    def test_ca_072_01_nfse_lost_answer_is_consulted_not_resent_and_a_service_down_waits(self):
+        lost, down = self.dps(), self.dps()
+        t_lost = self.submit_dps(lost, desc="Serviço SIM:perder")
+        t_down = self.submit_dps(down, desc="Serviço SIM:fora")
+        r_lost, r_down = self.wait(t_lost, timeout=120), self.wait(t_down, timeout=150)
+        self.assertEqual(r_lost["status"], "authorized", r_lost)
+        self.assertEqual(r_down["status"], "authorized", r_down)
+        # The lost one: received once, then found by the DPS and read by its key — never sent again.
+        log = [e["action"] for e in self.sim_log(lost)]
+        self.assertEqual(log.count("nfse_submit"), 1, log)
+        self.assertGreaterEqual(log.count("nfse_consult"), 1, log)
+        self.assertEqual(len([e for e in self.sim_log(r_lost["protocol"]) if e["action"] == "nfse_fetch"]), 1)
+        # The one refused while the service was down: consulted (unknown there), only then sent again.
+        log = [e["action"] for e in self.sim_log(down)]
+        self.assertEqual(log.count("nfse_submit"), 2, log)
+        self.assertLess(log.index("nfse_consult"), len(log) - 1 - log[::-1].index("nfse_submit"), log)
+
+    def test_ca_059_01_nfse_service_status(self):
+        prog = f"test.gov_status_nfse_{SUFFIX}"
+        self.save(prog, "PARAMS = {'service': {'type': 'str'}}\ndef main(service):\n    return ana.gov.status(service)\n", exposed=True)
+        st = self.client.call(prog, service=self.nfse_service)
+        self.assertEqual((st["state"], st["code"]), ("up", "200"), st)
+        self.assertIn("nfse_status", [e["action"] for e in self.sim_log()])
 
     def test_status_panel_and_certificate_watch(self):
         prog = f"test.gov_status_{SUFFIX}"

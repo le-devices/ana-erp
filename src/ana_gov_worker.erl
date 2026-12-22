@@ -144,15 +144,20 @@ active_certificate(Ob) ->
         _ -> undefined
     end.
 
+%% The module of the service's message profile (spec 059, etapa 2): the same walk for every layout.
+profile(#{<<"profile">> := <<"nfse_rest">>}) -> ana_gov_nfse;
+profile(_) -> ana_gov_nfe.
+
 send(Svc, T = #{<<"id">> := Id}, Signed) ->
-    {Url, Headers, Body} = ana_gov_nfe:request(submit, Svc, Signed),
+    Mod = profile(Svc),
+    {Method, Url, Headers, Body} = Mod:http(submit, Svc, Signed),
     case tls(Svc, maps:get(<<"certificate_id">>, T), Url) of
         {error, Why} -> release(T, <<"signed">>, describe(Why));
         {ok, Ssl} ->
             %% The intent is written before the bytes leave: a node that dies now leaves "sent", consulted later.
             {ok, _} = ana_db:exec("UPDATE gov.transmission SET status = 'sent', sent_at = now() WHERE id = $1", [Id]),
             T0 = erlang:monotonic_time(millisecond),
-            case ana_gov_http:post(Url, Headers, Body, Ssl, maps:get(<<"timeout_ms">>, Svc)) of
+            case ana_gov_http:request(Method, Url, Headers, Body, Ssl, maps:get(<<"timeout_ms">>, Svc)) of
                 {error, not_sent, Why} ->
                     ana_gov:report(maps:get(<<"code">>, Svc), down, describe(Why)),
                     release(T, <<"unavailable">>, <<"serviço não recebeu: "/utf8, (describe(Why))/binary>>);
@@ -160,13 +165,16 @@ send(Svc, T = #{<<"id">> := Id}, Signed) ->
                     ana_gov:report(maps:get(<<"code">>, Svc), down, describe(Why)),
                     retry(T, <<"unknown">>, 30, <<"enviado sem resposta ("/utf8, (describe(Why))/binary,
                                                    "): será consultado antes de qualquer reenvio"/utf8>>);
-                {ok, 200, Resp} ->
-                    ana_gov:report(maps:get(<<"code">>, Svc), up, erlang:monotonic_time(millisecond) - T0),
-                    submitted(Svc, T, ana_gov_nfe:submit_result(Resp), Resp);
-                {ok, Http, _} ->
-                    ana_gov:report(maps:get(<<"code">>, Svc), down, <<"HTTP ", (integer_to_binary(Http))/binary>>),
-                    retry(T, <<"unknown">>, 30, <<"serviço respondeu HTTP "/utf8, (integer_to_binary(Http))/binary,
-                                                   ": será consultado antes de qualquer reenvio"/utf8>>)
+                {ok, Http, Resp} ->
+                    case Mod:answer(submit, Svc, Http, Resp) of
+                        {http, _} ->
+                            ana_gov:report(maps:get(<<"code">>, Svc), down, <<"HTTP ", (integer_to_binary(Http))/binary>>),
+                            retry(T, <<"unknown">>, 30, <<"serviço respondeu HTTP "/utf8, (integer_to_binary(Http))/binary,
+                                                           ": será consultado antes de qualquer reenvio"/utf8>>);
+                        {Result, Archived} ->
+                            ana_gov:report(maps:get(<<"code">>, Svc), up, erlang:monotonic_time(millisecond) - T0),
+                            submitted(Svc, T, Result, Archived)
+                    end
             end
     end.
 
@@ -188,32 +196,51 @@ consult(Svc, T = #{<<"doc_key">> := Key}) ->
                null -> active_certificate(maps:get(<<"obligation">>, Svc));
                Signer -> Signer
            end,
-    {Url, Headers, Body} = ana_gov_nfe:request(consult, Svc, Key),
-    case Cert =/= undefined andalso tls(Svc, Cert, Url) of
-        false -> release(T, <<"unknown">>, <<"nenhum certificado para consultar"/utf8>>);
-        {error, Why} -> release(T, <<"unknown">>, describe(Why));
+    case Cert of
+        undefined -> release(T, <<"unknown">>, <<"nenhum certificado para consultar"/utf8>>);
+        _ -> consult(Svc, T, Cert, consult, Key, 2)
+    end.
+
+%% One consultation; a profile may need a second read (the NFS-e: the DPS tells the key, the key gives the note).
+consult(_Svc, T, _Cert, _Kind, _Arg, 0) -> release(T, keep(T), <<"consulta sem conclusão"/utf8>>);
+consult(Svc, T, Cert, Kind, Arg, Steps) ->
+    Mod = profile(Svc),
+    {Method, Url, Headers, Body} = Mod:http(Kind, Svc, Arg),
+    case tls(Svc, Cert, Url) of
+        {error, Why} -> release(T, keep(T), describe(Why));
         {ok, Ssl} ->
-            case ana_gov_http:post(Url, Headers, Body, Ssl, maps:get(<<"timeout_ms">>, Svc)) of
-                {ok, 200, Resp} ->
-                    ana_gov:report(maps:get(<<"code">>, Svc), up, 0),
-                    case ana_gov_nfe:consult_result(Resp) of
-                        {authorized, C, M, Prot} -> finish(Svc, T, <<"authorized">>, C, M, Prot, Resp);
-                        {rejected, C, M} -> finish(Svc, T, <<"rejected">>, C, M, null, Resp);
-                        {processing, C, M, _} -> retry(T, <<"processing">>, 30, <<C/binary, " — "/utf8, M/binary>>);
-                        {not_found, _, _} ->
-                            %% The service does not know the document: only now it is sent again (CA-072-01).
-                            case signed_document(T) of
-                                {ok, Signed} -> send(Svc, T#{<<"certificate_id">> := Cert}, Signed);
-                                {error, Msg} -> finish(Svc, T, <<"failed">>, <<"ARCHIVE">>, Msg, null, null)
-                            end;
-                        {unavailable, C, M} -> release(T, keep(T), <<C/binary, " — "/utf8, M/binary>>)
+            case ana_gov_http:request(Method, Url, Headers, Body, Ssl, maps:get(<<"timeout_ms">>, Svc)) of
+                {ok, Http, Resp} ->
+                    case Mod:answer(Kind, Svc, Http, Resp) of
+                        {http, _} -> release(T, keep(T), <<"consulta: HTTP "/utf8, (integer_to_binary(Http))/binary>>);
+                        {follow, Next, NextArg} -> consult(Svc, T, Cert, Next, NextArg, Steps - 1);
+                        {Result, Archived} ->
+                            ana_gov:report(maps:get(<<"code">>, Svc), up, 0),
+                            consulted(Svc, T, Cert, Result, Archived)
                     end;
-                {ok, Http, _} -> release(T, keep(T), <<"consulta: HTTP "/utf8, (integer_to_binary(Http))/binary>>);
                 {error, _, Why} ->
                     ana_gov:report(maps:get(<<"code">>, Svc), down, describe(Why)),
                     release(T, keep(T), <<"consulta: "/utf8, (describe(Why))/binary>>)
             end
     end.
+
+consulted(Svc, T, Cert, Result, Archived) ->
+    case consult_result(Result) of
+        {authorized, C, M, Prot} -> finish(Svc, T, <<"authorized">>, C, M, Prot, Archived);
+        {rejected, C, M} -> finish(Svc, T, <<"rejected">>, C, M, null, Archived);
+        {processing, C, M, _} -> retry(T, <<"processing">>, 30, <<C/binary, " — "/utf8, M/binary>>);
+        {not_found, _, _} ->
+            %% The service does not know the document: only now it is sent again (CA-072-01).
+            case signed_document(T) of
+                {ok, Signed} -> send(Svc, T#{<<"certificate_id">> := Cert}, Signed);
+                {error, Msg} -> finish(Svc, T, <<"failed">>, <<"ARCHIVE">>, Msg, null, null)
+            end;
+        {unavailable, C, M} -> release(T, keep(T), <<C/binary, " — "/utf8, M/binary>>)
+    end.
+
+%% A "duplicate" in a consultation is no answer about the document (NF-e: the protocol of another receipt).
+consult_result({duplicate, C, M}) -> {unavailable, C, M};
+consult_result(R) -> R.
 
 %% A consultation that did not answer keeps what is known: a "sent" without an answer is "unknown".
 keep(#{<<"status">> := <<"processing">>}) -> <<"processing">>;
@@ -329,23 +356,25 @@ status(Code, CertId) ->
                        undefined -> active_certificate(maps:get(<<"obligation">>, Svc));
                        _ -> CertId
                    end,
-            {Url, Headers, Body} = ana_gov_nfe:request(status, Svc, <<>>),
+            Mod = profile(Svc),
+            {Method, Url, Headers, Body} = Mod:http(status, Svc, <<>>),
             case Cert =/= undefined andalso tls(Svc, Cert, Url) of
                 false -> {error, <<"nenhum certificado ativo para a obrigação"/utf8>>};
                 {error, Why} -> {error, describe(Why)};
                 {ok, Ssl} ->
                     T0 = erlang:monotonic_time(millisecond),
-                    case ana_gov_http:post(Url, Headers, Body, Ssl, maps:get(<<"timeout_ms">>, Svc)) of
-                        {ok, 200, Resp} ->
+                    case ana_gov_http:request(Method, Url, Headers, Body, Ssl, maps:get(<<"timeout_ms">>, Svc)) of
+                        {ok, Http, Resp} ->
                             Ms = erlang:monotonic_time(millisecond) - T0,
-                            {State, C, M} = ana_gov_nfe:status_result(Resp),
-                            ana_gov:report(Code, case State of up -> up; down -> down end,
-                                           case State of up -> Ms; down -> M end),
-                            {ok, #{service => Code, state => State, code => C, message => M, ms => Ms}};
-                        {ok, Http, _} ->
-                            ana_gov:report(Code, down, <<"HTTP ", (integer_to_binary(Http))/binary>>),
-                            {ok, #{service => Code, state => down, code => integer_to_binary(Http),
-                                   message => <<"serviço respondeu HTTP "/utf8, (integer_to_binary(Http))/binary>>}};
+                            case Mod:answer(status, Svc, Http, Resp) of
+                                {http, _} ->
+                                    ana_gov:report(Code, down, <<"HTTP ", (integer_to_binary(Http))/binary>>),
+                                    {ok, #{service => Code, state => down, code => integer_to_binary(Http),
+                                           message => <<"serviço respondeu HTTP "/utf8, (integer_to_binary(Http))/binary>>}};
+                                {State, C, M} ->
+                                    ana_gov:report(Code, State, case State of up -> Ms; down -> M end),
+                                    {ok, #{service => Code, state => State, code => C, message => M, ms => Ms}}
+                            end;
                         {error, _, Why} ->
                             ana_gov:report(Code, down, describe(Why)),
                             {ok, #{service => Code, state => down, code => <<"-">>, message => describe(Why)}}

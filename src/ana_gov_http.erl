@@ -8,7 +8,7 @@
 %%   {error, sent, Why}: it left and no complete answer came — the service may have processed it: consult first
 %%   (CA-072-01).
 -module(ana_gov_http).
--export([post/5, ssl_opts/3]).
+-export([post/5, request/6, ssl_opts/3]).
 
 -include_lib("public_key/include/public_key.hrl").
 
@@ -16,7 +16,13 @@
 
 -spec post(binary(), [{binary(), binary()}], iodata(), list(), pos_integer()) ->
           {ok, pos_integer(), binary()} | {error, not_sent | sent, term()}.
-post(Url, Headers, Body, SslOpts, TimeoutMs) ->
+post(Url, Headers, Body, SslOpts, TimeoutMs) -> request(<<"POST">>, Url, Headers, Body, SslOpts, TimeoutMs).
+
+%% Spec 059 (fase 1, etapa 2): the REST services (NFS-e nacional) also read with GET and ask with HEAD. A GET or HEAD
+%% carries no body; the answer to a HEAD has none either (only the status matters).
+-spec request(binary(), binary(), [{binary(), binary()}], iodata(), list(), pos_integer()) ->
+          {ok, pos_integer(), binary()} | {error, not_sent | sent, term()}.
+request(Method, Url, Headers, Body, SslOpts, TimeoutMs) ->
     Deadline = erlang:monotonic_time(millisecond) + TimeoutMs,
     #{host := Host, path := Path0} = U = uri_string:parse(Url),
     Port = maps:get(port, U, 443),
@@ -26,14 +32,19 @@ post(Url, Headers, Body, SslOpts, TimeoutMs) ->
         {error, Why} -> {error, not_sent, {connect, Why}};
         {ok, Sock} ->
             B = iolist_to_binary(Body),
-            Req = [<<"POST ">>, Path, <<" HTTP/1.1\r\nHost: ">>, Host, host_port(Port),
-                   <<"\r\nConnection: close\r\nContent-Length: ">>, integer_to_binary(byte_size(B)), <<"\r\n">>,
+            Length = case {Method, B} of
+                         {M, <<>>} when M =:= <<"GET">>; M =:= <<"HEAD">> -> <<>>;
+                         _ -> [<<"Content-Length: ">>, integer_to_binary(byte_size(B)), <<"\r\n">>]
+                     end,
+            Query = case maps:get(query, U, undefined) of undefined -> <<>>; Q -> [<<"?">>, Q] end,
+            Req = [Method, <<" ">>, Path, Query, <<" HTTP/1.1\r\nHost: ">>, Host, host_port(Port),
+                   <<"\r\nConnection: close\r\n">>, Length,
                    [[K, <<": ">>, V, <<"\r\n">>] || {K, V} <- Headers], <<"\r\n">>, B],
             try
                 case ssl:send(Sock, Req) of
                     {error, W} -> {error, not_sent, {send, W}};
                     ok ->
-                        case read_response(Sock, <<>>, Deadline) of
+                        case read_response(Sock, <<>>, Deadline, Method =:= <<"HEAD">>) of
                             {ok, Status, RespBody} -> {ok, Status, RespBody};
                             {error, W} -> {error, sent, W}
                         end
@@ -46,7 +57,7 @@ post(Url, Headers, Body, SslOpts, TimeoutMs) ->
 host_port(443) -> <<>>;
 host_port(P) -> <<":", (integer_to_binary(P))/binary>>.
 
-read_response(Sock, Acc, Deadline) ->
+read_response(Sock, Acc, Deadline, HeadOnly) ->
     case binary:match(Acc, <<"\r\n\r\n">>) of
         {At, 4} ->
             <<Head:At/binary, _:4/binary, Rest/binary>> = Acc,
@@ -55,13 +66,16 @@ read_response(Sock, Acc, Deadline) ->
                 [<<"HTTP/1.", _>>, Code | _] ->
                     Hs = [{string:lowercase(string:trim(K)), string:trim(V)}
                           || L <- Lines, [K, V] <- [binary:split(L, <<":">>)]],
-                    body(Sock, binary_to_integer(Code), Hs, Rest, Deadline);
+                    case HeadOnly of
+                        true -> {ok, binary_to_integer(Code), <<>>};
+                        false -> body(Sock, binary_to_integer(Code), Hs, Rest, Deadline)
+                    end;
                 _ -> {error, bad_status_line}
             end;
         nomatch when byte_size(Acc) > 65536 -> {error, headers_too_large};
         nomatch ->
             case recv(Sock, Deadline) of
-                {ok, More} -> read_response(Sock, <<Acc/binary, More/binary>>, Deadline);
+                {ok, More} -> read_response(Sock, <<Acc/binary, More/binary>>, Deadline, HeadOnly);
                 E -> E
             end
     end.

@@ -36,7 +36,10 @@ dezembro de 2026:
 Os nomes exatos dos campos JSON, os códigos de rejeição e o leiaute da DPS (versão, grupos, regras) estão no Swagger de
 produção restrita (`adn.producaorestrita.nfse.gov.br/contribuintes/docs`), no Anexo I (DPS e NFS-e), no Anexo II
 (eventos) e nos esquemas XSD. Eles entram como **dados** no pacote do leiaute (T-072-04), nunca no código (P21). A
-etapa 2 confere esses dados contra o Swagger e grava no simulador o que conferiu.
+etapa 2 conferiria esses dados contra o Swagger, mas a documentação de produção restrita recusou a leitura automática
+(403 e falha de TLS, 22/12/2026). Por isso os nomes dos campos JSON e os códigos de "DPS já convertida" ficaram como
+**dados do serviço** (`gov.service.options`: `fields`, `duplicate_codes`, `nfse_url`), com os nomes do manual como
+padrão. A homologação real (fase 1h) confere e, se precisar, corrige por dado, sem mudar código.
 
 ## Fase 1 em etapas (uma PR cada)
 
@@ -80,6 +83,13 @@ emissão:
 
 **Testes:** integração contra o simulador, nos mesmos moldes da `TestGovernmentChannel`, e EUnit do montador de
 requisições.
+
+**Feito (22/12/2026):** migração 120 (`profile` aceita `nfse_rest`), `ana_gov_nfse`, `ana_gov_http:request/6` (GET e
+HEAD), o worker escolhe o módulo pelo perfil (`http/3` e `answer/4` iguais nos dois perfis; a consulta da NFS-e segue em
+dois passos: a DPS dá a chave e a chave dá a nota), as opções do serviço gravadas pela administração, e o simulador com
+as rotas `/sefin/...`. A resposta HTTP 503 no envio vira "sem resposta": consulta pela DPS e só reenvia se a Sefin não
+a conhece. O que se guarda como resposta é o XML da NFS-e, não o JSON. Os códigos de rejeição do simulador são dele
+(`SIM…`), nunca os da Sefin.
 
 ### Etapa 3 — DPS a partir das faturas de serviço (T-059-02, RF-059-01, 02, D1, D2)
 

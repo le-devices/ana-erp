@@ -204,7 +204,7 @@ error_text(W) -> unicode:characters_to_binary(io_lib:format("~0p", [W])).
 services() ->
     ana_db:rows("SELECT s.code, s.description, s.obligation, s.authority, s.state, s.environment, s.profile, s.sign_alg, "
                 "  s.sign_placement, s.status_url, s.submit_url, s.consult_url, s.trust_roots IS NOT NULL AS own_roots, "
-                "  s.rate_per_min, s.timeout_ms, s.retention_years, s.active, s.updated_at, s.updated_by, "
+                "  s.rate_per_min, s.timeout_ms, s.retention_years, s.options, s.active, s.updated_at, s.updated_by, "
                 "  st.state AS health, st.since AS health_since, st.detail AS health_detail, "
                 "  (SELECT count(*) FROM gov.transmission t WHERE t.service = s.code AND t.status IN "
                 "     ('queued', 'signed', 'sent', 'unknown', 'processing', 'unavailable')) AS in_queue "
@@ -216,17 +216,20 @@ save_service(Code, B, #{username := Who}) ->
               F(<<"environment">>, null), F(<<"profile">>, <<"nfe_soap">>), F(<<"sign_alg">>, <<"sha1">>),
               F(<<"sign_placement">>, <<"sibling">>), F(<<"status_url">>, null), F(<<"submit_url">>, null),
               F(<<"consult_url">>, null), F(<<"trust_roots">>, null), F(<<"rate_per_min">>, 120),
-              F(<<"timeout_ms">>, 30000), F(<<"retention_years">>, 5), F(<<"active">>, true), Who],
+              F(<<"timeout_ms">>, 30000), F(<<"retention_years">>, 5), F(<<"active">>, true), Who,
+              case maps:get(<<"options">>, B, null) of #{} = O -> iolist_to_binary(json:encode(O)); _ -> null end],
     case ana_db:exec(
         "INSERT INTO gov.service (code, description, obligation, authority, state, environment, profile, sign_alg, "
         "  sign_placement, status_url, submit_url, consult_url, trust_roots, rate_per_min, timeout_ms, retention_years, "
-        "  active, updated_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) "
+        "  active, updated_by, options) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, "
+        "  $17, $18, COALESCE($19::text::jsonb, '{}')) "
         "ON CONFLICT (code) DO UPDATE SET description = EXCLUDED.description, obligation = EXCLUDED.obligation, "
         "  authority = EXCLUDED.authority, state = EXCLUDED.state, environment = EXCLUDED.environment, "
         "  profile = EXCLUDED.profile, sign_alg = EXCLUDED.sign_alg, sign_placement = EXCLUDED.sign_placement, "
         "  status_url = EXCLUDED.status_url, submit_url = EXCLUDED.submit_url, consult_url = EXCLUDED.consult_url, "
         "  trust_roots = EXCLUDED.trust_roots, rate_per_min = EXCLUDED.rate_per_min, timeout_ms = EXCLUDED.timeout_ms, "
-        "  retention_years = EXCLUDED.retention_years, active = EXCLUDED.active, updated_at = now(), "
+        "  retention_years = EXCLUDED.retention_years, active = EXCLUDED.active, "
+        "  options = COALESCE($19::text::jsonb, gov.service.options), updated_at = now(), "
         "  updated_by = EXCLUDED.updated_by", Params) of
         {ok, _} ->
             ok = ana_admin:log(Who, <<"gov.service.save">>, Code, null, maps:without([<<"trust_roots">>], B)),
