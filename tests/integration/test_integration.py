@@ -8678,7 +8678,7 @@ class TestIdentifiedReceipts(Base):
         cls.client.call("base.save_product", code=cls.service, description=f"Serviço recebimentos {SUFFIX}", price="1", kind="service")
         cls.gl = f"test.rec_gl_{SUFFIX}"
         cls.gw = f"t{SUFFIX}_rec"
-        CREATED_PROGRAMS.update({cls.gl, f"test.rec_charge_{SUFFIX}", f"test.rec_many_{SUFFIX}"})
+        CREATED_PROGRAMS.update({cls.gl, f"test.rec_charge_{SUFFIX}", f"test.rec_many_{SUFFIX}", f"test.rec_payable_{SUFFIX}"})
         s, r, _ = http("PUT", f"/api/programs/{cls.gl}", {"exposed": True, "source":
             "def main(code, description):\n"
             "    ana.sql_exec(\"INSERT INTO finance.account (code, description, nature) VALUES ($1, $2, 'asset') \"\n"
@@ -8694,6 +8694,16 @@ class TestIdentifiedReceipts(Base):
             "    return ana.sql_value(\"INSERT INTO finance.charge (bill_id, connector, method, status, external_id, "
             "amount, created_by) VALUES ($1, $2, 'pix', 'issued', $3, $4, 't') RETURNING id\", bill, connector, ext, amount)\n"},
             cls.token)
+        assert s == 200, r
+        # A bill to pay with its entry (D expense / C suppliers), as purchasing makes it — the suppliers' control stays even.
+        s, r, _ = http("PUT", f"/api/programs/test.rec_payable_{SUFFIX}", {"exposed": True, "source":
+            "def main(supplier, amount, document):\n"
+            "    e = ana.sql_value(\"INSERT INTO finance.journal_entry (memo, document, created_by) VALUES ('teste', $1, 't') RETURNING id\", document)\n"
+            "    ana.sql_batch(\"INSERT INTO finance.journal_line (entry_id, account, debit, credit) VALUES ($1, $2, $3, $4)\",\n"
+            "                  [[e, '5.2.3', amount, 0], [e, ana.sql_value(\"SELECT finance.account_for('suppliers')\"), 0, amount]])\n"
+            "    return ana.sql_value(\"INSERT INTO finance.bill (kind, party_id, document, due_date, amount, entry_id, account) \"\n"
+            "                         \"VALUES ('payable', $1, $2, current_date, $3::numeric, $4, finance.account_for('suppliers')) RETURNING id\",\n"
+            "                         supplier, document, amount, e)\n"}, cls.token)
         assert s == 200, r
         cls.seq = 0
 
@@ -9072,6 +9082,90 @@ class TestIdentifiedReceipts(Base):
         self.ok("finance.reconcile", bank_account=bank)
         self.assertEqual(self.count("finance.receipt_credit", f"payout_line_id = {line}"), 1)
         self.assertEqual(self.card_controls(), before)
+
+    # ---------------------------------------------------------------- fase 2, etapa 3 (T-080-09): the payments made
+    def supplier(self, tag, tax_id=None):
+        return self.ok("base.save_party", kind="supplier", name=f"Fornecedor {tag} {SUFFIX}", tax_id=tax_id)["id"]
+
+    def payable(self, supplier, amount, document):
+        return int(self.ok(f"test.rec_payable_{SUFFIX}", supplier=supplier, amount=str(amount), document=document))
+
+    def statement_lines(self, bank, *lines):
+        """Bank API lines: (id, amount, description, extra fields)."""
+        today = ana_today().isoformat()
+        return self.ok("finance.import_statement", bank_account=bank, format="lines",
+                       lines=[{"date": today, "amount": str(a), "description": d, "id": i, **x} for i, a, d, x in lines])
+
+    def line_of(self, key):
+        return int(self.scalar(f"SELECT id FROM finance.bank_statement_line WHERE dedup_key = 'id:{key}'"))
+
+    def suppliers_control(self):
+        return Decimal(str(self.ok("finance.reconciliations")["items"]["suppliers"]))
+
+    def test_ca_080_08_payments_made_are_identified_stop_with_the_reason_and_give_back_a_returned_receipt(self):
+        known_doc, new_doc, stranger = self.doc(), self.doc(), self.doc()
+        known, linked = self.supplier("Conhecido", known_doc), self.supplier("Por associação")
+        a1, a2, a3 = self.amount(21), self.amount(22), Decimal("40.00")
+        d1, d2, d3 = f"NFP{SUFFIX}A", f"NFP{SUFFIX}B", f"NFP{SUFFIX}C"
+        b1, b2, b3 = self.payable(known, a1, d1), self.payable(linked, a2, d2), self.payable(known, a3, d3)
+        bank = self.bank()
+        # Money received from someone who should not have paid: marked "returned" (D2) — the refund is a payment.
+        back = self.amount(23)
+        self.statement_lines(bank, (f"L{SUFFIX}IN", back, "PIX RECEBIDO ENGANO", {"payer_document": stranger}))
+        rin = self.receipt(f"line_id = {self.line_of(f'L{SUFFIX}IN')}")[0]
+        self.ok("finance.receipt_action", receipt=rin["id"], action="returned", reason="pagamento feito por engano")
+        before = self.suppliers_control()
+        r = self.statement_lines(
+            bank,
+            # the bill's document in the text: the reconciliation settles it, the payment is posted
+            (f"L{SUFFIX}O1", -a1, f"PAG {d1} FORNECEDOR", {}),
+            # a PIX to someone not registered: stops, the person associates the supplier
+            (f"L{SUFFIX}O2", -a2, "PIX ENVIADO", {"payee_document": new_doc, "payee_name": "Fornecedor Pix"}),
+            # no bill at all: stops, the person posts it to an account
+            (f"L{SUFFIX}O3", -self.amount(24), f"DEBITO AVULSO {SUFFIX}", {}),
+            # the money given back: both lines reconciled in one entry
+            (f"L{SUFFIX}O4", -back, "PIX DEVOLUCAO", {"payee_document": stranger}),
+            # paid R$ 0,50 more than the bill, within the tolerance (L-083): the difference is interest paid
+            (f"L{SUFFIX}O5", -(a3 + Decimal("0.50")), "PIX ENVIADO", {"payee_document": known_doc}))
+        self.assertEqual((r["payments"]["receipts"], r["payments"]["already_posted"]), (5, 1), r)
+        by = {k: self.receipt(f"line_id = {self.line_of(f'L{SUFFIX}{k}')}")[0] for k in ("O1", "O2", "O3", "O4", "O5")}
+        self.assertEqual((by["O1"]["status"], by["O1"]["layer"]), ("posted", "document"))
+        self.assertEqual((by["O2"]["status"], by["O2"]["reason"]), ("stopped", "payer_unknown"))
+        self.assertIn("favorecido", by["O2"]["explanation"])
+        self.assertEqual((by["O3"]["status"], by["O3"]["reason"]), ("stopped", "payer_unknown"))
+        self.assertEqual((by["O4"]["status"], by["O4"]["layer"]), ("posted", "refund"), by["O4"])
+        self.assertEqual((by["O5"]["status"], by["O5"]["layer"], by["O5"]["bill_ids"]), ("posted", "payer", [b3]))
+        self.assertEqual(self.journal(by["O5"]["entry_id"], "interest_paid", "suppliers"),
+                         {"interest_paid": (Decimal("0.50"), Decimal("0")), "suppliers": (a3, Decimal("0"))})
+        self.assertEqual((self.bill_status(b1), self.bill_status(b2), self.bill_status(b3)), ("settled", "open", "settled"))
+        # The refund: one entry for both lines, and the receipt given back stays "returned".
+        lin, lout = self.line_of(f"L{SUFFIX}IN"), self.line_of(f"L{SUFFIX}O4")
+        self.assertEqual(self.rows(f"SELECT DISTINCT status, rule, entry_id IS NOT NULL FROM finance.bank_statement_line "
+                                   f"WHERE id IN ({lin}, {lout})"), [["matched", "refund", True]])
+        self.assertEqual(self.receipt(f"id = {rin['id']}")[0]["status"], "returned")
+        # The list of payments: the payee, the statement's text and the action of each reason.
+        s, c, _ = self.run_program("finance.receipts", {"view": "stopped", "bank_account": bank, "direction": "out"})
+        self.assertEqual(s, 200, c)
+        table = [e for e in c["events"] if e.get("kind") == "table"][0]["data"]
+        self.assertIn("favorecido", table["columns"])
+        labels = json.dumps(table, ensure_ascii=False)
+        for label in ("Associar a um fornecedor", "Cadastrar fornecedor", "Lançar numa conta (sem título)"):
+            self.assertIn(label, labels)
+        self.assertEqual(c["result"]["by_reason"], {"payer_unknown": 2}, c["result"])
+        # One action on one line: the payee becomes the supplier's and its bill is settled.
+        out = self.ok("finance.receipt_action", receipt=by["O2"]["id"], action="associate", supplier=linked)
+        self.assertEqual((out["receipts"], out["posted"]), (1, 1), out)
+        self.assertEqual(self.bill_status(b2), "settled")
+        # A payment without a bill goes to its account from its own line.
+        self.ok("finance.match_statement_line", line=by["O3"]["line_id"], post_to="5.2.3", reason="multa de trânsito")
+        self.assertEqual(self.receipt(f"id = {by['O3']['id']}")[0]["status"], "posted")
+        self.assertEqual(self.suppliers_control(), before)
+        # Undoing the refund reopens both lines (never one reconciled with a reversed entry); the worker gives it back again.
+        undo = self.ok("finance.unmatch_statement_line", line=lout, reason="teste: devolução desfeita")
+        self.assertEqual(sorted(undo["lines"]), sorted([lin, lout]))
+        self.assertEqual(self.count("finance.journal_entry", f"document = 'DEVR-{lin}-{lout}-REV'"), 1)
+        self.wait_receipt(f"id = {by['O4']['id']}", "posted")
+        self.assertEqual(self.receipt(f"id = {rin['id']}")[0]["status"], "returned")
 
     def test_ca_080_07_a_card_file_dropped_with_the_statements_goes_to_its_own_import(self):
         cust = self.customer("Cartão pasta", self.doc())

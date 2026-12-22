@@ -2755,6 +2755,7 @@
     "duplicates",
     "format",
     "lines",
+    "payments",
     "receipts",
     "reconciled",
     "return_file",
@@ -2947,7 +2948,8 @@
    "RECEIPT_DONE",
    "RECEIPT_NOT_FOUND",
    "RECEIPT_NO_CUSTOMER",
-   "RECEIPT_NO_PAYER"
+   "RECEIPT_NO_PAYER",
+   "SUPPLIER_NOT_FOUND"
   ],
   "headers": {},
   "params": {
@@ -2977,6 +2979,10 @@
    "receipt": {
     "required": true,
     "type": "int"
+   },
+   "supplier": {
+    "required": false,
+    "type": "int"
    }
   },
   "result": {
@@ -2993,6 +2999,15 @@
   },
   "params": {
    "bank_account": {
+    "required": false,
+    "type": "str"
+   },
+   "direction": {
+    "choices": [
+     "in",
+     "out"
+    ],
+    "default": "in",
     "required": false,
     "type": "str"
    },
@@ -3891,6 +3906,7 @@
   "result": {
    "keys": [
     "line",
+    "lines",
     "reversed",
     "status"
    ]

@@ -36,7 +36,23 @@
    as mais antigas seguidas), na conciliação e na importação do arquivo. O `finance.import_statement` manda para o
    cartão o CSV cujo cabeçalho é o leiaute de uma credenciadora ativa daquela conta. Cenário: parte das vendas é paga
    no cartão (arquivo e crédito do dia). Fora desta etapa: antecipação de recebíveis e cancelamento depois da baixa.
-3. **Saídas** (T-080-09): pagamentos feitos pela empresa no mesmo registro, `direction = 'out'`.
+3. **Saídas** (T-080-09; migração 117): pagamentos feitos pela empresa no mesmo registro, `direction = 'out'`; as
+   colunas `payer_*` guardam o favorecido (o extrato e a API trazem `payee_document`, `payee_name`, `payee_bank`). O
+   `finance.import_statement` chama `receipt_rules.from_lines` duas vezes, uma por sentido, depois da conciliação; a
+   chave de um PIX de saída é `out:pix:<fim a fim>` (entre duas contas próprias o mesmo PIX tem os dois lados).
+   `identify` lê o contexto de cada sentido em conjunto (`_context`): na saída não há cobrança, "seu número" nem
+   bloqueio de crédito; as associações são `finance.payee_link` (documento → fornecedor), separadas de
+   `finance.payer_link`; a camada "valor e data" nunca baixa uma saída sozinha (sugere o título). Camada nova
+   `refund`: o recebimento `returned` cuja linha segue em aberto, com o mesmo valor e a mesma pessoa (sem documento,
+   só se nada mais tem o valor), é devolvido pela saída — um lançamento (D conta que recebeu / C conta que pagou), as
+   duas linhas conciliadas com a regra `refund`; `finance.unmatch_statement_line` desfaz o par inteiro (também a
+   transferência entre contas, que já tinha o mesmo defeito), e o trabalhador identifica de novo. Marcar um
+   recebimento como devolvido procura na hora a saída que já chegou. Gatilhos de reprocessamento por sentido (título a
+   pagar acorda pagamentos; título a receber, recebimentos); a linha ignorada apaga o registro parado dela. Tela:
+   `finance.receipts` com a aba Recebimentos | Pagamentos (`direction`), coluna do histórico do extrato e as ações da
+   saída; `finance.receipt_action` com `supplier` (associar), `credit` vira adiantamento ao fornecedor. L-083: a
+   diferença dentro da tolerância num título a pagar desbalanceava o lançamento; agora vai para `interest_paid`
+   (5.2.3) ou `discounts_obtained` (4.2.2). Cenário: o mês financeiro manda um PIX sem título e o lança numa conta.
 4. **Seleção em massa com ensaio** (T-080-10, spec 056).
 5. **Título ↔ recebimento navegável** (T-080-11, spec 035).
 

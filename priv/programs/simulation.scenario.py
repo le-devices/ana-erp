@@ -445,7 +445,11 @@ def mes(state, s, r):
 
     def receipt():
         return ana.sql_value("SELECT r.id FROM finance.receipt r JOIN finance.bank_statement_line l ON l.id = r.line_id "
-                             "WHERE l.bank_account = $1 AND r.payer_document IS NOT NULL ORDER BY r.id DESC LIMIT 1", acct)
+                             "WHERE l.bank_account = $1 AND r.direction = 'in' AND r.payer_document IS NOT NULL ORDER BY r.id DESC LIMIT 1", acct)
+
+    def paid_line():
+        return ana.sql_value("SELECT id FROM finance.bank_statement_line WHERE bank_account = $1 AND status = 'open' "
+                             "AND description LIKE 'PIX ENVIADO%' ORDER BY id DESC LIMIT 1", acct)
 
     def ted_line():
         return ana.sql_value("SELECT id FROM finance.bank_statement_line WHERE bank_account = $1 AND description LIKE 'TED%' "
@@ -509,6 +513,14 @@ def mes(state, s, r):
                                                                        "reason": "simulação: pagamento sem título"}), "RECEIPT_DONE")
         if receipt() else None,
         run("financeiro", "finance.offset_credits", {"party": cust}),
+        # T-080-09: a PIX the company sent to someone with no bill — the payment stops, and is posted to its account
+        run("financeiro", "finance.import_statement", {"bank_account": acct, "format": "lines", "lines": [
+            {"date": today(), "amount": f"-31.{cents}", "description": f"PIX ENVIADO {tag}", "id": f"PAG{tag}",
+             "payee_document": "11444777000161", "payee_name": f"Favorecido Simulado {tag}"}]}),
+        run("financeiro", "finance.receipts", {"direction": "out", "bank_account": acct}),
+        lambda: run("financeiro", "finance.match_statement_line", {"line": paid_line(), "post_to": "5.2.3",
+                                                                   "reason": "simulação: despesa sem título"})
+        if paid_line() else None,
         # what is left of the bill arrives as a TED without reference: matched by hand, undone, matched again
         lambda: ted(),
         lambda: run("financeiro", "finance.match_statement_line", {"line": ted_line(), "bills": open_bills()})

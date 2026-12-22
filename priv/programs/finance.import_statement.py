@@ -11,7 +11,8 @@ T-017-05b: CNAB 240 (FEBRABAN bank statement: segment E transactions, batch trai
 `auto` (the format is told by the content) and `lines` (transactions already read by a bank API adapter).
 
 Spec 080: the money that came in becomes receipts — with the payer and the PIX end-to-end id when the bank API or the
-CSV brings them — after the reconciliation took the movements (finance.receipt_rules.from_lines)."""
+CSV brings them — after the reconciliation took the movements (finance.receipt_rules.from_lines). What the company paid
+becomes payments in the same record (T-080-09), with the payee (payee_document, payee_name)."""
 
 import datetime
 import hashlib
@@ -28,14 +29,15 @@ PARAMS = {
                            ["csv", "CSV (planilha)"], ["lines", "Linhas (API do banco)"]]},
     "content": {"type": "str", "label": "conteúdo do arquivo", "order": 3},
     "lines": {"type": "list", "label": "transações já lidas (API): [{date, amount, description, document, id, payer_document, "
-                                       "payer_name, payer_bank, end_to_end_id, charge_ref, method, time}]", "order": 9},
+                                       "payer_name, payer_bank, payee_document, payee_name, payee_bank (quem recebeu, nas saídas), "
+                                       "end_to_end_id, charge_ref, method, time}]", "order": 9},
     "file_name": {"type": "str", "label": "nome do arquivo", "order": 4},
     "closing_balance": {"type": "decimal", "label": "saldo final do extrato (CSV; no OFX vem no arquivo)", "order": 6},
     "closing_date": {"type": "date", "label": "data do saldo final", "order": 7},
     "reconcile": {"type": "bool", "default": True, "label": "conciliar automaticamente ao importar", "order": 8},
     "csv_layout": {"type": "dict", "label": "layout do CSV", "order": 5,
                    "help": "colunas (a partir de 0): date, amount, description, document, id e, opcionais, payer_document, "
-                           "payer_name, end_to_end_id; delimiter; date_format; decimal (',' ou '.'); skip (linhas de cabeçalho)"},
+                           "payer_name, payee_document, payee_name (quem recebeu, nas saídas), end_to_end_id; delimiter; date_format; decimal (',' ou '.'); skip (linhas de cabeçalho)"},
 }
 CHUNK = 5000
 DEFAULT_LAYOUT = {"date": 0, "description": 1, "amount": 2, "document": None, "id": None,
@@ -56,7 +58,7 @@ def main(bank_account, content=None, format="auto", file_name=None, csv_layout=N
         # API) is not a statement — it goes to its own import, by the content.
         r = ana.call("finance.import_return", bank_account=acc["code"], content=content, file_name=file_name)
         return {"statement": None, "format": "cnab240_collection", "lines": 0, "duplicates": 0, "closing_balance": None,
-                "reconciled": None, "receipts": None, "return_file": r}
+                "reconciled": None, "receipts": None, "payments": None, "return_file": r}
     if format in ("auto", "csv") and content:
         # Etapa 2 (T-080-08b): the acquirer's file of card sales dropped with the statements of the account it credits
         # goes to its own import, recognized by the header of the acquirer's layout.
@@ -65,7 +67,7 @@ def main(bank_account, content=None, format="auto", file_name=None, csv_layout=N
             if return_files.is_card_file(content, return_files.card_layout(a["layout"])):
                 r = ana.call("finance.import_card_file", acquirer=a["code"], content=content, file_name=file_name)
                 return {"statement": None, "format": "card_sales", "lines": 0, "duplicates": 0, "closing_balance": None,
-                        "reconciled": None, "receipts": None, "card_file": r}
+                        "reconciled": None, "receipts": None, "payments": None, "card_file": r}
     if format == "lines":
         rows = parse_lines(lines or [])
     elif format == "cnab240":
@@ -113,19 +115,25 @@ def main(bank_account, content=None, format="auto", file_name=None, csv_layout=N
         # Spec 038 (RF-038-06): what is certain is reconciled at once; the rest waits in the workbench.
         # Only the lines just imported (spec 042): the backlog of older open lines never slows an import down.
         result = ana.call("finance.reconcile", bank_account=acc["code"], lines=new_ids)
-    receipts = None
+    receipts = payments = None
     if inserted:
         # Spec 080: the money in becomes receipts (after the reconciliation took the movements); identified now.
         receipts = receipt_rules.from_lines(new_ids, payer, ana.context.user, post=bool(reconcile))
-        if receipts["receipts"]:
-            ana.log_summary({"Recebimentos": receipts["receipts"], "Lançados": receipts["posted"] + receipts["already_posted"],
-                             "Parados": sum(receipts["stopped"].values())})
+        # T-080-09: what the company paid, in the same record.
+        payments = receipt_rules.from_lines(new_ids, payer, ana.context.user, post=bool(reconcile), direction="out")
+        summary = {}
+        for label, r in (("Recebimentos", receipts), ("Pagamentos", payments)):
+            if r["receipts"]:
+                summary |= {label: r["receipts"], f"{label} lançados": r["posted"] + r["already_posted"],
+                            f"{label} parados": sum(r["stopped"].values())}
+        if summary:
+            ana.log_summary(summary)
     if inserted:
         ana.actions([{"label": "Abrir a conciliação", "program": "finance.reconciliation",
                       "params": {"bank_account": acc["code"]}, "style": "primary", "open": True}], title="Próximo passo")
     return {"statement": statement, "format": format, "lines": inserted, "duplicates": duplicates, "closing_balance": closing_balance,
             "reconciled": result and {k: result[k] for k in ("settled", "linked", "payouts", "rules", "transfers") if k in result},
-            "receipts": receipts}
+            "receipts": receipts, "payments": payments}
 
 
 def detect(content):
@@ -213,12 +221,12 @@ def ofx_balance(content):
     return bal, (datetime.datetime.strptime(day.group(1), "%Y%m%d").date() if day else None)
 
 
-PAYER_FIELDS = ("payer_document", "payer_name", "payer_bank", "end_to_end_id", "charge_ref", "method", "time")
+PAYER_FIELDS = ("payer_document", "payer_name", "payer_bank", "payee_document", "payee_name", "payee_bank", "end_to_end_id", "charge_ref", "method", "time")
 METHODS = {"pix", "boleto", "card", "transfer", "deposit", "other"}
 
 
 def payer_of(t):
-    """Spec 080: who paid and the transaction's own id, when the bank tells them (only what is present)."""
+    """Spec 080: who paid (of an outgoing line, who received) and the transaction's own id, when the bank tells them (only what is present)."""
     p = {k: str(t[k]).strip() for k in PAYER_FIELDS if t.get(k) not in (None, "")}
     if p.get("method") and p["method"] not in METHODS:
         p.pop("method")

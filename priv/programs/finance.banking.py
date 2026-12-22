@@ -4,7 +4,8 @@
 
 Each bill is settled against its own control account (customers, suppliers, customer credits…).
 What was paid is applied to the bills oldest first:
-  - a difference within the tolerance goes to interest received (more) or bank fees (less);
+  - a difference within the tolerance goes to interest received (more) or bank fees (less) — of a bill to pay, to
+    interest paid (more) or discounts obtained (less);
   - paying less than that leaves the rest open in a residual bill of the same document (never a fee);
   - paying more than that becomes a credit of the customer (or an advance to the supplier).
 Credits are then offset against the party's open bills when the policy says so (finance.offset)."""
@@ -67,10 +68,11 @@ def journal_lines(ledger, amount, applied, adjustment, excess, kind):
     out = [(ledger, amount, ZERO) if amount > 0 else (ledger, ZERO, -amount)]
     for b, value in applied:
         out.append((b["account"], ZERO, value) if b["kind"] == "receivable" else (b["account"], value, ZERO))
+    # The difference falls on the side of the money (L-083): more came in is income, more went out is expense.
     if adjustment > 0:
-        out.append(("@interest_received", ZERO, adjustment))
+        out.append(("@interest_received", ZERO, adjustment) if kind == "receivable" else ("@interest_paid", adjustment, ZERO))
     elif adjustment < 0:
-        out.append(("@bank_fees", -adjustment, ZERO))
+        out.append(("@bank_fees", -adjustment, ZERO) if kind == "receivable" else ("@discounts_obtained", ZERO, -adjustment))
     if excess > 0:
         out.append(("@customer_credits", ZERO, excess) if kind == "receivable" else ("@supplier_advances", excess, ZERO))
     return out

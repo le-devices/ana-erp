@@ -54,8 +54,10 @@ def main(line, bills=None, accept_difference=False, ignore=False, reason=None, p
     difference = abs(l["amount"]) - sum((r["amount"] for r in rows), Decimal(0))
     if difference and not accept_difference:
         tol = banking.policy()["tolerance"]
-        what = ("juros recebidos" if difference > 0 else "tarifas") if abs(difference) <= tol else \
-            ("crédito do parceiro" if difference > 0 else "título residual com o que falta")
+        more, less = ("juros recebidos", "tarifas") if kind == "receivable" else ("juros pagos", "descontos obtidos")
+        what = (more if difference > 0 else less) if abs(difference) <= tol else \
+            (("crédito do cliente" if kind == "receivable" else "adiantamento ao fornecedor") if difference > 0
+             else "título residual com o que falta")
         raise ana.Error("DIFFERENCE", f"a linha difere dos títulos em R$ {difference}; confirme para lançar em {what}",
                         {"difference": difference, "tolerance": tol})
     banking.settle_lines([{"line": l, "bills": rows}], "manual", ana.context.user)

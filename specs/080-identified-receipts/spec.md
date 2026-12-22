@@ -1,6 +1,6 @@
 # 080 — Recebimentos identificados
 
-Situação: fase 1 implementada (PR #63, 05/12/2026); fase 2 (T-080-08..11: arquivo de retorno de boleto e cartão, saídas, seleção em massa, navegação título ↔ recebimento) em andamento, em etapas (uma PR cada), adiantada em 21/12/2026 enquanto o e-CPF da 072 fase 2 não existe; etapa 1 (retorno de boletos, T-080-08a) implementada (PR #163, 21/12/2026) e seus controles (etapa 1b, PR #164, 21/12/2026); etapa 2 (arquivo do cartão, T-080-08b) implementada (PR #165, 21/12/2026).
+Situação: fase 1 implementada (PR #63, 05/12/2026); fase 2 (T-080-08..11: arquivo de retorno de boleto e cartão, saídas, seleção em massa, navegação título ↔ recebimento) em andamento, em etapas (uma PR cada), adiantada em 21/12/2026 enquanto o e-CPF da 072 fase 2 não existe; etapa 1 (retorno de boletos, T-080-08a) implementada (PR #163, 21/12/2026) e seus controles (etapa 1b, PR #164, 21/12/2026); etapa 2 (arquivo do cartão, T-080-08b) implementada (PR #165, 21/12/2026); etapa 3 (saídas, T-080-09) em revisão.
 
 ## Problema
 A bancada de conciliação (specs 017 e 038, `finance.reconciliation`) parte
@@ -71,6 +71,17 @@ recalculada ao abrir, levando dezenas de segundos para poucas linhas.
   em despesa e os juros e o desconto que o banco informou nas contas deles (o título baixa pelo valor dele); o crédito
   do banco no extrato zera o trânsito, como o repasse do gateway (spec 038). Vale em qualquer ordem: extrato antes
   ou depois do arquivo. O "seu número" (o documento que a empresa deu à cobrança) identifica o título.
+  Detalhe (fase 2, etapa 3, 21/12/2026): cada saída do extrato é um pagamento no mesmo registro (sentido "saída"), com
+  o favorecido no lugar do pagador e os títulos a pagar no lugar dos títulos a receber. As camadas são as mesmas
+  (documento do título no histórico, documento do favorecido — do cadastro ou associado a um fornecedor, numa
+  associação própria das saídas —, valor e data), mas uma saída **nunca é baixada só por valor e data**: salário,
+  imposto e retirada saem sem título, e o palpite vira sugestão de um clique. A saída parada mostra o histórico do
+  extrato e as ações: baixar o título sugerido, associar a um fornecedor, cadastrar o fornecedor, deixar como
+  adiantamento, lançar numa conta (sem título) ou criar a regra do extrato para as próximas. A devolução de um
+  recebimento marcado como devolvido é reconhecida na saída (mesmo valor e mesma pessoa): as duas linhas são
+  conciliadas num lançamento só, e desfazer reabre as duas. Uma linha ignorada no extrato deixa de ser recebimento ou
+  pagamento parado. Pago a mais ou a menos dentro da tolerância, num título a pagar, vai para juros pagos ou
+  descontos obtidos.
 - **D7 — Registro da execução.** Cada identificação, parada e
   reprocessamento fica no registro da execução (spec 079), ligado ao
   recebimento.
@@ -116,3 +127,9 @@ recalculada ao abrir, levando dezenas de segundos para poucas linhas.
   cancelada não vira recebimento; importado de novo, não grava nada; o crédito do dia baixa só a parcela do dia, e as
   outras esperam as datas delas; desfeita a conciliação, a conciliação seguinte a acha de novo; o arquivo deixado com
   os extratos da conta vai para a importação do cartão.
+- **CA-080-08** — Um extrato com cinco saídas: o pagamento com o documento do título no histórico é baixado; um PIX a um
+  favorecido sem cadastro para com o motivo "favorecido não encontrado" e, associado a um fornecedor, baixa o título
+  dele sem outra ação; uma saída sem título para e vai para uma conta pela ação da própria linha; a devolução de um
+  recebimento marcado como devolvido concilia as duas linhas num lançamento, e desfeita, reabre as duas e é
+  reconhecida de novo; pago R$ 0,50 a mais que o título, a diferença vai para juros pagos. A conferência dos
+  fornecedores não muda.

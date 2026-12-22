@@ -2,7 +2,8 @@
 # ana:exposed yes
 # ana:role admin
 # ana:category Financeiro/Contas a receber e a pagar
-"""Spec 038 (RF-038-05). Within the tolerance a difference goes to interest received or bank fees; beyond it,
+"""Spec 038 (RF-038-05). Within the tolerance a difference goes to interest received or bank fees (of a bill to pay:
+interest paid or discounts obtained, L-083); beyond it,
 paying less leaves a residual bill and paying more becomes a credit of the party."""
 
 PARAMS = {"tolerance": {"type": "decimal", "label": "tolerância (R$)"},
