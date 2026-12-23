@@ -8,6 +8,7 @@ Run: ANA_URL=http://localhost:8080 python3 -m unittest discover -s tests/integra
 """
 
 import base64
+import collections
 import hashlib
 import concurrent.futures
 import datetime
@@ -9963,6 +9964,7 @@ class TestPerformanceBudget(Base):
             cls.budget = json.load(f)
         cls.round = 0
         cls.scanned = None
+        cls.top = collections.Counter()
 
     def run_ok(self, program, params):
         s, c, _ = self.run_program(program, params, measure_reads=True)
@@ -9970,6 +9972,7 @@ class TestPerformanceBudget(Base):
         self.assertNotIn("error", c, c.get("error"))
         if self.scanned is not None:
             self.scanned.append(c["usage"]["rows_scanned"])
+            self.top.update({t["sql"]: t["rows"] for t in c["usage"].get("top_reads", [])})
         return c["result"]
 
     def measure(self, setup, op, n, trials=2):
@@ -9981,6 +9984,7 @@ class TestPerformanceBudget(Base):
             ctx = setup() if setup else None
             base = settled_rows_read()
             times, counted = [], []
+            type(self).top = collections.Counter()
             for i in range(n):
                 self.scanned = []
                 t0 = time.monotonic()
@@ -10077,8 +10081,12 @@ class TestPerformanceBudget(Base):
                 print(f"\n  {k} acima da meta ({json.dumps(first)}), medido de novo: {json.dumps(again)}", file=sys.stderr, flush=True)
                 if performance_over_budget(one, {k: got[k]}):
                     print(f"\n  {k}: " + db_activity_report(before, db_activity_snapshot(), 0), file=sys.stderr, flush=True)
+                    # L-102: the statements that read the most in the last measurement (their triggers and key checks in).
+                    print(f"\n  {k}, comandos que mais leram: " + " | ".join(f"{n} ← {q}" for q, n in self.top.most_common(5)),
+                          file=sys.stderr, flush=True)
             # L-034: each one printed as soon as it is measured — a failure further on keeps what was measured before.
-            print(f"\n  desempenho medido de {k}: {json.dumps(got[k])}", file=sys.stderr, flush=True)
+            print(f"\n  desempenho medido de {k}: {json.dumps(got[k])}; comandos que mais leram: "
+                  + " | ".join(f"{n} ← {q[:120]}" for q, n in self.top.most_common(3)), file=sys.stderr, flush=True)
         print("\n  desempenho medido (mediana em ms; linhas lidas pela transação da chamada; db_rows_read = banco inteiro, "
               "só pista):", json.dumps(got), file=sys.stderr)
         if os.environ.get("ANA_PERF_BUDGET") == "write":
@@ -10108,8 +10116,11 @@ class TestPerformanceBudget(Base):
         self.assertEqual(len(counted), 3, runs)
         self.assertGreater(counted[0], 0)
         self.assertEqual(len(set(counted)), 1, counted)
+        top = runs[0][1]["usage"]["top_reads"]          # what read, statement by statement (at most 5)
+        self.assertTrue(1 <= len(top) <= 5 and sum(t["rows"] for t in top) <= counted[0], top)
         s, c, _ = self.run_program("docs.view", {"kind": "order", "key": str(order)})
         self.assertNotIn("rows_scanned", c["usage"])
+        self.assertNotIn("top_reads", c["usage"])
         _, user = new_user("user")
         s, c, _ = self.run_program("docs.view", {"kind": "order", "key": str(order)}, token=user, measure_reads=True)
         self.assertNotIn("rows_scanned", c.get("usage", {}), c)

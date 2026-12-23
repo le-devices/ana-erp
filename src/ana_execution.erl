@@ -125,6 +125,8 @@
     %% counter also carries the core's background work. Reading the statistics costs ~2 ms, so only on request.
     reads_req = false :: boolean(),
     reads_base = 0 :: non_neg_integer(),
+    reads_last = 0 :: non_neg_integer(),      % after the previous statement: each one's own share
+    reads_by_hash = #{} :: map(),             % hash => {normalized SQL, rows read}
     rows_scanned :: non_neg_integer() | undefined
 }).
 
@@ -388,6 +390,8 @@ handle_info({Port, {exit_status, S}}, St = #st{status = Status}) when Status =/=
             {noreply, St}
     end;
 %% Result of an asynchronous operation (SQL, remote) — RNF-002-04
+handle_info({pending, Ref, {measured, Res, Reads}}, St = #st{pending = {Ref, _, _}}) ->
+    handle_info({pending, Ref, Res}, statement_reads(Reads, St));
 handle_info({pending, Ref, Res}, St = #st{pending = {Ref, _, RequestId}}) ->
     {Res2, St2} = count_rows(Res, St),
     respond(RequestId, Res2, St2),
@@ -674,11 +678,11 @@ request(Op, Id, _, St = #st{sql_count = N, limits = #{<<"max_sql">> := Max}})
     St;
 request(<<"sql">>, Id, #{<<"sql">> := Sql} = A, St) when is_binary(Sql) ->
     Params = maps:get(<<"params">>, A, []),
-    async(Id, fun(C) -> ana_db:query(C, Sql, as_list(Params)) end,
+    async(Id, reads_after(fun(C) -> ana_db:query(C, Sql, as_list(Params)) end, St),
           St#st{sql_count = St#st.sql_count + 1, sql_cur = {now_us(), Sql, maps:get(<<"at">>, A, null)}});
 request(<<"sql_batch">>, Id, #{<<"sql">> := Sql, <<"batch">> := Batch} = A, St)
   when is_binary(Sql), is_list(Batch) ->
-    async(Id, fun(C) -> ana_db:batch(C, Sql, [as_list(P) || P <- Batch]) end,
+    async(Id, reads_after(fun(C) -> ana_db:batch(C, Sql, [as_list(P) || P <- Batch]) end, St),
           St#st{sql_count = St#st.sql_count + length(Batch), sql_cur = {now_us(), Sql, maps:get(<<"at">>, A, null)}});
 request(<<"remote">>, Id, #{<<"system">> := S, <<"function">> := F} = A, St) ->
     P = maps:get(<<"params">>, A, #{}),
@@ -1593,14 +1597,30 @@ usage(St = #st{rows_scanned = Scanned}) ->
           sql_count => St#st.sql_count, rows_read => St#st.rows_read},
     case Scanned of
         undefined -> U;
-        _ -> U#{rows_scanned => Scanned}
+        _ -> U#{rows_scanned => Scanned, top_reads => top_reads(St#st.reads_by_hash)}
     end.
 
 %% L-102: the per-transaction statistics of a pooled connection may still carry earlier transactions' counts not
 %% yet flushed (see ana_rehearsal:baseline/1): the base is taken when the transaction opens and subtracted at its end.
 %% Parts in their own transactions (spec 022) are not counted; the root's is.
-reads_base(C, St = #st{reads_req = true}) -> St#st{reads_base = xact_reads(C)};
+reads_base(C, St = #st{reads_req = true}) -> N = xact_reads(C), St#st{reads_base = N, reads_last = N};
 reads_base(_C, St) -> St.
+
+%% Each statement's own share (its triggers and foreign-key checks included), so the answer names what read.
+reads_after(Fun, #st{reads_req = true}) -> fun(C) -> R = Fun(C), {measured, R, xact_reads(C)} end;
+reads_after(Fun, _St) -> Fun.
+
+statement_reads(Reads, St = #st{sql_cur = {_, Sql, _}, reads_last = Last, reads_by_hash = By}) ->
+    Norm = ana_sql_stats:normalize(Sql),
+    H = ana_sql_stats:hash(Norm),
+    D = max(0, Reads - Last),
+    {Q, N} = maps:get(H, By, {Norm, 0}),
+    St#st{reads_last = max(Last, Reads), reads_by_hash = By#{H => {Q, N + D}}};
+statement_reads(_Reads, St) -> St.
+
+top_reads(By) ->
+    Top = lists:sublist(lists:reverse(lists:keysort(2, [{Q, N} || {Q, N} <- maps:values(By), N > 0])), 5),
+    [#{sql => binary:part(Q, 0, min(byte_size(Q), 300)), rows => N} || {Q, N} <- Top].
 
 rows_scanned(C, St = #st{reads_req = true, in_tx = true}) ->
     St#st{rows_scanned = max(0, xact_reads(C) - St#st.reads_base)};
