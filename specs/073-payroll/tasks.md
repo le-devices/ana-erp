@@ -1,6 +1,6 @@
 # 073 — Tarefas
 
-Antes do código: plan.md com:
+Plano: [plan.md](plan.md) (22/12/2026), fase 1 em 15 etapas (uma PR cada). Antes do código, o plan.md tem:
 - o modelo (vínculo, contrato com vigência, rubrica, cálculo por competência);
 - o reaproveitamento da linguagem de fórmulas da spec 049;
 - o formato dos pacotes trabalhistas;
