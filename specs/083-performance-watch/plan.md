@@ -29,8 +29,11 @@
   mais tempo. Testes de unidade em `tests/runtime/test_perf_watch.py` (o job "static" roda quando o script muda).
 - Metas: `priv/performance_budget.json` (operação, programa, volume, medido, tempo máximo, linhas lidas máximas).
   - `TestPerformanceBudget` mede cada operação com o volume que cria: tempo pela mediana da ida e volta, linhas
-    lidas pela diferença de `seq_tup_read + idx_tup_fetch` de `pg_stat_user_tables` (esperando os contadores
-    chegarem), o menor de 2 ensaios. `ANA_PERF_BUDGET=write` regrava medido e meta (2 × medido, ou medido + folga).
+    lidas contadas pelo núcleo na própria transação de cada chamada (opção `measure_reads` da execução, papel
+    developer: `seq_tup_read + idx_tup_fetch` de `pg_stat_xact_user_tables`, com base tomada ao abrir a transação;
+    sai em `usage.rows_scanned`), o menor de 2 ensaios. O contador do banco inteiro (`pg_stat_user_tables`) só é
+    impresso, como pista: ele inclui o trabalho de fundo do núcleo e oscilava de 1,6 mil a 11 mil linhas na mesma
+    operação (L-056, L-102). `ANA_PERF_BUDGET=write` regrava medido e meta (2 × medido, ou medido + folga).
   - A tela "Desempenho do SQL" mostra as metas ao lado do p95 da instalação nos últimos 7 dias
     (`GET /api/admin/observability/budget`).
 - Fila: o `pending-work.prompt.md` manda listar as issues `desempenho` abertas antes de propor o próximo item; a

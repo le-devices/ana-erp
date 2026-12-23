@@ -120,7 +120,12 @@
     sql_by_hash = #{} :: map(),
     sql_us = 0 :: non_neg_integer(),
     profile_req = false :: boolean(),
-    profile :: map() | null | undefined
+    profile :: map() | null | undefined,
+    %% L-102: rows the execution's own transaction read (scans and index fetches), when asked — the database-wide
+    %% counter also carries the core's background work. Reading the statistics costs ~2 ms, so only on request.
+    reads_req = false :: boolean(),
+    reads_base = 0 :: non_neg_integer(),
+    rows_scanned :: non_neg_integer() | undefined
 }).
 
 %% ==========================================================================
@@ -327,7 +332,8 @@ init(#{id := Id, program := Program, params := Params, user := User,
                  true -> maps:get(snapshot, Op);
                  false -> undefined
              end,
-             profile_req = maps:get(profile, Op, false) =:= true andalso ana_security:has_role(User, <<"developer">>)},
+             profile_req = maps:get(profile, Op, false) =:= true andalso ana_security:has_role(User, <<"developer">>),
+             reads_req = maps:get(measure_reads, Op, false) =:= true andalso ana_security:has_role(User, <<"developer">>)},
     %% RF-019-09: logs of this process carry the execution, program and user.
     logger:set_process_metadata(#{execution_id => Id, program => Program, user => maps:get(username, User)}),
     {ok, St, {continue, start}}.
@@ -494,8 +500,8 @@ prepare_run(P, L, St) ->
                 [{ok, [], []} | _] = Rs ->
                     case [E || {error, E} <- Rs] of
                         [] when St2#st.rehearse ->
-                            open_frame(P, undefined, undefined, St2#st{in_tx = true, stats_base = ana_rehearsal:baseline(C)});
-                        [] -> open_frame(P, undefined, undefined, St2#st{in_tx = true});
+                            open_frame(P, undefined, undefined, reads_base(C, St2#st{in_tx = true, stats_base = ana_rehearsal:baseline(C)}));
+                        [] -> open_frame(P, undefined, undefined, reads_base(C, St2#st{in_tx = true}));
                         [E | _] -> {error, sql_error(E), St2}
                     end;
                 Other ->
@@ -890,7 +896,8 @@ root_end(M, St0) ->
     root_end2(M, add_usage(M, St0#st{profile = maps:get(<<"profile">>, M, null),
                                      coverage = maps:get(<<"coverage">>, M, null)})).
 
-root_end2(#{<<"ok">> := true} = M, St0 = #st{conn = C}) ->
+root_end2(#{<<"ok">> := true} = M, St00 = #st{conn = C}) ->
+    St0 = rows_scanned(C, St00),
     Result = maps:get(<<"result">>, M, null),
     %% Spec 022: parts not gathered are cancelled; atomic parts decide the commit.
     St = part_cancel(pending_parts(St0), <<"parte não aguardada: a execução principal terminou"/utf8>>, St0),
@@ -1581,9 +1588,30 @@ add_usage(#{<<"usage">> := #{<<"cpu_ms">> := Cpu, <<"max_rss_kb">> := Rss}}, St)
     St#st{cpu_ms = St#st.cpu_ms + Cpu, max_rss_kb = max(St#st.max_rss_kb, Rss)};
 add_usage(_, St) -> St.
 
-usage(St) ->
-    #{cpu_ms => St#st.cpu_ms, max_rss_kb => St#st.max_rss_kb,
-      sql_count => St#st.sql_count, rows_read => St#st.rows_read}.
+usage(St = #st{rows_scanned = Scanned}) ->
+    U = #{cpu_ms => St#st.cpu_ms, max_rss_kb => St#st.max_rss_kb,
+          sql_count => St#st.sql_count, rows_read => St#st.rows_read},
+    case Scanned of
+        undefined -> U;
+        _ -> U#{rows_scanned => Scanned}
+    end.
+
+%% L-102: the per-transaction statistics of a pooled connection may still carry earlier transactions' counts not
+%% yet flushed (see ana_rehearsal:baseline/1): the base is taken when the transaction opens and subtracted at its end.
+%% Parts in their own transactions (spec 022) are not counted; the root's is.
+reads_base(C, St = #st{reads_req = true}) -> St#st{reads_base = xact_reads(C)};
+reads_base(_C, St) -> St.
+
+rows_scanned(C, St = #st{reads_req = true, in_tx = true}) ->
+    St#st{rows_scanned = max(0, xact_reads(C) - St#st.reads_base)};
+rows_scanned(_C, St) -> St.
+
+xact_reads(C) ->
+    case epgsql:squery(C, "SELECT COALESCE(sum(seq_tup_read + COALESCE(idx_tup_fetch, 0)), 0)::bigint "
+                          "FROM pg_stat_xact_user_tables") of
+        {ok, _, [{N}]} -> binary_to_integer(N);
+        _ -> 0
+    end.
 
 %% ==========================================================================
 %% Helpers

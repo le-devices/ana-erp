@@ -1,6 +1,6 @@
 {
  "version": "2026-12-09",
- "note": "Metas das operações críticas (spec 083, D4): tempo (mediana das chamadas, ida e volta pela API) e linhas lidas por chamada (leituras por varredura e por índice de todas as tabelas), medidos pelo teste TestPerformanceBudget da bateria com o volume que a própria bateria cria. Meta = maior entre 2 × medido e medido + folga (250 ms; 4.000 linhas, porque o trabalho de fundo do núcleo lê cerca de 1.600 linhas por chamada medida). Medido no CI em 09/12/2026 (PR #69). Mudar uma meta é decisão registrada no PR que muda; baixar é sempre bem-vindo (ANA_PERF_BUDGET=write grava o que foi medido).",
+ "note": "Metas das operações críticas (spec 083, D4): tempo (mediana das chamadas, ida e volta pela API) e linhas lidas por chamada pela transação da própria operação (contadas pelo núcleo, opção measure_reads; leituras por varredura e por índice), medidos pelo teste TestPerformanceBudget da bateria com o volume que a própria bateria cria. Meta = maior entre 2 × medido e medido + folga (250 ms; linhas: rows_floor). Mudar uma meta é decisão registrada no PR que muda; baixar é sempre bem-vindo (ANA_PERF_BUDGET=write grava o que foi medido). Até 23/12/2026 as linhas eram as do banco inteiro, com o trabalho de fundo do núcleo (L-056, L-102); as metas antigas valem como teto até a remedição.",
  "time_floor_ms": 250,
  "rows_floor": 4000,
  "operations": {

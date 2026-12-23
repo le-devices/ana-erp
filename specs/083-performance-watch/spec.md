@@ -98,7 +98,8 @@ A regra de chave estrangeira sem índice do motor de dicas tem a mesma falha que
   linhas por chamada (+50 %), chamadas por execução (+100 %), tempo médio (+30 % em 2 noites seguidas), dica nova.
 - **RF-083-04** Issues abertas e fechadas como na spec 067 (D3), com o rótulo `desempenho`.
 - **RF-083-05** Metas das operações críticas (D4) num arquivo `priv/performance_budget.json`, medidas na
-  bateria com volume fixo. A tela de desempenho da instalação mostra a mesma meta (por isso o arquivo vai no pacote,
+  bateria com volume fixo; as linhas lidas são as da transação da própria operação, contadas pelo núcleo (L-102),
+  nunca o contador do banco inteiro. A tela de desempenho da instalação mostra a mesma meta (por isso o arquivo vai no pacote,
   como `priv/disk_budget.json`).
 - **RF-083-06** A fila (`scripts/pending-work.prompt.md`) recebe uma linha por issue de desempenho aberta, para
   ser decidida como qualquer outro item.

@@ -541,6 +541,8 @@ run(Name, U, Req) ->
                             rehearse => maps:get(<<"rehearse">>, B, false) =:= true,
                             timeout_ms => case External of true -> undefined; false -> maps:get(<<"timeout_ms">>, B, undefined) end,
                             profile => not External andalso maps:get(<<"profile">>, B, false) =:= true,
+                            %% L-102: rows read by the execution's own transaction, in usage (developer, on request).
+                            measure_reads => not External andalso maps:get(<<"measure_reads">>, B, false) =:= true,
                             variant => Variant},
                 case developer_view(U, ana_execution:run(Name, Params, U, Options)) of
                     {ok, Res} when Variant =/= null -> ana_http:json(200, Res#{variant => Variant}, R);

@@ -9937,7 +9937,11 @@ def performance_over_budget(budget, got):
 class TestPerformanceBudget(Base):
     """Spec 083 (T-083-05, D4, RF-083-05, CA-083-03): time and rows read of the critical operations, with the volume
     the battery itself creates, against the targets in priv/performance_budget.json — the same file the installation's
-    "Desempenho do SQL" screen shows. ANA_PERF_BUDGET=write rewrites the measured values and the targets."""
+    "Desempenho do SQL" screen shows. ANA_PERF_BUDGET=write rewrites the measured values and the targets.
+
+    L-102: the rows read are counted by the core in each execution's own transaction (`measure_reads`), so the core's
+    background work (receipts, scheduler, the program catalog read by every API call) never enters them: the count
+    decides at once. The database-wide counter is still printed, as a clue, and decides nothing."""
 
     @classmethod
     def setUpClass(cls):
@@ -9945,27 +9949,37 @@ class TestPerformanceBudget(Base):
         with open(PERF_BUDGET_FILE, encoding="utf-8") as f:
             cls.budget = json.load(f)
         cls.round = 0
+        cls.scanned = None
 
     def run_ok(self, program, params):
-        s, c, _ = self.run_program(program, params)
+        s, c, _ = self.run_program(program, params, measure_reads=True)
         self.assertEqual(s, 200, c)
         self.assertNotIn("error", c, c.get("error"))
+        if self.scanned is not None:
+            self.scanned.append(c["usage"]["rows_scanned"])
         return c["result"]
 
     def measure(self, setup, op, n, trials=2):
-        """Median wall time of one call (the API round trip) and rows read per call; the lowest of the trials —
-        the core's own background work (scheduler, statistics) also reads, never less."""
+        """Median wall time of one call (the API round trip), median rows read per call by its own transactions
+        (counted; an operation of two calls adds both) and rows read by the whole database per call (a clue only);
+        the lowest of the trials."""
         best = None
         for _ in range(trials):
             ctx = setup() if setup else None
             base = settled_rows_read()
-            times = []
+            times, counted = [], []
             for i in range(n):
+                self.scanned = []
                 t0 = time.monotonic()
-                op(ctx, i)
-                times.append((time.monotonic() - t0) * 1000)
+                try:
+                    op(ctx, i)
+                finally:
+                    times.append((time.monotonic() - t0) * 1000)
+                    counted.append(sum(self.scanned))
+                    self.scanned = None
             rows = (settled_rows_read() - base) / n
-            got = {"ms": round(statistics.median(times)), "rows_read": round(rows)}
+            got = {"ms": round(statistics.median(times)), "rows_read": round(statistics.median(counted)),
+                   "db_rows_read": round(rows)}
             best = got if best is None else {k: min(best[k], got[k]) for k in got}
         return best
 
@@ -10042,7 +10056,8 @@ class TestPerformanceBudget(Base):
             got[k] = self.measure(setup, op, n)
             one = {"operations": {k: self.budget["operations"][k]}} if k in self.budget["operations"] else None
             if one and performance_over_budget(one, {k: got[k]}) and os.environ.get("ANA_PERF_BUDGET") != "write":
-                # L-056: measured again (the lowest still wins) and, when it stays over, which tables this operation read.
+                # L-056: measured again (the lowest still wins; the count repeats, the time may not) and, when it stays
+                # over, which tables the database read meanwhile.
                 first, before = got[k], db_activity_snapshot()
                 again = self.measure(setup, op, n)
                 got[k] = {m: min(first[m], again[m]) for m in first}
@@ -10051,7 +10066,8 @@ class TestPerformanceBudget(Base):
                     print(f"\n  {k}: " + db_activity_report(before, db_activity_snapshot(), 0), file=sys.stderr, flush=True)
             # L-034: each one printed as soon as it is measured — a failure further on keeps what was measured before.
             print(f"\n  desempenho medido de {k}: {json.dumps(got[k])}", file=sys.stderr, flush=True)
-        print("\n  desempenho medido (mediana em ms, linhas lidas por chamada):", json.dumps(got), file=sys.stderr)
+        print("\n  desempenho medido (mediana em ms; linhas lidas pela transação da chamada; db_rows_read = banco inteiro, "
+              "só pista):", json.dumps(got), file=sys.stderr)
         if os.environ.get("ANA_PERF_BUDGET") == "write":
             b = dict(self.budget)
             b["version"] = ana_today().isoformat()
@@ -10068,6 +10084,22 @@ class TestPerformanceBudget(Base):
         if over:
             print("\n  " + db_activity_report(activity, db_activity_snapshot(), 0), file=sys.stderr, flush=True)
         self.assertEqual(over, [], "operação crítica acima da meta (priv/performance_budget.json): " + "; ".join(over))
+
+    def test_l_102_rows_read_by_the_execution_own_transaction(self):
+        """L-102: `measure_reads` counts what the execution's own transaction read — the same call twice reads the
+        same rows, whatever the core does in the background; without asking (or without the developer role), nothing
+        is counted and nothing is added to the answer."""
+        order = self.new_orders(1)[0]
+        runs = [self.run_program("docs.view", {"kind": "order", "key": str(order)}, measure_reads=True) for _ in range(3)]
+        counted = [c["usage"]["rows_scanned"] for s, c, _ in runs if s == 200]
+        self.assertEqual(len(counted), 3, runs)
+        self.assertGreater(counted[0], 0)
+        self.assertEqual(len(set(counted)), 1, counted)
+        s, c, _ = self.run_program("docs.view", {"kind": "order", "key": str(order)})
+        self.assertNotIn("rows_scanned", c["usage"])
+        _, user = new_user("user")
+        s, c, _ = self.run_program("docs.view", {"kind": "order", "key": str(order)}, token=user, measure_reads=True)
+        self.assertNotIn("rows_scanned", c.get("usage", {}), c)
 
     def test_ca_083_03_message_names_operation_target_and_measured(self):
         budget = {"operations": {"x": {"label": "Faturar pedido", "program": "sales.invoice_order", "max_ms": 800,
