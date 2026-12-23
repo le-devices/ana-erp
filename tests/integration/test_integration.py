@@ -16438,7 +16438,9 @@ class TestPayrollPeople(Base):
         self.assertEqual(e["code"], "PAYROLL_PERSON_INCOMPLETE", e)
         self.assertIn("data de nascimento", e["data"]["missing"])
         self.assertIn("endereço", e["data"]["missing"])
-        self.assertEqual(self.err("payroll.save_person", employee=emp, nis="12345678900")["code"], "INVALID_NIS")
+        good = nis(f"2{SUFFIX[-6:]}013")
+        bad = good[:-1] + str((int(good[-1]) + 1) % 10)      # L-101: the wrong digit comes from the right one, never typed
+        self.assertEqual(self.err("payroll.save_person", employee=emp, nis=bad)["code"], "INVALID_NIS")
         self.assertEqual(self.err("payroll.save_person", employee=emp, zip="123")["code"], "INVALID_ADDRESS")
         r = self.ok("payroll.save_person", employee=emp, nis=nis(f"1{SUFFIX[-6:]}012"), **self.PERSON)
         self.assertEqual((r["created"], r["missing"]), (True, []))
