@@ -90,6 +90,11 @@ if echo "$CHANGED" | grep -qE '^priv/migrations/.*\.sql$' || [ ! -f contract/sch
   if [ "$mfail" = 0 ] && ! $PIN python3 scripts/contract.py write-db --psql "docker exec -i $NAME psql -U ana -d ana"; then
     echo "o retrato do banco (contract/schema.json) não foi gerado"; mfail=1
   fi
+  # L-099: a foreign key without an index its check can use (L-026), on the same database — before, only the
+  # integration battery saw it, 35 minutes after the push.
+  if [ "$mfail" = 0 ] && ! $PIN python3 scripts/fk_index_check.py --psql "docker exec -i $NAME psql -U ana -d ana"; then
+    mfail=1
+  fi
   docker rm -f "$NAME" >/dev/null 2>&1 || true
   [ "$mfail" = 0 ] && echo "ok ($(ls priv/migrations/*.sql | wc -l) migrações; retrato do banco em contract/schema.json)" || fail=1
 fi

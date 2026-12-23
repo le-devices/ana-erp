@@ -1,4 +1,5 @@
 # ana:description Dados pessoais e documentos do colaborador para a folha (nascimento, NIS, endereço…)
+# ana:restricted yes
 # ana:category Pessoal/Cadastro trabalhista
 """Spec 073 (T-073-01, D2, D9). The personal data of the employee — confidential: the history masks every value, the SQL
 console does not see them, and only group "pessoal" runs this routine. A field left out keeps what is recorded; an

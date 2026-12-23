@@ -8608,19 +8608,12 @@ class TestDatabaseCostClasses(unittest.TestCase):
             self.skipTest("psql no contêiner indisponível")
 
     def test_l026_foreign_keys_have_usable_index(self):
-        with open(os.path.join(REPO, "tests", "fixtures", "fk_without_index.json"), encoding="utf-8") as f:
-            listed = json.load(f)["references"]
-        found = set(psql(
-            "SELECT c.conrelid::regclass::text || '.' || a.attname || ' -> ' || c.confrelid::regclass::text "
-            "FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1] "
-            "WHERE c.contype = 'f' AND cardinality(c.conkey) = 1 AND c.connamespace::regnamespace::text <> 'pg_catalog' "
-            "AND NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = c.conrelid AND i.indkey[0] = c.conkey[1] "
-            "  AND (i.indpred IS NULL OR pg_get_expr(i.indpred, i.indrelid) = '(' || quote_ident(a.attname) || ' IS NOT NULL)'))"
-        ).splitlines())
-        new = sorted(found - set(listed))
+        # L-099: the same query check-local runs on the throwaway database (scripts/fk_index_check.py), one copy.
+        sys.path.insert(0, os.path.join(REPO, "scripts"))
+        import fk_index_check
+        new, stale = fk_index_check.differences(psql(fk_index_check.QUERY).splitlines(), fk_index_check.listed())
         self.assertEqual(new, [], "chave estrangeira sem índice que a conferência possa usar: crie o índice na migração "
                                   "ou ponha a chave em tests/fixtures/fk_without_index.json com o motivo")
-        stale = sorted(set(listed) - found)
         self.assertEqual(stale, [], "já têm índice: tire de tests/fixtures/fk_without_index.json")
 
     # Spec 083 (D9, RF-083-08, CA-083-06): every function or trigger of the database that writes is listed in

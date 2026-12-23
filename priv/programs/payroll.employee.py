@@ -1,4 +1,5 @@
 # ana:description Ficha trabalhista: vínculo, condições com vigência, dados pessoais, dependentes e o que falta
+# ana:restricted yes
 # ana:exposed yes
 # ana:read_only yes
 # ana:command ficha

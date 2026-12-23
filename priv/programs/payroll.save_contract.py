@@ -1,4 +1,5 @@
 # ana:description Vínculo do colaborador e suas condições com vigência: cargo, CBO, jornada, salário, centro de custo
+# ana:restricted yes
 # ana:category Pessoal/Cadastro trabalhista
 """Spec 073 (T-073-01, RF-073-02, D1, D2). Without a bond, it creates one — category, registration and admission — with
 its first terms from the admission. With a bond, it records new terms from a date: the current ones end the day before
@@ -29,7 +30,7 @@ PARAMS = {
                     "choices": [["month", "Por mês"], ["day", "Por dia"], ["hour", "Por hora"], ["task", "Por tarefa"]]},
     "union_code": {"type": "str", "label": "sindicato (código da convenção)", "order": 12},
     "cost_center": {"type": "str", "label": "centro de custo", "order": 13},
-    "reason": {"type": "str", "required": True, "default": "Admissão", "label": "motivo (admissão, reajuste, promoção…)", "order": 14},
+    "reason": {"type": "str", "default": "Admissão", "label": "motivo (admissão, reajuste, promoção…)", "order": 14},
 }
 RESULT = {"keys": ["bond", "contract", "created_bond", "corrected", "closed"]}
 NEXT = [{"label": "Ficha trabalhista", "program": "payroll.employee", "open": True}]

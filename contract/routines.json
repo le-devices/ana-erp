@@ -6319,7 +6319,8 @@
   "headers": {
    "command": "ficha",
    "exposed": "yes",
-   "read_only": "yes"
+   "read_only": "yes",
+   "restricted": "yes"
   },
   "params": {
    "employee": {
@@ -6355,7 +6356,9 @@
    "PAYROLL_REGISTRATION_USED",
    "PAYROLL_TERMS_INCOMPLETE"
   ],
-  "headers": {},
+  "headers": {
+   "restricted": "yes"
+  },
   "params": {
    "admitted_on": {
     "required": false,
@@ -6390,7 +6393,7 @@
    },
    "reason": {
     "default": "Admissão",
-    "required": true,
+    "required": false,
     "type": "str"
    },
    "registration": {
@@ -6447,7 +6450,9 @@
    "INVALID_PARAMETER",
    "INVALID_TAX_ID"
   ],
-  "headers": {},
+  "headers": {
+   "restricted": "yes"
+  },
   "params": {
    "birth_date": {
     "required": true,
@@ -6489,7 +6494,7 @@
      "99"
     ],
     "default": "03",
-    "required": true,
+    "required": false,
     "type": "str"
    },
    "remove": {
@@ -6525,7 +6530,9 @@
    "INVALID_ADDRESS",
    "INVALID_NIS"
   ],
-  "headers": {},
+  "headers": {
+   "restricted": "yes"
+  },
   "params": {
    "birth_date": {
     "required": false,

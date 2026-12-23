@@ -292,7 +292,7 @@ load(C, R0, Header, Opts) ->
     _ = [fill(C, F) || #{fixes := Fs} <- Loaded, F <- Fs],
     _ = [setval(C, T) || T <- Tables],
     _ = [ok = sq(C, ["ALTER TABLE ", quote(N), " ENABLE TRIGGER USER"]) || N <- Names],
-    Check = verify(C, Loaded, Manifest, ByName),
+    Check = verify(C, Loaded, Manifest, ByName, Kept),
     Res = #{origin => maps:get(<<"origin">>, Header), copied_at => maps:get(<<"created_at">>, Header),
             tables => length(Loaded), rows => lists:sum([maps:get(rows, L) || L <- Loaded]),
             skipped => lists:sum([maps:get(skipped, L) || L <- Loaded]), mismatches => Check,
@@ -436,12 +436,14 @@ setval(C, #{name := T, serials := Serials}) ->
     [ok = sq(C, ["SELECT setval(", lit(Seq), ", GREATEST(COALESCE((SELECT max(", qi(Col), ") FROM ", quote(T), "), 0), 1), ",
                  "(SELECT max(", qi(Col), ") IS NOT NULL FROM ", quote(T), "))"]) || {Col, Seq} <- Serials].
 
-verify(C, Loaded, #{<<"tables">> := Expected}, ByName) ->
+%% The sums are of the whole table: a kept table also holds this instance's own rows (the users' parties, the payroll's
+%% employees, what they point at — L-093, L-098), so its sums are not the copy's.
+verify(C, Loaded, #{<<"tables">> := Expected}, ByName, Kept) ->
     Exp = maps:from_list([{T, X} || X = #{<<"table">> := T} <- Expected]),
     Counts = [#{table => T, expected => E, loaded => N + S}
               || #{table := T, rows := N, skipped := S, expected := E} <- Loaded, N + S =/= E],
     Sums = lists:append([sum_mismatch(C, T, maps:get(<<"sums">>, X, #{}), ByName)
-                         || {T, X} <- maps:to_list(Exp), T =/= <<"base.party">>, maps:is_key(T, ByName)]),
+                         || {T, X} <- maps:to_list(Exp), not lists:member(T, Kept), maps:is_key(T, ByName)]),
     Counts ++ Sums.
 
 sum_mismatch(_, _, Sums, _) when map_size(Sums) =:= 0 -> [];
@@ -553,13 +555,22 @@ unreferenced(C, Table) ->
                                              || [T, Col, Ref] <- Rows])]
     end.
 
-%% Business tables referenced by system tables: their referenced rows are kept and updated.
+%% Business tables referenced by tables outside the copy: their rows are kept and updated, not truncated. L-098: so
+%% are the business tables a kept table points at, transitively — a kept employee still points at its rate profile,
+%% and truncating the profiles would fail ("cannot truncate a table referenced in a foreign key constraint").
 kept_tables(C) ->
     {ok, #{rows := Rows}} = ana_db:query(C,
-        "SELECT DISTINCT tn.nspname || '.' || t.relname FROM pg_constraint c "
-        "JOIN pg_class f ON f.oid = c.conrelid JOIN pg_namespace fn ON fn.oid = f.relnamespace "
-        "JOIN pg_class t ON t.oid = c.confrelid JOIN pg_namespace tn ON tn.oid = t.relnamespace "
-        "WHERE c.contype = 'f' AND tn.nspname = ANY($1::text[]) AND NOT fn.nspname = ANY($1::text[])", [?SCHEMAS]),
+        "WITH RECURSIVE kept(oid) AS ("
+        "  SELECT c.confrelid FROM pg_constraint c "
+        "  JOIN pg_class f ON f.oid = c.conrelid JOIN pg_namespace fn ON fn.oid = f.relnamespace "
+        "  JOIN pg_class t ON t.oid = c.confrelid JOIN pg_namespace tn ON tn.oid = t.relnamespace "
+        "  WHERE c.contype = 'f' AND tn.nspname = ANY($1::text[]) AND NOT fn.nspname = ANY($1::text[]) "
+        "  UNION "
+        "  SELECT c.confrelid FROM pg_constraint c JOIN kept k ON k.oid = c.conrelid "
+        "  JOIN pg_class t ON t.oid = c.confrelid JOIN pg_namespace tn ON tn.oid = t.relnamespace "
+        "  WHERE c.contype = 'f' AND tn.nspname = ANY($1::text[])) "
+        "SELECT DISTINCT n.nspname || '.' || t.relname FROM kept k "
+        "JOIN pg_class t ON t.oid = k.oid JOIN pg_namespace n ON n.oid = t.relnamespace ORDER BY 1", [?SCHEMAS]),
     [N || [N] <- Rows].
 
 %% The rules a copy applies: the installation's own (mask_rule) over the coded columns.

@@ -7,7 +7,8 @@
 --     hours, salary, union, cost center) have validity: a raise is a new row from its date, never an edit — the
 --     database refuses overlaps and edits, and lets only the latest row be replaced (a correction);
 --   * salary, documents, address and dependents are confidential: no grant to ana_read (SQL console), the history masks
---     them, the cost center of the terms scopes who sees them (spec 009), and only group "pessoal" runs payroll.*;
+--     them, the cost center of the terms scopes who sees them (spec 009), and only group "pessoal" runs payroll.* (the
+--     routines are restricted by their header, `# ana:restricted yes` — L-097);
 --   * the categories and the code lists of the eSocial are data (P21): the minimal rows below let the bond exist now;
 --     the labor package of etapa 2 takes them over (column package).
 CREATE SCHEMA payroll;
@@ -145,6 +146,7 @@ CREATE TABLE payroll.bond (
     UNIQUE (id, employee_id),
     EXCLUDE USING gist (employee_id WITH =, daterange(admitted_on, ended_on, '[]') WITH &&)
 );
+CREATE INDEX bond_category_idx ON payroll.bond (category);
 COMMENT ON TABLE payroll.bond IS 'Vínculo do colaborador: categoria, matrícula, admissão e desligamento';
 
 -- The terms of the bond with validity (contract history). A change is a new row from its date.

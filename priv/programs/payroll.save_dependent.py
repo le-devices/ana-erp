@@ -1,4 +1,5 @@
 # ana:description Dependente do colaborador para a folha (IRRF, salário-família), com vigência
+# ana:restricted yes
 # ana:category Pessoal/Cadastro trabalhista
 """Spec 073 (T-073-01, D2, D9). A dependent counts for the IRRF and for the salário-família from a date, and stops
 counting at another (valid_to) — the history of who counted in which month stays for the calculation of that month.
@@ -14,7 +15,7 @@ PARAMS = {
     "name": {"type": "str", "required": True, "label": "nome", "order": 3},
     "tax_id": {"type": "str", "label": "CPF", "order": 4},
     "birth_date": {"type": "date", "required": True, "label": "data de nascimento", "order": 5},
-    "relation": {"type": "str", "required": True, "default": "03", "label": "parentesco (código do eSocial)", "order": 6,
+    "relation": {"type": "str", "default": "03", "label": "parentesco (código do eSocial)", "order": 6,
                  "choices": [["01", "Cônjuge"], ["02", "Companheiro(a)"], ["03", "Filho(a) ou enteado(a)"],
                              ["04", "Filho(a) ou enteado(a) universitário(a), até 24 anos"], ["06", "Irmão(ã), neto(a) ou bisneto(a) sob guarda"],
                              ["09", "Pais, avós e bisavós"], ["10", "Menor pobre sob guarda judicial"],

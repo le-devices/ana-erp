@@ -109,8 +109,11 @@ accept(Name, Overwrite, User = #{username := Who}) ->
                                            "(a versão atual fica no histórico)"/utf8>>}};
                 false ->
                     Meta = ana_seeds:metadata(SeedSource),
+                    %% L-097: an update that restricts the routine restricts it here too; one that does not keeps
+                    %% what the installation chose (null = unchanged).
                     Fields = #{<<"source">> => SeedSource, <<"comment">> => ?COMMENT, <<"base_version">> => V,
-                               <<"description">> => maps:get(<<"description">>, Meta, null)},
+                               <<"description">> => maps:get(<<"description">>, Meta, null),
+                               <<"restricted">> => case ana_seeds:restricted(Meta) of true -> true; false -> null end},
                     case ana_program:save(Name, Fields, User) of
                         {ok, R} ->
                             {ok, _} = ana_db:exec("UPDATE ana_system.program SET seed_hash = $2 WHERE name = $1",
