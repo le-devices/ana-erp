@@ -8608,19 +8608,12 @@ class TestDatabaseCostClasses(unittest.TestCase):
             self.skipTest("psql no contêiner indisponível")
 
     def test_l026_foreign_keys_have_usable_index(self):
-        with open(os.path.join(REPO, "tests", "fixtures", "fk_without_index.json"), encoding="utf-8") as f:
-            listed = json.load(f)["references"]
-        found = set(psql(
-            "SELECT c.conrelid::regclass::text || '.' || a.attname || ' -> ' || c.confrelid::regclass::text "
-            "FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1] "
-            "WHERE c.contype = 'f' AND cardinality(c.conkey) = 1 AND c.connamespace::regnamespace::text <> 'pg_catalog' "
-            "AND NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = c.conrelid AND i.indkey[0] = c.conkey[1] "
-            "  AND (i.indpred IS NULL OR pg_get_expr(i.indpred, i.indrelid) = '(' || quote_ident(a.attname) || ' IS NOT NULL)'))"
-        ).splitlines())
-        new = sorted(found - set(listed))
+        # L-099: the same query check-local runs on the throwaway database (scripts/fk_index_check.py), one copy.
+        sys.path.insert(0, os.path.join(REPO, "scripts"))
+        import fk_index_check
+        new, stale = fk_index_check.differences(psql(fk_index_check.QUERY).splitlines(), fk_index_check.listed())
         self.assertEqual(new, [], "chave estrangeira sem índice que a conferência possa usar: crie o índice na migração "
                                   "ou ponha a chave em tests/fixtures/fk_without_index.json com o motivo")
-        stale = sorted(set(listed) - found)
         self.assertEqual(stale, [], "já têm índice: tire de tests/fixtures/fk_without_index.json")
 
     # Spec 083 (D9, RF-083-08, CA-083-06): every function or trigger of the database that writes is listed in
@@ -16405,3 +16398,164 @@ class TestGovernmentChannel(Base):
         self.assertEqual(r["delivered"], 1, r)
         self.assertEqual(psql(f"SELECT status || '|' || how || '|' || outcome FROM bpm.task WHERE id = {task}"),
                          "done|auto|delivered")
+
+
+def nis(base10):
+    """A NIS (PIS/PASEP/NIT) with its check digit (weights 3,2,9,8,7,6,5,4,3,2; 10 and 11 give 0)."""
+    d = 11 - sum(int(c) * w for c, w in zip(base10, (3, 2, 9, 8, 7, 6, 5, 4, 3, 2))) % 11
+    return base10 + str(0 if d >= 10 else d)
+
+
+class TestPayrollPeople(Base):
+    """Spec 073 fase 1, etapa 1 (T-073-01, RF-073-02, D1, D2; part of RF-073-09 and CA-073-05): the person behind the
+    payroll — personal data, dependents, the bond and its terms with validity — and the salary seen only by Pessoal."""
+
+    def ok(self, program, token=None, **params):
+        s, r, _ = self.run_program(program, params, token=token)
+        self.assertEqual(s, 200, r)
+        self.assertNotIn("error", r, r)
+        return r["result"]
+
+    def err(self, program, token=None, **params):
+        s, r, _ = self.run_program(program, params, token=token)
+        self.assertIn("error", r, (s, r))
+        return r["error"]
+
+    def employee(self, n):
+        return self.ok("projects.save_employee", name=f"Pessoa Folha {n} {SUFFIX}", profile="HW", hourly_cost="50",
+                       tax_id=fresh_cpf())["id"]
+
+    PERSON = {"birth_date": "1990-04-12", "sex": "F", "race": "3", "marital": "1", "education": "09",
+              "street": "Rua das Placas", "number": "100", "district": "Centro", "city": "3550308",
+              "city_name": "São Paulo", "state": "sp", "zip": "01001-000"}
+
+    def test_t_073_01_the_bond_keeps_its_terms_with_validity(self):
+        emp = self.employee(1)
+        bond = {"employee": emp, "category": "101", "registration": f"M{SUFFIX}1", "admitted_on": "2026-01-05",
+                "role": "Engenheira de hardware", "cbo": "2143-05", "weekly_hours": "40", "salary": "6000"}
+        # The category asks for the personal data first, and says which.
+        e = self.err("payroll.save_contract", **bond)
+        self.assertEqual(e["code"], "PAYROLL_PERSON_INCOMPLETE", e)
+        self.assertIn("data de nascimento", e["data"]["missing"])
+        self.assertIn("endereço", e["data"]["missing"])
+        good = nis(f"2{SUFFIX[-6:]}013")
+        bad = good[:-1] + str((int(good[-1]) + 1) % 10)      # L-101: the wrong digit comes from the right one, never typed
+        self.assertEqual(self.err("payroll.save_person", employee=emp, nis=bad)["code"], "INVALID_NIS")
+        self.assertEqual(self.err("payroll.save_person", employee=emp, zip="123")["code"], "INVALID_ADDRESS")
+        r = self.ok("payroll.save_person", employee=emp, nis=nis(f"1{SUFFIX[-6:]}012"), **self.PERSON)
+        self.assertEqual((r["created"], r["missing"]), (True, []))
+        # A field left out keeps what is recorded; an empty text clears it.
+        self.ok("payroll.save_person", employee=emp, phone="11 99999-0000")
+        self.assertEqual(psql(f"SELECT sex || '|' || (address->>'zip') || '|' || (address->>'state') || '|' || phone "
+                              f"FROM payroll.person WHERE employee_id = {emp}"), "F|01001000|SP|11 99999-0000")
+        self.ok("payroll.save_person", employee=emp, phone="")
+        self.assertEqual(psql(f"SELECT phone IS NULL FROM payroll.person WHERE employee_id = {emp}"), "t")
+        # A CLT bond asks for the CBO and the hours.
+        e = self.err("payroll.save_contract", **{**bond, "cbo": None})
+        self.assertEqual((e["code"], e["data"]["missing"]), ("PAYROLL_TERMS_INCOMPLETE", ["CBO"]), e)
+        r = self.ok("payroll.save_contract", **bond)
+        self.assertEqual((r["created_bond"], r["corrected"], r["closed"]), (True, False, None), r)
+        b, first = r["bond"], r["contract"]
+        self.assertEqual(psql(f"SELECT cbo || '|' || valid_from || '|' || reason FROM payroll.contract WHERE id = {first}"),
+                         "214305|2026-01-05|Admissão")
+        # A raise is new terms from its date: the current ones end the day before and stay as history.
+        r = self.ok("payroll.save_contract", employee=emp, bond=b, valid_from="2026-03-01", role="Engenheira de hardware",
+                    cbo="214305", weekly_hours="40", salary="6500", reason="Reajuste")
+        self.assertEqual(r["closed"], first, r)
+        self.assertEqual(psql(f"SELECT valid_to FROM payroll.contract WHERE id = {first}"), "2026-02-28")
+        # The same date again corrects the latest terms; a date before them is refused.
+        r = self.ok("payroll.save_contract", employee=emp, bond=b, valid_from="2026-03-01", role="Engenheira de hardware sênior",
+                    cbo="214305", weekly_hours="40", salary="6600", reason="Promoção")
+        self.assertEqual((r["corrected"], r["closed"]), (True, None), r)
+        e = self.err("payroll.save_contract", employee=emp, bond=b, valid_from="2026-02-01", role="x y", cbo="214305",
+                     weekly_hours="40", salary="1", reason="Antes")
+        self.assertEqual(e["code"], "PAYROLL_CONTRACT_PAST", e)
+        self.assertEqual(self.err("payroll.save_contract", employee=emp, bond=b, category="723", valid_from="2026-04-01",
+                                  role="Sócia", salary="1", reason="Troca")["code"], "PAYROLL_CATEGORY_CHANGE")
+        self.assertEqual(self.err("payroll.save_contract", **{**bond, "registration": f"M{SUFFIX}2",
+                                                               "admitted_on": "2026-06-01"})["code"], "PAYROLL_BOND_OPEN")
+        self.assertEqual(self.err("payroll.save_contract", **{**bond, "employee": self.employee(2)})["code"],
+                         "PAYROLL_PERSON_INCOMPLETE")                       # the other person has no personal data yet
+        # The database keeps the history by itself: no edit, no removal of past terms, no overlap.
+        for sql in (f"UPDATE payroll.contract SET salary = 1 WHERE id = {first}",
+                    f"DELETE FROM payroll.contract WHERE id = {first}"):
+            with self.assertRaises(RuntimeError) as cm:
+                psql(sql)
+            self.assertIn("PAYROLL_CONTRACT_KEEP", str(cm.exception))
+        with self.assertRaises(RuntimeError) as cm:
+            psql(f"INSERT INTO payroll.contract (bond_id, employee_id, valid_from, role, salary, reason, created_by) "
+                 f"VALUES ({b}, {emp}, '2026-02-10', 'Sobreposta', 1, 'teste', 'teste')")
+        self.assertIn("exclusion constraint", str(cm.exception))
+        # The record: the bond with the history of its terms, nothing missing.
+        f = self.ok("payroll.employee", employee=emp)
+        self.assertEqual(f["missing"], [])
+        self.assertEqual([(t["valid_from"], t["valid_to"], t["salary"], t["reason"]) for t in f["bonds"][0]["terms"]],
+                         [("2026-03-01", None, "6600.00", "Promoção"), ("2026-01-05", "2026-02-28", "6000.00", "Admissão")])
+        self.assertIn(emp, [i["employee"] for i in self.ok("payroll.employee")["items"]])
+        # The history of the employee records each change with the confidential values masked.
+        self.assertEqual(psql(f"SELECT DISTINCT changes->>'salary' FROM master.change_log WHERE entity = 'employee' "
+                              f"AND row_key = '{emp}' AND table_name = 'payroll.contract' AND changes ? 'salary'"),
+                         '["***", "***"]')
+        self.assertEqual(psql(f"SELECT changes->>'nis' FROM master.change_log WHERE entity = 'employee' AND row_key = '{emp}' "
+                              f"AND table_name = 'payroll.person' AND op = 'insert'"), '["***", "***"]')
+        self.assertFalse(has_value("6600", psql(f"SELECT string_agg(changes::text, ' ') FROM master.change_log "
+                                                f"WHERE row_key = '{emp}' AND entity = 'employee'")))
+
+    def test_t_073_01_dependents_count_from_a_date_to_another(self):
+        emp = self.employee(3)
+        child = {"employee": emp, "name": "Filha Folha", "birth_date": "2018-05-20", "relation": "03",
+                 "income_tax": True, "family_allowance": True, "valid_from": "2026-01-01"}
+        self.assertEqual(self.err("payroll.save_dependent", **child)["code"], "INVALID_PARAMETER")   # the IRRF asks the CPF
+        doc = fresh_cpf()
+        self.assertEqual(self.err("payroll.save_dependent", **{**child, "tax_id": "111.111.111-11"})["code"], "INVALID_TAX_ID")
+        d = self.ok("payroll.save_dependent", **{**child, "tax_id": doc.replace(".", "").replace("-", "")})
+        self.assertEqual(psql(f"SELECT tax_id FROM payroll.dependent WHERE id = {d['id']}"), doc)       # formatted
+        self.assertEqual(self.err("payroll.save_dependent", **{**child, "name": "Outro", "tax_id": doc})["code"], "DUPLICATE_TAX_ID")
+        self.assertEqual(self.err("payroll.save_dependent", **{**child, "relation": "05", "tax_id": doc})["code"],
+                         "INVALID_PARAMETER")                                                  # not a code of the eSocial
+        # Stops counting at a date; the record shows the CPF masked.
+        self.ok("payroll.save_dependent", **{**child, "id": d["id"], "tax_id": doc, "valid_to": "2026-12-31"})
+        f = self.ok("payroll.employee", employee=emp)
+        self.assertEqual([(x["name"], x["income_tax"], x["valid_to"]) for x in f["dependents"]],
+                         [("Filha Folha", True, "2026-12-31")])
+        self.assertEqual(f["missing"], ["vínculo (categoria, matrícula e admissão)"])
+        mistake = self.ok("payroll.save_dependent", employee=emp, name="Cadastro errado", birth_date="2000-01-01", relation="99")
+        r = self.ok("payroll.save_dependent", employee=emp, id=mistake["id"], name="x", birth_date="2000-01-01", remove=True)
+        self.assertTrue(r["removed"])
+        self.assertEqual(pcount("payroll.dependent", f"employee_id = {emp}"), 1)
+
+    def test_ca_073_05_only_pessoal_sees_the_salary(self):
+        """Part of CA-073-05 (etapa 1): a seller without Pessoal does not open the payroll's record; the SQL console does
+        not read the salary; a Pessoal group limited to cost centers sees only the terms of its centers."""
+        a, b = f"PA{SUFFIX}", f"PB{SUFFIX}"
+        self.ok("finance.save_cost_center", code=a, name="Pessoal filial A (teste)")
+        self.ok("finance.save_cost_center", code=b, name="Pessoal filial B (teste)")
+        people = {}
+        for n, cc, pay in ((4, a, "7111.11"), (5, b, "8222.22")):
+            emp = self.employee(n)
+            self.ok("payroll.save_person", employee=emp, birth_date="1985-01-01")
+            self.ok("payroll.save_contract", employee=emp, category="723", registration=f"S{SUFFIX}{n}",
+                    admitted_on="2026-01-01", role="Sócio administrador", salary=pay, cost_center=cc, reason="Pró-labore")
+            people[cc] = (emp, pay)
+        _, seller = new_user("user")
+        s, r, _ = self.run_program("payroll.employee", {"employee": people[a][0]}, token=seller)
+        self.assertTrue(s == 403 or "error" in (r or {}), (s, r))
+        self.assertFalse(has_value("7111.11", json.dumps(r)) or has_value("7.111,11", json.dumps(r, ensure_ascii=False)))
+        # The SQL console (ana_read) reads the categories, never the salary nor the personal data.
+        s, c, _ = http("POST", "/api/sql", {"sql": "SELECT salary FROM payroll.contract LIMIT 1"}, self.token)
+        self.assertNotEqual(s, 200, c)
+        s, c, _ = http("POST", "/api/sql", {"sql": "SELECT nis FROM payroll.person LIMIT 1"}, self.token)
+        self.assertNotEqual(s, 200, c)
+        self.assertGreaterEqual(self.count("payroll.category"), 5)
+        g = f"pes{SUFFIX}".lower()
+        s, c, _ = http("PUT", f"/api/admin/groups/{g}", {"description": "pessoal da filial A (teste)",
+                                                       "program_patterns": ["payroll.*"], "data_cost_centers": [a]}, self.token)
+        self.assertEqual(s, 200, c)
+        try:
+            _, hr = new_user("user", groups=(g,))
+            mine = self.ok("payroll.employee", token=hr, employee=people[a][0])
+            self.assertEqual([t["salary"] for t in mine["bonds"][0]["terms"]], [people[a][1]])
+            other = self.ok("payroll.employee", token=hr, employee=people[b][0])
+            self.assertEqual(other["bonds"][0]["terms"], [])                       # the other center's salary is hidden
+        finally:
+            http("DELETE", f"/api/admin/groups/{g}", token=self.token)

@@ -44,9 +44,10 @@ Simples só com sócios. O teste cobre as duas pontas: a folha CLT recusada sem 
 
 - **Colaborador continua sendo `projects.employee`** (D2). Nada é cadastrado duas vezes: apontamentos, ausências,
   agenda de campo e acesso continuam ligados ao mesmo `id`.
-- **`projects.employee.party_id` → `base.party`.** O título a pagar do líquido exige um participante, e a conta
-  bancária já mora em `base.party_bank`, com as colunas sigilosas mascaradas. `base.party.kind` ganha o valor
-  `person`. A regra passa a aceitar mais um valor e os valores antigos continuam válidos (P23, spec 085).
+- **O participante do colaborador fica para a etapa 6.** O título a pagar do líquido exige um participante
+  (`base.party`), e a conta bancária mora em `base.party_bank`. Pôr "colaborador" como tipo de participante agora
+  faria os colaboradores aparecerem em "Clientes e fornecedores" e na busca de quem não é de Pessoal. A etapa 6
+  decide como o título chega à pessoa sem expô-la, quando os títulos nascem.
 - **`payroll.person`** (1:1 com o colaborador): nascimento, documentos (NIS, CTPS, RG), endereço, escolaridade e os
   outros campos que o S-2200 pede. Quais campos cada categoria exige é dado da categoria.
 - **`payroll.dependent`**: nome, CPF, nascimento, parentesco (tabela do eSocial), se conta para IRRF e para
@@ -130,15 +131,21 @@ padrão, para que nada do motor de impostos mude (P23):
 ## Fase 1 em etapas (uma PR cada)
 
 ### Etapa 1 — Pessoa, vínculo e contrato com vigência (T-073-01, RF-073-02, parte da RF-073-09)
-- **Banco:** migração do esquema `payroll`: `person`, `dependent` e `contract`; `party_id` em `projects.employee`;
-  `person` em `base.party.kind`.
-- **Gravação:** `payroll.save_contract` grava o contrato. Uma linha nova a partir da data fecha a anterior na
-  véspera. Os dependentes e os dados pessoais entram pelas abas do cadastro de colaborador (`master.entities`).
+- **Banco:** migração 124, esquema `payroll`: `code` (listas do eSocial), `category`, `person`, `dependent`,
+  `bond` (vínculo) e `contract` (condições com vigência). As categorias 101, 103, 701, 723 e 901 nascem com o mínimo;
+  o pacote da etapa 2 as assume.
+- **Gravação:** `payroll.save_contract` cria o vínculo com as primeiras condições ou grava condições novas a partir
+  da data: a anterior termina na véspera; a mesma data corrige a última; data anterior à última é recusada. O banco
+  só deixa mudar o fim de uma linha e só deixa apagar a última (a correção). Os dados pessoais
+  (`payroll.save_person`) e os dependentes (`payroll.save_dependent`) ficam em rotinas do grupo `pessoal`, não nas
+  abas do cadastro de colaborador: o cadastro é visto por qualquer usuário, e esses dados são sigilosos.
+- **Ficha:** `payroll.employee` mostra os colaboradores com o vínculo atual ou a ficha de um: o que falta para a
+  folha primeiro, o vínculo com o histórico das condições, os dados pessoais e os dependentes (CPF mascarado).
 - **O sigilo nasce aqui:**
-  - salário, dependentes, documentos e conta ficam fora de `ana_read` por coluna;
-  - têm classificação "sigiloso" ou "pessoal" (spec 068);
-  - o histórico mascara (`master.log_changes`);
-  - só o grupo `pessoal` e o próprio colaborador leem.
+  - as tabelas de pessoa, dependentes, vínculo e condições ficam fora de `ana_read` (console SQL);
+  - o histórico do colaborador registra cada mudança e mascara os valores sigilosos (`master.log_changes`);
+  - só o grupo `pessoal` roda `payroll.*`; o próprio colaborador ganha as suas rotinas na etapa 12;
+  - um grupo de Pessoal limitado a centros de custo vê só as condições (o salário) dos seus centros (spec 009).
 - **Teste:**
   - o contrato com vigência, sem sobreposição;
   - o reajuste vira uma linha nova;
@@ -190,6 +197,8 @@ padrão, para que nada do motor de impostos mude (P23):
 
 ### Etapa 6 — Saídas do fechamento (T-073-10 parte, T-073-11, CA-073-01)
 Na mesma transação do fechamento (P17):
+- **Participante do colaborador** para o título do líquido e a conta de pagamento, sem pô-lo nas listas de clientes e
+  fornecedores (decisão adiada da etapa 1).
 - **Lançamentos contábeis** por centro de custo e projeto, nas contas padrão (`payroll` 5.5.1,
   `owner_compensation` 5.5.2; encargos e provisões ganham chaves novas).
 - **Títulos a pagar** do líquido de cada pessoa e das guias (INSS e IRRF pela DCTFWeb, FGTS), com o vencimento

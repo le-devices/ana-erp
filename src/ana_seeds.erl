@@ -11,9 +11,11 @@
 %%   # ana:role user|developer|admin
 %%   # ana:portal yes          (external portal accounts may run it, spec 016)
 %%   # ana:public yes          (anonymous browsers with a publishable key may call it, spec 010)
+%%   # ana:restricted yes      (only users in a group whose patterns cover it, spec 011; L-097: without it, a group's
+%%                              patterns restrict nothing — confidential routines such as the payroll's declare it)
 %% Only creates what does not exist: never overwrites studio changes.
 -module(ana_seeds).
--export([apply/0, files/0, metadata/1, reserved/1]).
+-export([apply/0, files/0, metadata/1, reserved/1, restricted/1]).
 
 
 apply() ->
@@ -143,6 +145,7 @@ seed(File) ->
                        <<"in_menu">> => maps:get(<<"menu">>, Meta, <<"yes">>) =/= <<"no">>,
                        <<"portal">> => maps:get(<<"portal">>, Meta, <<"no">>) =:= <<"yes">>,
                        <<"public">> => maps:get(<<"public">>, Meta, <<"no">>) =:= <<"yes">>,
+                       <<"restricted">> => restricted(Meta),
                        <<"comment">> => <<"seed">>},
             case ana_program:save(Name, Fields, ana_task:system_user()) of
                 {ok, _} ->
@@ -162,6 +165,10 @@ seed(File) ->
             end;
         _ -> exists
     end.
+
+%% L-097: the header restricts the routine to the groups that cover it; anything but "yes" leaves it open.
+-spec restricted(map()) -> boolean().
+restricted(Meta) -> maps:get(<<"restricted">>, Meta, <<"no">>) =:= <<"yes">>.
 
 metadata(Source) ->
     Lines = binary:split(Source, <<"\n">>, [global]),

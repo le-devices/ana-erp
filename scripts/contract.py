@@ -33,7 +33,7 @@ DB_SURFACES = ("schema",)
 # The program headers that are contract (D1.2): who may run it and how it is called. Description, category, menu,
 # confirmation text and indicator are how the screens show it (not contract, D1). A header the core reads that is in
 # neither list fails the inventory: someone has to decide.
-CONTRACT_HEADERS = ("kind", "exposed", "portal", "public", "role", "command", "read_only")
+CONTRACT_HEADERS = ("kind", "exposed", "portal", "public", "role", "command", "read_only", "restricted")
 SCREEN_HEADERS = ("description", "category", "menu", "confirm", "indicator")
 # What a parameter promises (D3): its type, whether it is required, its default, the values and limits it accepts.
 PARAM_KEYS = ("type", "required", "default", "choices", "min", "max", "min_length", "max_length", "pattern")
