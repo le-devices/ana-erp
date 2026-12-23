@@ -24,6 +24,7 @@ import re
 from decimal import Decimal, ROUND_HALF_UP
 
 from ana_lib.fiscal import nfse_layout as layout
+from ana_lib.util.format import money
 
 ORIGINS = {"project_invoice": "fatura de projeto", "field_invoice": "fatura de OS", "sales_invoice": "fatura de venda"}
 CENT = Decimal("0.01")
@@ -173,6 +174,17 @@ def taxes_of(result, layout_codes):
     return {k: v for k, v in facts.items() if not (isinstance(v, Decimal) and v == 0 and not k.endswith(".rate"))}
 
 
+def rules_of(result, layout_codes):
+    """The engine's rules behind each tax of the note, by layout code: {"iss": ["ISS — engenharia em SP"]} — the
+    explanation the preview shows beside each value (spec 049: every value says which rule made it)."""
+    out = {}
+    for e in (result or {}).get("explanation") or []:
+        code = layout_codes.get(e.get("tax"))
+        if code and e.get("rule") and e["rule"] not in out.setdefault(code, []):
+            out[code].append(e["rule"])
+    return out
+
+
 # --------------------------------------------------------------------------- database
 
 def _origin(kind, key):
@@ -318,7 +330,8 @@ def gather(kind, key, series=None, number=None):
     if series and number:
         facts["id"] = dps_id(series["municipality"], issuer, series["series"], number)
     ctx = {"kind": kind, "key": key, "party_id": h["party_id"], "where": where, "conflict": conflict,
-           "foreign": bool(party and party["country"] != "BR"), "calculated": doc is not None}
+           "foreign": bool(party and party["country"] != "BR"), "calculated": doc is not None,
+           "rules": rules_of(result, layout_codes)}
     return facts, ctx
 
 
@@ -366,14 +379,52 @@ def check(kind, key, series=None, number=None):
             p["action"] = _action(p, ctx)
             unique.append(p)
     return {"ready": not unique, "pending": unique, "facts": facts, "xml": xml, "id": facts.get("id"),
-            "origin": {"kind": ctx["kind"], "key": ctx["key"]}, "calculated": ctx["calculated"]}
+            "origin": {"kind": ctx["kind"], "key": ctx["key"]}, "calculated": ctx["calculated"], "rules": ctx["rules"]}
+
+
+def refuse_pending(kind, c):
+    """FISCAL_PENDING with every pendência (and where to fix it) in the detail, when check() found any."""
+    if not c["ready"]:
+        raise ana.Error("FISCAL_PENDING", f"{ORIGINS[kind]} {c['origin']['key']}: " + "; ".join(p["text"] for p in c["pending"]),
+                        {"pending": [{k: p[k] for k in ("fact", "problem", "text", "action")} for p in c["pending"]]})
 
 
 def build(kind, key, series, number):
     """The DPS to send: {id, xml, facts}. Refuses with FISCAL_PENDING (the list in the detail) while something is
     missing — before the caller reserves a number, it runs check()."""
     c = check(kind, key, series, number)
-    if not c["ready"]:
-        raise ana.Error("FISCAL_PENDING", f"{ORIGINS[kind]} {c['origin']['key']}: " + "; ".join(p["text"] for p in c["pending"]),
-                        {"pending": [{k: p[k] for k in ("fact", "problem", "text", "action")} for p in c["pending"]]})
+    refuse_pending(kind, c)
     return {"id": c["id"], "xml": c["xml"], "facts": c["facts"]}
+
+
+# --------------------------------------------------------------------------- what the person sees
+
+_SHOW = [("Prestador", "issuer.document"), ("Inscrição municipal", "issuer.municipal_registration"),
+         ("Tomador", "taker.name"), ("CNPJ/CPF do tomador", "taker.document"), ("E-mail do tomador", "taker.email"),
+         ("Código de tributação nacional", "service.national_code"), ("NBS", "service.nbs"),
+         ("Serviço", "service.description"), ("Valor do serviço", "amount.services"), ("Competência", "competence"),
+         ("Número", "number")]
+_WHERE = {"company": "Administração → Empresa", "none": "na própria fatura"}
+_TAX_FIELD = {"rate": "alíquota", "amount": "valor", "withheld": "retido"}
+
+
+def show(c, title):
+    """The note as it goes (spec 059, RF-059-11): the DPS's facts, each tax with the engine's rule that made it, and
+    the pendências with the action that fixes each one. Used by the preview (the rehearsal of invoicing), by the real
+    invoicing and by fiscal.dps_check — one way of showing the note everywhere."""
+    f = c["facts"]
+    rows = [{"campo": label, "valor": money(f[k]) if k == "amount.services" and f.get(k) is not None
+             else (str(f[k]) if f.get(k) not in (None, "") else "—"), "por quê": ""} for label, k in _SHOW]
+    for k in sorted(k for k in f if k.startswith("tax.") and k.count(".") == 2 and not k.endswith(".is_withheld")):
+        _, code, field = k.split(".")
+        rows.append({"campo": f"{code.upper()} — {_TAX_FIELD[field]}",
+                     "valor": f"{(f[k] * 100).quantize(Decimal('0.01'))}%".replace(".", ",") if field == "rate" else money(f[k]),
+                     "por quê": "; ".join(c.get("rules", {}).get(code) or []) or "—"})
+    ana.table(rows, title=title + ("" if c["ready"] else " — com pendências"))
+    if not c["calculated"]:
+        ana.log("sem cálculo de impostos gravado para o serviço desta fatura: a nota sai sem ISS e sem retenções")
+    if c["pending"]:
+        ana.table([{"pendência": p["text"],
+                    "onde corrigir": p["action"]["label"] if p.get("action") else _WHERE.get(p["fix"], "—"),
+                    **({"_actions": [p["action"]]} if p.get("action") else {})}
+                   for p in c["pending"]], title="O que falta antes de emitir")

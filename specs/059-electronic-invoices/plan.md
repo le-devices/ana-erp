@@ -216,6 +216,30 @@ fatura e o painel mínimo.
     fecham com a nova entrega.
   - O e-mail é conferido na fila de saída; o envio pelo SMTP é coberto pela spec 044.
 
+**Feito, etapa 5b (22/12/2026): prévia na fatura e painel mínimo.**
+- **Prévia.** É o ensaio da fatura (spec 056): ensaiar o faturamento roda os mesmos passos da emissão, desfaz tudo e
+  mostra "Vai sair assim".
+  - Mostra o tomador, o serviço, os códigos, o valor, o número que a nota teria e cada imposto com a regra do motor
+    que o produziu (`fiscal.nfse.rules_of`, lida da explicação do cálculo gravado).
+  - Uma pendência no ensaio é a mesma recusa do faturamento, com onde corrigir.
+  - O faturamento de verdade mostra a mesma tabela da nota enviada.
+  - A exibição mora numa função só (`fiscal.nfse.show`), usada também por `fiscal.dps_check`.
+- **Painel "Notas" mínimo (`fiscal.notes`).**
+  - Uma linha por nota do período, com a situação no órgão e a da comunicação lado a lado, a última em termos de
+    negócio.
+  - Mostra também a entrega ao cliente e, na rejeitada, o motivo.
+  - O que pede ação vem primeiro: a rejeitada com "Conferir" e "Reenviar"; a entrega que falhou de vez com
+    "Entregar de novo".
+  - Contadores do período e filtros: situação, "só as que pedem ação", tomador e número. O filtro é parâmetro de uma
+    consulta fixa.
+  - A linha abre a nota com a linha do tempo, que também ganhou as ações.
+- **Fica para a fase 3:** lote, assistente, filtros pelas partes da chave, painel por estabelecimento e reenvio do
+  e-mail.
+- **Teste (bateria, T-059-04 e T-059-13).**
+  - O ensaio mostra a nota, não deixa nota, número nem transmissão, e recusa a pendência.
+  - O faturamento mostra a nota enviada.
+  - O painel põe a rejeitada em "pedem ação" com as ações; reenviada, autorizada e entregue, ela sai de lá.
+
 ## Desempenho e escrita (RNF-059-01, RNF-059-03, spec 063)
 
 | Operação | Meta | Medida em |

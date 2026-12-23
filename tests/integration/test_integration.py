@@ -16183,6 +16183,82 @@ class TestGovernmentChannel(Base):
         finally:
             undo()
 
+    # ------------------------------------------------------------ spec 059 etapa 5b: preview and minimal panel (D11)
+    @staticmethod
+    def tables_of(c):
+        return {e["data"]["title"]: e["data"] for e in c.get("events", []) if e.get("type") == "output" and e.get("kind") == "table"}
+
+    def test_t_059_04_the_rehearsal_of_invoicing_is_the_preview_of_the_note(self):
+        sr, undo = self.emitting()
+        try:
+            code = f"PRV{SUFFIX}"
+            customer, doc = self.emission_project(code, f"Tomador prévia {SUFFIX}")
+            transmissions = psql("SELECT count(*) FROM gov.transmission")
+            # RF-059-11: rehearsing the invoicing shows the note as it would go — and nothing stays.
+            s, c, _ = self.run_program("projects.invoice_project", {"project": code}, rehearse=True)
+            self.assertEqual(s, 200, c)
+            self.assertNotIn("error", c, c)
+            t = self.tables_of(c)
+            title = next((k for k in t if k.startswith("Vai sair assim: NFS-e")), None)
+            self.assertIsNotNone(title, list(t))
+            self.assertIn("ensaio", title)
+            rows = {r[0]: dict(zip(t[title]["columns"], r)) for r in t[title]["rows"]}
+            self.assertEqual(rows["Tomador"]["valor"], f"Tomador prévia {SUFFIX}")
+            self.assertEqual(rows["Número"]["valor"], str(sr["next_number"]))
+            self.assertEqual(rows["Código de tributação nacional"]["valor"], "010101")
+            for k, r in rows.items():               # every tax says which rule of the engine made it
+                if " — " in k:
+                    self.assertNotEqual(r["por quê"], "—", r)
+            self.assertEqual(pcount("fiscal.document", f"origin_kind = 'project_invoice' AND party_id = {customer}"), 0)
+            self.assertEqual(int(psql(f"SELECT next_number FROM fiscal.series WHERE id = {sr['id']}")), int(sr["next_number"]))
+            self.assertEqual(psql("SELECT count(*) FROM gov.transmission"), transmissions)
+            # A pendência in the rehearsal is the same refusal the invoicing would give, with where to fix it.
+            self.ok("base.save_party", id=customer, name=f"Tomador prévia {SUFFIX}")              # without the CNPJ
+            s, c, _ = self.run_program("projects.invoice_project", {"project": code}, rehearse=True)
+            self.assertEqual(c["error"]["code"], "FISCAL_PENDING", c)
+            self.assertIn("taker.document", {p["fact"] for p in c["error"]["data"]["pending"]}, c)
+            # The invoicing itself shows the note it sent.
+            self.ok("base.save_party", id=customer, name=f"Tomador prévia {SUFFIX}", tax_id=doc)
+            s, c, _ = self.run_program("projects.invoice_project", {"project": code})
+            self.assertEqual(s, 200, c)
+            n = c["result"]["fiscal"]["number"]
+            self.assertIn(f"NFS-e {n} da fatura de projeto {c['result']['number']} enviada ao órgão", self.tables_of(c))
+            self.wait(c["result"]["fiscal"]["transmission"])
+        finally:
+            undo()
+
+    def test_t_059_13_the_minimal_panel_puts_what_needs_a_person_first(self):
+        sr, undo = self.emitting()
+        try:
+            code = f"PNL{SUFFIX}"
+            customer, doc = self.emission_project(code, f"Tomador SIM:rejeitar painel {SUFFIX}")
+            inv = self.ok("projects.invoice_project", project=code)
+            f = inv["fiscal"]
+            self.assertEqual(self.wait(f["transmission"])["status"], "rejected")
+            s, c, _ = self.run_program("fiscal.notes", {"show": "attention", "customer": customer})
+            self.assertEqual(s, 200, c)
+            r = c["result"]
+            self.assertEqual([(i["number"], i["status"], i["transport"]) for i in r["items"]],
+                             [(f["number"], "rejected", "rejected")], r)
+            self.assertEqual(r["items"][0]["actions"], ["Conferir", "Reenviar"])
+            self.assertEqual(r["counts"]["rejected"], 1)
+            rows = self.tables_of(c)["Notas"]
+            line = dict(zip(rows["columns"], rows["rows"][0]))
+            self.assertEqual((line["no órgão"], line["comunicação"]), ("rejeitada (SIM225)", "respondida"), line)
+            self.assertIn("Rejeição simulada", line["motivo"])
+            # Sent again by the panel's action: it leaves "attention"; authorized and delivered, the panel says so.
+            self.ok("base.save_party", id=customer, name=f"Tomador corrigido painel {SUFFIX}", tax_id=doc)
+            again = self.ok("fiscal.resend", document=f["document"])
+            self.assertEqual(self.wait(again["transmission"])["status"], "authorized")
+        finally:
+            undo()
+        self.assertTrue(self.delivered(f["document"])["at"])
+        self.assertEqual(self.ok("fiscal.notes", show="attention", customer=customer)["count"], 0)
+        everything = self.ok("fiscal.notes", customer=customer)
+        self.assertEqual([(i["status"], i["delivered"], i["actions"]) for i in everything["items"]],
+                         [("authorized", True, ["DANFSE"])], everything)
+        self.assertEqual(self.ok("fiscal.notes", show="undelivered", customer=customer)["count"], 0)
+
     # ------------------------------------------------------------ spec 059 etapa 5a: the note is delivered (D7)
     def mail_connector(self):
         """A default SMTP connector of this test, to nowhere: the test reads what was queued (the delivery of e-mail is

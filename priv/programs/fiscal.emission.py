@@ -8,7 +8,8 @@ transaction:
     from ana_lib.fiscal import emission
     fiscal = emission.on_invoice("project_invoice", inv["number"], [bill])
 
-Without an active policy for that kind of invoice nothing happens (None). With one:
+Without an active policy for that kind of invoice nothing happens (None). With one (the rehearsal of the invoicing
+runs the same steps and is undone: it is the preview of the note, RF-059-11):
   1. the series gives the number (fiscal.next_number: two nodes never repeat it);
   2. the DPS is assembled from the invoice (fiscal.nfse); a pendência refuses the whole invoicing, with every pendência
      and where to fix it — the number goes back with the rollback, and nothing of the invoice stays;
@@ -48,7 +49,13 @@ def on_invoice(origin_kind, key, bills, services=True, on_result=None):
     key = nfse.origin_key(origin_kind, key)
     h, _ = nfse._origin(origin_kind, key)
     doc = fd.reserve(pol["id"], origin_kind, key, 0, party_id=h["party_id"])
-    dps = nfse.build(origin_kind, key, pol, doc["number"])        # a pendência refuses here; the rollback gives the number back
+    c = nfse.check(origin_kind, key, pol, doc["number"])
+    # RF-059-11: the note as it goes — in the rehearsal of the invoicing (the preview: "vai sair assim", nothing stays)
+    # and in the invoicing itself; the pendências with the action that fixes each one.
+    nfse.show(c, (f"Vai sair assim: NFS-e {doc['number']} da {nfse.ORIGINS[origin_kind]} {key} (ensaio — nada foi enviado)"
+                  if ana.context.rehearsal else f"NFS-e {doc['number']} da {nfse.ORIGINS[origin_kind]} {key} enviada ao órgão"))
+    nfse.refuse_pending(origin_kind, c)                           # a pendência refuses here; the rollback gives the number back
+    dps = {"id": c["id"], "xml": c["xml"], "facts": c["facts"]}
     tid = ana.gov.submit(pol["obligation"], dps["id"], dps["xml"], ref=dps["id"], service=pol["service"],
                          on_result=on_result)
     ana.sql_exec("UPDATE fiscal.document SET amount = $2 WHERE id = $1", doc["id"], dps["facts"]["amount.services"])

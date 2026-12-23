@@ -18,6 +18,7 @@ from decimal import Decimal
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_tax import _load, PROGRAMS  # noqa: E402  (loads the libraries straight from priv/programs)
 
+_load("util.format")
 layout = _load("fiscal.nfse_layout")
 nfse = _load("fiscal.nfse")
 D = Decimal
@@ -155,6 +156,18 @@ class TestLayoutIsData(unittest.TestCase):
             for t in tags:
                 self.assertIsNone(re.search(rf"<{t}\b", s), f"elemento {t} escrito no montador")
             self.assertNotRegex(s, r"^tax\.(iss|irrf|pis|cofins|csll|inss|simples)\.", f"tributo nomeado no montador: {s}")
+
+
+
+class TestRulesBehindEachTax(unittest.TestCase):
+    def test_the_engine_explanation_by_layout_code_once_each(self):
+        result = {"explanation": [{"tax": "ISS_SP", "rule": "ISS — engenharia em SP"},
+                                  {"tax": "ISS_SP", "rule": "ISS — engenharia em SP"},
+                                  {"tax": "IRRF", "rule": "IRRF serviços profissionais"},
+                                  {"tax": "ICMS", "rule": "sem código no leiaute da NFS-e"}]}
+        self.assertEqual(nfse.rules_of(result, {"ISS_SP": "iss", "IRRF": "irrf"}),
+                         {"iss": ["ISS — engenharia em SP"], "irrf": ["IRRF serviços profissionais"]})
+        self.assertEqual(nfse.rules_of(None, {"ISS_SP": "iss"}), {})
 
 
 if __name__ == "__main__":

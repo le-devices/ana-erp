@@ -1290,6 +1290,7 @@ def consultas(state, s, r):
         visit(run("fiscal", "fiscal.series", {})),                     # spec 059: the series of the fiscal documents
         # spec 059 (etapa 3): the NFS-e an invoice would give and what the registry still lacks (reads only)
         visit(run("fiscal", "fiscal.dps_check", {"origin": "project_invoice", "key": str(pinv or 1)}), ("FISCAL_ORIGIN",)),
+        visit(run("fiscal", "fiscal.notes", {"show": "attention"})),   # spec 059 (etapa 5b): the minimal panel of the notes
         visit(run("financeiro", "gov.panel", {})),
         visit(run("financeiro", "gov.archive_search", {})),
         visit(run("financeiro", "legislation.overview", {})),
