@@ -9996,6 +9996,7 @@ class TestPerformanceBudget(Base):
         cls.scanned = None
         cls.top = collections.Counter()
         cls.calls = []
+        cls.trial = 0
 
     def run_ok(self, program, params):
         s, c, _ = self.run_program(program, params, measure_reads=True)
@@ -10004,7 +10005,7 @@ class TestPerformanceBudget(Base):
         if self.scanned is not None:
             self.scanned.append(c["usage"]["rows_scanned"])
             self.top.update({t["sql"]: t["rows"] for t in c["usage"].get("top_reads", [])})
-            self.calls.append((program, c["usage"]["rows_scanned"], c["usage"].get("backend_pid"),
+            self.calls.append((self.trial, program, c["usage"]["rows_scanned"], c["usage"].get("backend_pid"),
                                c["usage"].get("reads_by_table", [])))
         return c["result"]
 
@@ -10013,12 +10014,13 @@ class TestPerformanceBudget(Base):
         (counted; an operation of two calls adds both) and rows read by the whole database per call (a clue only);
         the lowest of the trials."""
         best = None
-        for _ in range(trials):
+        type(self).calls = []                            # every call of every trial, for the diagnosis (L-102)
+        for trial in range(trials):
             ctx = setup() if setup else None
             base = settled_rows_read()
             times, counted = [], []
             type(self).top = collections.Counter()
-            type(self).calls = []
+            type(self).trial = trial + 1
             for i in range(n):
                 self.scanned = []
                 t0 = time.monotonic()
@@ -10087,6 +10089,14 @@ class TestPerformanceBudget(Base):
         self.run_ok("finance.close_period", {"action": "reopen", "until": (old - datetime.timedelta(days=1)).isoformat(),
                                              "reason": "teste automatizado de desempenho"})
 
+    def print_calls(self, k, when):
+        """L-102: each call of a measurement (every trial), by connection and table, from its own transaction — a key
+        check that scans the whole parent table shows as one sequential scan per row checked."""
+        for trial, program, rows, pid, tables in self.calls:
+            print(f"\n  {k}, {when}, tentativa {trial}, {program} na conexão {pid}: {rows} linhas — " + "; ".join(
+                f"{x['table']} {x['seq_scans']} varreduras ({x['seq_rows']} linhas), {x['index_scans']} pelo "
+                f"índice ({x['index_rows']} linhas)" for x in tables), file=sys.stderr, flush=True)
+
     def test_ca_083_03_critical_operations_within_target(self):
         if not psql_available():
             self.skipTest("psql no contêiner indisponível")
@@ -10110,6 +10120,7 @@ class TestPerformanceBudget(Base):
                 # L-056: measured again (the lowest still wins; the count repeats, the time may not) and, when it stays
                 # over, which tables the database read meanwhile.
                 first, before = got[k], db_activity_snapshot()
+                self.print_calls(k, "primeira medida")
                 again = self.measure(setup, op, n)
                 got[k] = {m: min(first[m], again[m]) for m in first}
                 print(f"\n  {k} acima da meta ({json.dumps(first)}), medido de novo: {json.dumps(again)}", file=sys.stderr, flush=True)
@@ -10118,11 +10129,7 @@ class TestPerformanceBudget(Base):
                     # L-102: the statements that read the most in the last measurement (their triggers and key checks in).
                     print(f"\n  {k}, comandos que mais leram: " + " | ".join(f"{n} ← {q}" for q, n in self.top.most_common(5)),
                           file=sys.stderr, flush=True)
-                    # L-102: each call of the last measurement, by connection and table, from its own transaction.
-                    for program, rows, pid, tables in self.calls:
-                        print(f"\n  {k}, {program} na conexão {pid}: {rows} linhas — " + "; ".join(
-                            f"{x['table']} {x['seq_scans']} varreduras ({x['seq_rows']} linhas), {x['index_scans']} pelo "
-                            f"índice ({x['index_rows']} linhas)" for x in tables), file=sys.stderr, flush=True)
+                    self.print_calls(k, "medida de novo")
                     ctx = setup() if setup else None
                     print(f"\n  {k}, como as chamadas leram: "
                           + scans_of_calls(lambda: [op(ctx, i) for i in range(min(n, 3))]), file=sys.stderr, flush=True)
