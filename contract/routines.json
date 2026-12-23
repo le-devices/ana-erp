@@ -6314,6 +6314,324 @@
   },
   "writes": false
  },
+ "payroll.employee": {
+  "errors": [],
+  "headers": {
+   "command": "ficha",
+   "exposed": "yes",
+   "read_only": "yes"
+  },
+  "params": {
+   "employee": {
+    "required": false,
+    "type": "int"
+   },
+   "inactive": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   }
+  },
+  "result": {
+   "keys": [
+    "bonds",
+    "dependents",
+    "employee",
+    "items",
+    "missing"
+   ]
+  },
+  "writes": false
+ },
+ "payroll.save_contract": {
+  "errors": [
+   "COST_CENTER_NOT_FOUND",
+   "INVALID_PARAMETER",
+   "PAYROLL_BOND_NOT_FOUND",
+   "PAYROLL_BOND_OPEN",
+   "PAYROLL_CATEGORY_CHANGE",
+   "PAYROLL_CONTRACT_PAST",
+   "PAYROLL_PERSON_INCOMPLETE",
+   "PAYROLL_REGISTRATION_USED",
+   "PAYROLL_TERMS_INCOMPLETE"
+  ],
+  "headers": {},
+  "params": {
+   "admitted_on": {
+    "required": false,
+    "type": "date"
+   },
+   "bond": {
+    "required": false,
+    "type": "int"
+   },
+   "category": {
+    "choices": [
+     "101",
+     "103",
+     "701",
+     "723",
+     "901"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "cbo": {
+    "required": false,
+    "type": "str"
+   },
+   "cost_center": {
+    "required": false,
+    "type": "str"
+   },
+   "employee": {
+    "required": true,
+    "type": "int"
+   },
+   "reason": {
+    "default": "Admissão",
+    "required": true,
+    "type": "str"
+   },
+   "registration": {
+    "required": false,
+    "type": "str"
+   },
+   "role": {
+    "required": true,
+    "type": "str"
+   },
+   "salary": {
+    "required": true,
+    "type": "decimal"
+   },
+   "salary_unit": {
+    "choices": [
+     "day",
+     "hour",
+     "month",
+     "task"
+    ],
+    "default": "month",
+    "required": false,
+    "type": "str"
+   },
+   "union_code": {
+    "required": false,
+    "type": "str"
+   },
+   "valid_from": {
+    "required": false,
+    "type": "date"
+   },
+   "weekly_hours": {
+    "required": false,
+    "type": "decimal"
+   }
+  },
+  "result": {
+   "keys": [
+    "bond",
+    "closed",
+    "contract",
+    "corrected",
+    "created_bond"
+   ]
+  },
+  "writes": true
+ },
+ "payroll.save_dependent": {
+  "errors": [
+   "DEPENDENT_NOT_FOUND",
+   "DUPLICATE_TAX_ID",
+   "INVALID_PARAMETER",
+   "INVALID_TAX_ID"
+  ],
+  "headers": {},
+  "params": {
+   "birth_date": {
+    "required": true,
+    "type": "date"
+   },
+   "employee": {
+    "required": true,
+    "type": "int"
+   },
+   "family_allowance": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "id": {
+    "required": false,
+    "type": "int"
+   },
+   "income_tax": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "name": {
+    "required": true,
+    "type": "str"
+   },
+   "relation": {
+    "choices": [
+     "01",
+     "02",
+     "03",
+     "04",
+     "06",
+     "09",
+     "10",
+     "11",
+     "12",
+     "99"
+    ],
+    "default": "03",
+    "required": true,
+    "type": "str"
+   },
+   "remove": {
+    "default": false,
+    "required": false,
+    "type": "bool"
+   },
+   "tax_id": {
+    "required": false,
+    "type": "str"
+   },
+   "valid_from": {
+    "required": false,
+    "type": "date"
+   },
+   "valid_to": {
+    "min": "{'field': 'valid_from'}",
+    "required": false,
+    "type": "date"
+   }
+  },
+  "result": {
+   "keys": [
+    "created",
+    "id",
+    "removed"
+   ]
+  },
+  "writes": true
+ },
+ "payroll.save_person": {
+  "errors": [
+   "INVALID_ADDRESS",
+   "INVALID_NIS"
+  ],
+  "headers": {},
+  "params": {
+   "birth_date": {
+    "required": false,
+    "type": "date"
+   },
+   "city": {
+    "required": false,
+    "type": "str"
+   },
+   "city_name": {
+    "required": false,
+    "type": "str"
+   },
+   "complement": {
+    "required": false,
+    "type": "str"
+   },
+   "district": {
+    "required": false,
+    "type": "str"
+   },
+   "education": {
+    "required": false,
+    "type": "str"
+   },
+   "email": {
+    "required": false,
+    "type": "str"
+   },
+   "employee": {
+    "required": true,
+    "type": "int"
+   },
+   "marital": {
+    "choices": [
+     "1",
+     "2",
+     "3",
+     "4",
+     "5"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "nis": {
+    "required": false,
+    "type": "str"
+   },
+   "number": {
+    "required": false,
+    "type": "str"
+   },
+   "phone": {
+    "required": false,
+    "type": "str"
+   },
+   "race": {
+    "choices": [
+     "1",
+     "2",
+     "3",
+     "4",
+     "5",
+     "6"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "rg": {
+    "required": false,
+    "type": "str"
+   },
+   "sex": {
+    "choices": [
+     "F",
+     "M"
+    ],
+    "required": false,
+    "type": "str"
+   },
+   "social_name": {
+    "required": false,
+    "type": "str"
+   },
+   "state": {
+    "required": false,
+    "type": "str"
+   },
+   "street": {
+    "required": false,
+    "type": "str"
+   },
+   "zip": {
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "created",
+    "employee",
+    "missing"
+   ]
+  },
+  "writes": true
+ },
  "pricing.adjust": {
   "errors": [
    "INVALID_PARAMETER",

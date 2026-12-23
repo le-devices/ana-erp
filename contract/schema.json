@@ -1398,6 +1398,22 @@
    "updated_at": "timestamp with time zone not null",
    "updated_by": "text"
   },
+  "payroll.category": {
+   "active": "boolean not null",
+   "code": "text not null",
+   "kind": "text not null",
+   "name": "text not null",
+   "package": "text",
+   "person_fields": "text[] not null",
+   "requires_review": "boolean not null",
+   "terms_fields": "text[] not null"
+  },
+  "payroll.code": {
+   "code": "text not null",
+   "label": "text not null",
+   "list": "text not null",
+   "package": "text"
+  },
   "pricing.component": {
    "calc": "text not null",
    "code": "text not null",
@@ -2304,7 +2320,7 @@
    "updated_by": "text not null"
   }
  },
- "migration": "123_nfse_delivery",
+ "migration": "124_payroll_people",
  "values": {
   "analytics.refresh_state.fact_mode": [
    "appended",
@@ -2987,6 +3003,29 @@
    "decimal",
    "int",
    "text"
+  ],
+  "payroll.category.kind": [
+   "apprentice",
+   "director",
+   "employee",
+   "individual",
+   "intern"
+  ],
+  "payroll.code.list": [
+   "education",
+   "marital",
+   "race",
+   "relation"
+  ],
+  "payroll.contract.salary_unit": [
+   "day",
+   "hour",
+   "month",
+   "task"
+  ],
+  "payroll.person.sex": [
+   "F",
+   "M"
   ],
   "pricing.component.calc": [
    "bracket",

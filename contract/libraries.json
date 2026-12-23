@@ -2309,6 +2309,116 @@
   "errors": [],
   "functions": {}
  },
+ "payroll.people": {
+  "errors": [
+   "EMPLOYEE_NOT_FOUND",
+   "INVALID_PARAMETER",
+   "PAYROLL_CATEGORY_NOT_FOUND"
+  ],
+  "functions": {
+   "address_text": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "a"
+    ],
+    "varargs": false
+   },
+   "bonds": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "employee_id"
+    ],
+    "varargs": false
+   },
+   "category": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "code"
+    ],
+    "varargs": false
+   },
+   "check_code": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "lst",
+     "code",
+     "what"
+    ],
+    "varargs": false
+   },
+   "codes": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "lst"
+    ],
+    "varargs": false
+   },
+   "employee": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "employee_id"
+    ],
+    "varargs": false
+   },
+   "filled": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "value"
+    ],
+    "varargs": false
+   },
+   "missing_person": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "person",
+     "cat"
+    ],
+    "varargs": false
+   },
+   "missing_terms": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "terms",
+     "cat"
+    ],
+    "varargs": false
+   },
+   "period_text": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "start",
+     "end"
+    ],
+    "varargs": false
+   },
+   "person": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "employee_id"
+    ],
+    "varargs": false
+   },
+   "salary_text": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "t"
+    ],
+    "varargs": false
+   }
+  }
+ },
  "pricing.admin": {
   "errors": [
    "FORBIDDEN",
