@@ -25,7 +25,7 @@
   "import_statement": {
    "label": "Importar extrato",
    "program": "finance.import_statement",
-   "volume": "100 lançamentos sem pagador conhecido",
+   "volume": "100 lançamentos sem pagador conhecido, sobre ao menos 3.000 linhas de extrato já gravadas",
    "measured_ms": 66,
    "measured_rows_read": 22151,
    "max_ms": 316,
@@ -43,7 +43,7 @@
   "receipt_settled": {
    "label": "Baixar título pelo extrato (PIX identificado pelo pagador)",
    "program": "finance.import_statement",
-   "volume": "1 lançamento, 10 títulos do cliente",
+   "volume": "1 lançamento, 10 títulos do cliente, sobre ao menos 3.000 linhas de extrato já gravadas",
    "measured_ms": 65,
    "measured_rows_read": 5856,
    "max_ms": 315,

@@ -10052,6 +10052,25 @@ class TestPerformanceBudget(Base):
         self.run_ok("finance.save_bank_account", {"code": tag, "name": f"Banco desempenho {tag}", "account": account})
         return tag
 
+    STATEMENT_FLOOR = 3000
+
+    def statement_floor(self):
+        """L-104: the statement operations are measured over a known volume — at least 3 000 statement lines, with
+        fresh statistics. Below ~5 pages the planner checks a key by reading the table (its cost model says it is as
+        cheap as the index, and the time agrees), so the rows read would depend on how many lines the tests before
+        left (the 100 000-line import deletes its own). The lines missing go to an account of their own, "ignored":
+        no reconciliation, transfer or receipt ever reads them."""
+        have = int(psql("SELECT count(*) FROM finance.bank_statement_line"))
+        if have < self.STATEMENT_FLOOR:
+            bank = self.bank()
+            psql(f"WITH s AS (INSERT INTO finance.bank_statement (bank_account, source, imported_by) "
+                 f"VALUES ('{bank}', 'api', 'teste de desempenho') RETURNING id) "
+                 "INSERT INTO finance.bank_statement_line (statement_id, bank_account, posted_on, amount, description, "
+                 "dedup_key, status) "
+                 f"SELECT s.id, '{bank}', current_date - 400, (7000000 + g)::numeric / 100, 'volume do teste', "
+                 f"'vol-' || g, 'ignored' FROM s, generate_series(1, {self.STATEMENT_FLOOR - have}) g")
+        psql("ANALYZE finance.bank_statement_line; ANALYZE finance.bank_statement; ANALYZE finance.receipt")
+
     def statement_in(self, bank, i):
         lines = [{"date": ana_today().isoformat(), "amount": f"{100 + k}.{i:02d}", "description": f"TED RECEBIDA {k}",
                   "id": f"{bank}-{i}-{k}"} for k in range(100)]
@@ -10112,6 +10131,7 @@ class TestPerformanceBudget(Base):
             "docs_view": (lambda: self.new_orders(1)[0], lambda c, _i: self.run_ok("docs.view", {"kind": "order", "key": str(c)}), 10),
         }
         got = {}
+        self.statement_floor()                            # L-104: a known volume of statement lines
         activity = db_activity_snapshot()                 # L-048
         for k, (setup, op, n) in ops.items():
             got[k] = self.measure(setup, op, n)
