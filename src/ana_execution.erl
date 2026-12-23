@@ -123,7 +123,7 @@
     profile :: map() | null | undefined,
     %% L-102: rows the execution's own transaction read (scans and index fetches), when asked — the database-wide
     %% counter also carries the core's background work. Reading the statistics costs ~2 ms, so only on request.
-    reads_req = false :: boolean(),
+    reads_req = false :: false | tables | statements,
     reads_base = 0 :: non_neg_integer(),
     reads_last = 0 :: non_neg_integer(),      % after the previous statement: each one's own share
     reads_by_hash = #{} :: map(),             % hash => {normalized SQL, rows read}
@@ -338,7 +338,10 @@ init(#{id := Id, program := Program, params := Params, user := User,
                  false -> undefined
              end,
              profile_req = maps:get(profile, Op, false) =:= true andalso ana_security:has_role(User, <<"developer">>),
-             reads_req = maps:get(measure_reads, Op, false) =:= true andalso ana_security:has_role(User, <<"developer">>)},
+             reads_req = case maps:get(measure_reads, Op, false) of
+                 M when M =:= tables; M =:= statements -> ana_security:has_role(User, <<"developer">>) andalso M;
+                 _ -> false
+             end},
     %% RF-019-09: logs of this process carry the execution, program and user.
     logger:set_process_metadata(#{execution_id => Id, program => Program, user => maps:get(username, User)}),
     {ok, St, {continue, start}}.
@@ -1600,20 +1603,28 @@ usage(St = #st{rows_scanned = Scanned}) ->
           sql_count => St#st.sql_count, rows_read => St#st.rows_read},
     case Scanned of
         undefined -> U;
-        _ -> U#{rows_scanned => Scanned, top_reads => top_reads(St#st.reads_by_hash),
-                reads_by_table => St#st.reads_tables, backend_pid => St#st.backend_pid}
+        _ ->
+            U1 = U#{rows_scanned => Scanned, reads_by_table => St#st.reads_tables, backend_pid => St#st.backend_pid},
+            case St#st.reads_req of
+                statements -> U1#{top_reads => top_reads(St#st.reads_by_hash)};
+                _ -> U1
+            end
     end.
 
 %% L-102: the per-transaction statistics of a pooled connection may still carry earlier transactions' counts not
 %% yet flushed (see ana_rehearsal:baseline/1): the base is taken when the transaction opens and subtracted at its end.
 %% Parts in their own transactions (spec 022) are not counted; the root's is.
-reads_base(C, St = #st{reads_req = true}) ->
-    N = xact_reads(C),
-    St#st{reads_base = N, reads_last = N, tables_base = xact_tables(C), backend_pid = backend_pid(C)};
-reads_base(_C, St) -> St.
+%% L-105: reading the statistics costs ~2 ms (one row per table of the database), so the count reads them twice per
+%% transaction — at the open and at the end, the tables and the total from the same read. Reading them after every
+%% statement (the share of each one) tripled the time the budget measures: only on request ("statements").
+reads_base(_C, St = #st{reads_req = false}) -> St;
+reads_base(C, St) ->
+    Tables = xact_tables(C),
+    N = tables_total(Tables),
+    St#st{reads_base = N, reads_last = N, tables_base = Tables, backend_pid = backend_pid(C)}.
 
 %% Each statement's own share (its triggers and foreign-key checks included), so the answer names what read.
-reads_after(Fun, #st{reads_req = true}) -> fun(C) -> R = Fun(C), {measured, R, xact_reads(C)} end;
+reads_after(Fun, #st{reads_req = statements}) -> fun(C) -> R = Fun(C), {measured, R, xact_reads(C)} end;
 reads_after(Fun, _St) -> Fun.
 
 statement_reads(Reads, St = #st{sql_cur = {_, Sql, _}, reads_last = Last, reads_by_hash = By}) ->
@@ -1628,10 +1639,13 @@ top_reads(By) ->
     Top = lists:sublist(lists:reverse(lists:keysort(2, [{Q, N} || {Q, N} <- maps:values(By), N > 0])), 5),
     [#{sql => binary:part(Q, 0, min(byte_size(Q), 300)), rows => N} || {Q, N} <- Top].
 
-rows_scanned(C, St = #st{reads_req = true, in_tx = true}) ->
-    St#st{rows_scanned = max(0, xact_reads(C) - St#st.reads_base),
-          reads_tables = table_reads(St#st.tables_base, xact_tables(C))};
+rows_scanned(_C, St = #st{reads_req = false}) -> St;
+rows_scanned(C, St = #st{in_tx = true}) ->
+    End = xact_tables(C),
+    St#st{rows_scanned = max(0, tables_total(End) - St#st.reads_base), reads_tables = table_reads(St#st.tables_base, End)};
 rows_scanned(_C, St) -> St.
+
+tables_total(Tables) -> lists:sum([SR + IR || {_, SR, _, IR} <- maps:values(Tables)]).
 
 %% How the transaction read each table — sequential scans or the index, and the rows of each — so a key check that
 %% scans the whole parent table shows as one sequential scan per row checked. The 5 tables that read the most.
@@ -1646,7 +1660,7 @@ table_reads(Base, End) ->
 xact_tables(C) ->
     case epgsql:squery(C, "SELECT schemaname || '.' || relname, seq_scan, seq_tup_read, COALESCE(idx_scan, 0), "
                           "COALESCE(idx_tup_fetch, 0) FROM pg_stat_xact_user_tables "
-                          "WHERE seq_scan + COALESCE(idx_scan, 0) > 0") of
+                          "WHERE seq_scan + COALESCE(idx_scan, 0) > 0 OR seq_tup_read + COALESCE(idx_tup_fetch, 0) > 0") of
         {ok, _, Rows} -> maps:from_list([{T, {binary_to_integer(S), binary_to_integer(SR), binary_to_integer(I),
                                                binary_to_integer(IR)}} || {T, S, SR, I, IR} <- Rows]);
         _ -> #{}

@@ -31,7 +31,11 @@
   - `TestPerformanceBudget` mede cada operação com o volume que cria: tempo pela mediana da ida e volta, linhas
     lidas contadas pelo núcleo na própria transação de cada chamada (opção `measure_reads` da execução, papel
     developer: `seq_tup_read + idx_tup_fetch` de `pg_stat_xact_user_tables`, com base tomada ao abrir a transação;
-    sai em `usage.rows_scanned`), o menor de 2 ensaios. O contador do banco inteiro (`pg_stat_user_tables`) só é
+    sai em `usage.rows_scanned`, com `usage.reads_by_table` — varreduras e leituras pelo índice de cada tabela — e a
+    conexão), o menor de 2 ensaios. As estatísticas são lidas duas vezes por transação (na abertura e no fim): lê-las
+    depois de cada comando, para dar a parte de cada um, triplicava o tempo medido (L-105). Por isso a parte de cada
+    comando (`usage.top_reads`) só sai com `measure_reads: "statements"`, que o teste pede só ao medir de novo uma
+    operação acima da meta, para o diagnóstico. O contador do banco inteiro (`pg_stat_user_tables`) só é
     impresso, como pista: ele inclui o trabalho de fundo do núcleo e oscilava de 1,6 mil a 11 mil linhas na mesma
     operação (L-056, L-102). `ANA_PERF_BUDGET=write` regrava medido e meta (2 × medido, ou medido + folga).
   - A tela "Desempenho do SQL" mostra as metas ao lado do p95 da instalação nos últimos 7 dias

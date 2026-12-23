@@ -8539,11 +8539,40 @@ class TestStalePlans(Base):
         self.assertEqual(c.get("error", {}).get("code"), "DESFEITO", c)
         self.assertFalse(self.wait_analyses(n0, 4))
 
-    def test_writes_below_the_limit_analyze_nothing(self):
+    def test_writes_that_do_not_double_the_table_analyze_nothing(self):
+        # A table the planner already knows as large (20 000 rows): 1 000 more, below the volume limit, change nothing.
+        psql(f"INSERT INTO {self.t} (code) SELECT g % 2000 FROM generate_series(1, 20000) g; ANALYZE {self.t}")
         n0 = self.analyses()
         s, c, _ = self.run_program(self.write, {"n": 1000})
         self.assertEqual(s, 200, c)
         self.assertFalse(self.wait_analyses(n0, 4))
+
+    def test_l_104_growth_across_small_transactions_is_analyzed(self):
+        """L-104: imports of 100 lines one after the other grew the statement lines tenfold inside autovacuum's
+        interval, and a connection kept checking the foreign key by reading the whole table. Each transaction here
+        writes 300 rows (far below the volume limit): once the file holds twice the pages the planner last saw, the
+        commit has the table analyzed, and the other connection reads it by the index again."""
+        other = PsqlSession()
+        try:
+            other.run("SET plan_cache_mode = force_generic_plan")
+            other.run(f"PREPARE by_code(int) AS SELECT id FROM {self.t} WHERE code = $1")
+            self.assertIn("Seq Scan", other.run("EXPLAIN (COSTS OFF) EXECUTE by_code(7)"))
+            n0 = self.analyses()
+            s, c, _ = self.run_program(self.write, {"n": 300})     # 2 pages: not twice what the planner saw (+4)
+            self.assertEqual(s, 200, c)
+            self.assertFalse(self.wait_analyses(n0, 3), "analisada antes de a tabela dobrar")
+            for k in range(5):
+                s, c, _ = self.run_program(self.write, {"n": 300})
+                self.assertEqual(s, 200, c)
+                if self.wait_analyses(n0, 3):
+                    break
+            else:
+                self.fail("a tabela cresceu em transações pequenas e não foi analisada")
+            after = other.run("EXPLAIN (COSTS OFF) EXECUTE by_code(7)")
+            print(f"\nanalisada depois de {k + 2} transações de 300 linhas | depois: {after.splitlines()[0]}")
+            self.assertNotIn("Seq Scan", after, after)
+        finally:
+            other.close()
 
 
 class TestPlanJumpRecorded(unittest.TestCase):
@@ -9920,36 +9949,6 @@ def db_activity_report(before, after, what):
             + ", ".join(f"{t} {d}" for d, t in delta if d > 0) + "\n  em curso: " + (running.replace("\n", " | ") or "nada"))
 
 
-def scans_of_calls(call, tables=("finance.bank_statement_line", "finance.bank_statement", "finance.receipt")):
-    """L-102/L-103: how the calls read the tables named — sequential scans and index scans and the rows of each —
-    and what the planner knows of them (rows and pages in its statistics, pages on disk, last analysis). Printed when
-    an operation stays over its budget: measure_reads names the statement, this says whether its key checks scanned
-    the whole parent table and whether the statistics were stale. (auto_explain cannot be turned on here: the stack
-    sets it on the command line, which wins over ALTER SYSTEM — L-103.)"""
-    names = ", ".join(f"'{t}'" for t in tables)
-    q = ("SELECT s.schemaname || '.' || s.relname, s.seq_scan, s.seq_tup_read, COALESCE(s.idx_scan, 0), "
-         "COALESCE(s.idx_tup_fetch, 0), c.reltuples::bigint, c.relpages, pg_relation_size(c.oid) / 8192, "
-         "COALESCE(to_char(greatest(s.last_analyze, s.last_autoanalyze), 'HH24:MI:SS'), 'nunca'), s.n_mod_since_analyze "
-         "FROM pg_stat_user_tables s JOIN pg_class c ON c.oid = s.relid "
-         f"WHERE s.schemaname || '.' || s.relname IN ({names}) ORDER BY 1")
-
-    def snap():
-        return {r.split("|")[0]: r.split("|")[1:] for r in psql(q).splitlines()}
-    settled_rows_read()
-    before = snap()
-    call()
-    settled_rows_read()
-    after = snap()
-    out = []
-    for name, v in after.items():
-        w = before.get(name, ["0"] * 9)
-        d = [int(v[i]) - int(w[i]) for i in range(4)]
-        out.append(f"{name}: {d[0]} varreduras ({d[1]} linhas), {d[2]} pelo índice ({d[3]} linhas); planejador vê "
-                   f"{v[4]} linhas em {v[5]} páginas, no disco {v[6]} páginas; analisada às {v[7]}, "
-                   f"{v[8]} mudanças desde então (agora {datetime.datetime.now(datetime.timezone.utc):%H:%M:%S})")
-    return " | ".join(out) or "tabelas não encontradas"
-
-
 def settled_rows_read():
     """The counters reach the shared statistics when a backend goes idle (at most once a second): waits until
     two readings agree, at least 2 s after the work and at most 15 s."""
@@ -9997,9 +9996,10 @@ class TestPerformanceBudget(Base):
         cls.top = collections.Counter()
         cls.calls = []
         cls.trial = 0
+        cls.reads_mode = True          # L-105: the count only; each statement's share only when diagnosing
 
     def run_ok(self, program, params):
-        s, c, _ = self.run_program(program, params, measure_reads=True)
+        s, c, _ = self.run_program(program, params, measure_reads=self.reads_mode)
         self.assertEqual(s, 200, c)
         self.assertNotIn("error", c, c.get("error"))
         if self.scanned is not None:
@@ -10121,7 +10121,11 @@ class TestPerformanceBudget(Base):
                 # over, which tables the database read meanwhile.
                 first, before = got[k], db_activity_snapshot()
                 self.print_calls(k, "primeira medida")
-                again = self.measure(setup, op, n)
+                type(self).reads_mode = "statements"           # L-105: costs time; the lowest time still wins
+                try:
+                    again = self.measure(setup, op, n)
+                finally:
+                    type(self).reads_mode = True
                 got[k] = {m: min(first[m], again[m]) for m in first}
                 print(f"\n  {k} acima da meta ({json.dumps(first)}), medido de novo: {json.dumps(again)}", file=sys.stderr, flush=True)
                 if performance_over_budget(one, {k: got[k]}):
@@ -10130,12 +10134,13 @@ class TestPerformanceBudget(Base):
                     print(f"\n  {k}, comandos que mais leram: " + " | ".join(f"{n} ← {q}" for q, n in self.top.most_common(5)),
                           file=sys.stderr, flush=True)
                     self.print_calls(k, "medida de novo")
-                    ctx = setup() if setup else None
-                    print(f"\n  {k}, como as chamadas leram: "
-                          + scans_of_calls(lambda: [op(ctx, i) for i in range(min(n, 3))]), file=sys.stderr, flush=True)
             # L-034: each one printed as soon as it is measured — a failure further on keeps what was measured before.
-            print(f"\n  desempenho medido de {k}: {json.dumps(got[k])}; comandos que mais leram: "
-                  + " | ".join(f"{n} ← {q[:120]}" for q, n in self.top.most_common(3)), file=sys.stderr, flush=True)
+            read = collections.Counter()
+            for _trial, _program, _rows, _pid, tables in self.calls:
+                read.update({x["table"]: x["seq_rows"] + x["index_rows"] for x in tables})
+            print(f"\n  desempenho medido de {k}: {json.dumps(got[k])}; tabelas que mais leram, por chamada: "
+                  + ", ".join(f"{tb} {n // max(1, len(self.calls))}" for tb, n in read.most_common(3)),
+                  file=sys.stderr, flush=True)
         print("\n  desempenho medido (mediana em ms; linhas lidas pela transação da chamada; db_rows_read = banco inteiro, "
               "só pista):", json.dumps(got), file=sys.stderr)
         if os.environ.get("ANA_PERF_BUDGET") == "write":
@@ -10165,7 +10170,12 @@ class TestPerformanceBudget(Base):
         self.assertEqual(len(counted), 3, runs)
         self.assertGreater(counted[0], 0)
         self.assertEqual(len(set(counted)), 1, counted)
-        top = runs[0][1]["usage"]["top_reads"]          # what read, statement by statement (at most 5)
+        # L-105: the count reads the statistics only at the open and at the end — no statement's share unless asked
+        self.assertNotIn("top_reads", runs[0][1]["usage"])
+        s, c, _ = self.run_program("docs.view", {"kind": "order", "key": str(order)}, measure_reads="statements")
+        self.assertEqual(s, 200, c)
+        self.assertEqual(c["usage"]["rows_scanned"], counted[0], c["usage"])
+        top = c["usage"]["top_reads"]                   # what read, statement by statement (at most 5)
         self.assertTrue(1 <= len(top) <= 5 and sum(t["rows"] for t in top) <= counted[0], top)
         tables = runs[0][1]["usage"]["reads_by_table"]  # and table by table: scans and index, with their rows
         self.assertTrue(1 <= len(tables) <= 5, tables)
