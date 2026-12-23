@@ -10138,9 +10138,12 @@ class TestPerformanceBudget(Base):
             read = collections.Counter()
             for _trial, _program, _rows, _pid, tables in self.calls:
                 read.update({x["table"]: x["seq_rows"] + x["index_rows"] for x in tables})
-            print(f"\n  desempenho medido de {k}: {json.dumps(got[k])}; tabelas que mais leram, por chamada: "
-                  + ", ".join(f"{tb} {n // max(1, len(self.calls))}" for tb, n in read.most_common(3)),
-                  file=sys.stderr, flush=True)
+            # Every call's count, trial by trial: an expensive call shows even when the median passes (L-104).
+            per_call = " / ".join(" ".join(str(rows) for tr, _p, rows, _pid, _t in self.calls if tr == trial)
+                                  for trial in sorted({c[0] for c in self.calls}))
+            print(f"\n  desempenho medido de {k}: {json.dumps(got[k])}; linhas por chamada: {per_call}; tabelas que "
+                  "mais leram, por chamada: " + ", ".join(f"{tb} {n // max(1, len(self.calls))}"
+                                                          for tb, n in read.most_common(3)), file=sys.stderr, flush=True)
         print("\n  desempenho medido (mediana em ms; linhas lidas pela transação da chamada; db_rows_read = banco inteiro, "
               "só pista):", json.dumps(got), file=sys.stderr)
         if os.environ.get("ANA_PERF_BUDGET") == "write":

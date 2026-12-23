@@ -600,7 +600,10 @@ written(C, N) ->
 %% the planner still believes the table is small: its file has grown past the pages the last analysis saw. A loan
 %% that wrote ?GROWTH_ROWS rows has analyzed, after its commit, every table it inserted into whose file has doubled
 %% since (at least 4 pages more): the stale plans of every connection go, and a table is never more than twice what
-%% the planner thinks. Same rule as ana_datacopy (replan when the table doubles), now across loans.
+%% the planner thinks. Same rule as ana_datacopy (replan when the table doubles), now across loans. The analysis runs
+%% after the commit, out of the response's way, so the next call may start before it ends: this connection — the one
+%% the pool most likely lends next — drops its own plans at once (DISCARD PLANS, before the commit: it writes nothing;
+%% should it fail, the commit reports it), and the planner, with the file's present size, makes them right again.
 -spec bulk_tables(pid()) -> [binary()].
 bulk_tables(C) ->
     Bulk = ets:member(?CACHE, {C, '$bulk'}),
@@ -612,7 +615,8 @@ bulk_tables(C) ->
                    [[" OR s.n_tup_ins + s.n_tup_upd + s.n_tup_del >= ", integer_to_list(?REPLAN_ROWS)] || Bulk],
                    " ORDER BY 1"],
             case epgsql:squery(C, Sql) of
-                {ok, _, Rows} -> [T || {T} <- Rows];
+                {ok, _, []} -> [];
+                {ok, _, Rows} -> _ = discard_plans(C), [T || {T} <- Rows];
                 _ -> []
             end
     end.
