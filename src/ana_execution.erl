@@ -127,6 +127,9 @@
     reads_base = 0 :: non_neg_integer(),
     reads_last = 0 :: non_neg_integer(),      % after the previous statement: each one's own share
     reads_by_hash = #{} :: map(),             % hash => {normalized SQL, rows read}
+    tables_base = #{} :: map(),               % table => {seq scans, rows, index scans, rows} at the open (L-102)
+    reads_tables = [] :: [map()],             % the transaction's own, by table: how each one was read
+    backend_pid :: binary() | undefined,
     rows_scanned :: non_neg_integer() | undefined
 }).
 
@@ -1597,13 +1600,16 @@ usage(St = #st{rows_scanned = Scanned}) ->
           sql_count => St#st.sql_count, rows_read => St#st.rows_read},
     case Scanned of
         undefined -> U;
-        _ -> U#{rows_scanned => Scanned, top_reads => top_reads(St#st.reads_by_hash)}
+        _ -> U#{rows_scanned => Scanned, top_reads => top_reads(St#st.reads_by_hash),
+                reads_by_table => St#st.reads_tables, backend_pid => St#st.backend_pid}
     end.
 
 %% L-102: the per-transaction statistics of a pooled connection may still carry earlier transactions' counts not
 %% yet flushed (see ana_rehearsal:baseline/1): the base is taken when the transaction opens and subtracted at its end.
 %% Parts in their own transactions (spec 022) are not counted; the root's is.
-reads_base(C, St = #st{reads_req = true}) -> N = xact_reads(C), St#st{reads_base = N, reads_last = N};
+reads_base(C, St = #st{reads_req = true}) ->
+    N = xact_reads(C),
+    St#st{reads_base = N, reads_last = N, tables_base = xact_tables(C), backend_pid = backend_pid(C)};
 reads_base(_C, St) -> St.
 
 %% Each statement's own share (its triggers and foreign-key checks included), so the answer names what read.
@@ -1623,8 +1629,34 @@ top_reads(By) ->
     [#{sql => binary:part(Q, 0, min(byte_size(Q), 300)), rows => N} || {Q, N} <- Top].
 
 rows_scanned(C, St = #st{reads_req = true, in_tx = true}) ->
-    St#st{rows_scanned = max(0, xact_reads(C) - St#st.reads_base)};
+    St#st{rows_scanned = max(0, xact_reads(C) - St#st.reads_base),
+          reads_tables = table_reads(St#st.tables_base, xact_tables(C))};
 rows_scanned(_C, St) -> St.
+
+%% How the transaction read each table — sequential scans or the index, and the rows of each — so a key check that
+%% scans the whole parent table shows as one sequential scan per row checked. The 5 tables that read the most.
+-spec table_reads(map(), map()) -> [map()].
+table_reads(Base, End) ->
+    D = [{T, S - S0, SR - SR0, I - I0, IR - IR0}
+         || {T, {S, SR, I, IR}} <- maps:to_list(End),
+            {S0, SR0, I0, IR0} <- [maps:get(T, Base, {0, 0, 0, 0})]],
+    Top = lists:sublist(lists:reverse(lists:keysort(1, [{SR + IR, X} || X = {_, _, SR, _, IR} <- D, SR + IR > 0])), 5),
+    [#{table => T, seq_scans => S, seq_rows => SR, index_scans => I, index_rows => IR} || {_, {T, S, SR, I, IR}} <- Top].
+
+xact_tables(C) ->
+    case epgsql:squery(C, "SELECT schemaname || '.' || relname, seq_scan, seq_tup_read, COALESCE(idx_scan, 0), "
+                          "COALESCE(idx_tup_fetch, 0) FROM pg_stat_xact_user_tables "
+                          "WHERE seq_scan + COALESCE(idx_scan, 0) > 0") of
+        {ok, _, Rows} -> maps:from_list([{T, {binary_to_integer(S), binary_to_integer(SR), binary_to_integer(I),
+                                               binary_to_integer(IR)}} || {T, S, SR, I, IR} <- Rows]);
+        _ -> #{}
+    end.
+
+backend_pid(C) ->
+    case epgsql:squery(C, "SELECT pg_backend_pid()::text") of
+        {ok, _, [{P}]} -> P;
+        _ -> undefined
+    end.
 
 xact_reads(C) ->
     case epgsql:squery(C, "SELECT COALESCE(sum(seq_tup_read + COALESCE(idx_tup_fetch, 0)), 0)::bigint "

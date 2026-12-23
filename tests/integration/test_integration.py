@@ -9995,6 +9995,7 @@ class TestPerformanceBudget(Base):
         cls.round = 0
         cls.scanned = None
         cls.top = collections.Counter()
+        cls.calls = []
 
     def run_ok(self, program, params):
         s, c, _ = self.run_program(program, params, measure_reads=True)
@@ -10003,6 +10004,8 @@ class TestPerformanceBudget(Base):
         if self.scanned is not None:
             self.scanned.append(c["usage"]["rows_scanned"])
             self.top.update({t["sql"]: t["rows"] for t in c["usage"].get("top_reads", [])})
+            self.calls.append((program, c["usage"]["rows_scanned"], c["usage"].get("backend_pid"),
+                               c["usage"].get("reads_by_table", [])))
         return c["result"]
 
     def measure(self, setup, op, n, trials=2):
@@ -10015,6 +10018,7 @@ class TestPerformanceBudget(Base):
             base = settled_rows_read()
             times, counted = [], []
             type(self).top = collections.Counter()
+            type(self).calls = []
             for i in range(n):
                 self.scanned = []
                 t0 = time.monotonic()
@@ -10114,6 +10118,11 @@ class TestPerformanceBudget(Base):
                     # L-102: the statements that read the most in the last measurement (their triggers and key checks in).
                     print(f"\n  {k}, comandos que mais leram: " + " | ".join(f"{n} ← {q}" for q, n in self.top.most_common(5)),
                           file=sys.stderr, flush=True)
+                    # L-102: each call of the last measurement, by connection and table, from its own transaction.
+                    for program, rows, pid, tables in self.calls:
+                        print(f"\n  {k}, {program} na conexão {pid}: {rows} linhas — " + "; ".join(
+                            f"{x['table']} {x['seq_scans']} varreduras ({x['seq_rows']} linhas), {x['index_scans']} pelo "
+                            f"índice ({x['index_rows']} linhas)" for x in tables), file=sys.stderr, flush=True)
                     ctx = setup() if setup else None
                     print(f"\n  {k}, como as chamadas leram: "
                           + scans_of_calls(lambda: [op(ctx, i) for i in range(min(n, 3))]), file=sys.stderr, flush=True)
@@ -10151,9 +10160,14 @@ class TestPerformanceBudget(Base):
         self.assertEqual(len(set(counted)), 1, counted)
         top = runs[0][1]["usage"]["top_reads"]          # what read, statement by statement (at most 5)
         self.assertTrue(1 <= len(top) <= 5 and sum(t["rows"] for t in top) <= counted[0], top)
+        tables = runs[0][1]["usage"]["reads_by_table"]  # and table by table: scans and index, with their rows
+        self.assertTrue(1 <= len(tables) <= 5, tables)
+        self.assertLessEqual(sum(x["seq_rows"] + x["index_rows"] for x in tables), counted[0], tables)
+        self.assertTrue(runs[0][1]["usage"]["backend_pid"], runs[0][1]["usage"])
         s, c, _ = self.run_program("docs.view", {"kind": "order", "key": str(order)})
         self.assertNotIn("rows_scanned", c["usage"])
         self.assertNotIn("top_reads", c["usage"])
+        self.assertNotIn("reads_by_table", c["usage"])
         _, user = new_user("user")
         s, c, _ = self.run_program("docs.view", {"kind": "order", "key": str(order)}, token=user, measure_reads=True)
         self.assertNotIn("rows_scanned", c.get("usage", {}), c)
