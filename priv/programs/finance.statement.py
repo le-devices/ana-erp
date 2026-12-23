@@ -75,16 +75,34 @@ def apply_rules(bank_account, user, exclude=(), only=None):
 
 
 def own_transfers(user, only=None):
-    """A line out of one own account and the same amount into another (±2 days): one entry, both matched."""
+    """A line out of one own account and the same amount into another (±2 days): one entry, both matched.
+    only: the lines an import brought — each finds its counterpart by the amount (L-102: the backlog of open lines of
+    every account is never read on an import)."""
+    if only is None:
+        found = ("SELECT o.id AS out_id, i.id AS in_id "
+                 "FROM finance.bank_statement_line o JOIN finance.bank_statement_line i ON i.amount = -o.amount "
+                 "  AND i.bank_account <> o.bank_account AND i.posted_on BETWEEN o.posted_on - 2 AND o.posted_on + 2 "
+                 "WHERE o.status = 'open' AND i.status = 'open' AND o.amount < 0")
+    else:
+        found = ("WITH n AS (SELECT id, bank_account, posted_on, amount FROM finance.bank_statement_line "
+                 "           WHERE id = ANY($1::bigint[]) AND status = 'open') "
+                 "SELECT o.id AS out_id, i.id AS in_id FROM n o JOIN finance.bank_statement_line i ON i.status = 'open' "
+                 "  AND i.amount = -o.amount AND i.bank_account <> o.bank_account "
+                 "  AND i.posted_on BETWEEN o.posted_on - 2 AND o.posted_on + 2 WHERE o.amount < 0 "
+                 "UNION "
+                 "SELECT o.id, i.id FROM n i JOIN finance.bank_statement_line o ON o.status = 'open' "
+                 "  AND o.amount = -i.amount AND o.bank_account <> i.bank_account "
+                 "  AND o.posted_on BETWEEN i.posted_on - 2 AND i.posted_on + 2 WHERE i.amount > 0")
+    # The only text spliced into the SQL is one of the two constant searches above, never a value received.
+    # ana:lint-ok dynamic_sql — one of two constant searches
     pairs = ana.sql(
+        "WITH p AS (" + found + ") "
         "SELECT o.id AS out_id, i.id AS in_id, o.amount AS out_amount, i.amount AS in_amount, o.posted_on AS out_day, "
         "  i.posted_on AS in_day, o.bank_account AS out_bank, i.bank_account AS in_bank, "
         "  (SELECT account FROM finance.bank_account WHERE code = o.bank_account) AS out_ledger, "
         "  (SELECT account FROM finance.bank_account WHERE code = i.bank_account) AS in_ledger "
-        "FROM finance.bank_statement_line o JOIN finance.bank_statement_line i ON i.amount = -o.amount "
-        "  AND i.bank_account <> o.bank_account AND i.posted_on BETWEEN o.posted_on - 2 AND o.posted_on + 2 "
-        "WHERE o.status = 'open' AND i.status = 'open' AND o.amount < 0 "
-        "  AND ($1::bigint[] IS NULL OR o.id IN (SELECT unnest($1::bigint[])) OR i.id IN (SELECT unnest($1::bigint[]))) ORDER BY o.posted_on, o.id", list(only) if only is not None else None)
+        "FROM p JOIN finance.bank_statement_line o ON o.id = p.out_id JOIN finance.bank_statement_line i ON i.id = p.in_id "
+        "ORDER BY o.posted_on, o.id", *([] if only is None else [list(only)]))
     used, n = set(), 0
     for p in pairs:
         if p["out_id"] in used or p["in_id"] in used:

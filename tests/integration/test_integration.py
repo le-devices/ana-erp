@@ -5328,6 +5328,19 @@ class TestIntegratedFinance(Base):
         rec = self.reconciliation()
         self.assertEqual((rec[f"bank:{a}"], rec[f"bank:{b}"]), (0, 0))
 
+    def test_l_102_own_transfer_found_from_the_line_that_arrived_either_side(self):
+        """L-102: on an import, the transfer is looked for from the lines that arrived (the open backlog is never
+        joined whole) — the money in first and the money out later is found as well as the other order."""
+        a, b = self.bank(5), self.bank(6)
+        today = ana_today()
+        d = today.strftime("%Y%m%d")
+        amount = Decimal(f"6{SUFFIX[-3:]}.41")
+        r = self.ok("finance.import_statement", bank_account=b, content=self.ofx((d, str(amount), f"T5X{SUFFIX}", "TED RECEBIDA")))
+        self.assertEqual(r["reconciled"]["transfers"], 0)
+        r = self.ok("finance.import_statement", bank_account=a, content=self.ofx((d, str(-amount), f"T6X{SUFFIX}", "TED MESMA TITULARIDADE")))
+        self.assertEqual(r["reconciled"]["transfers"], 1)
+        self.assertEqual(self.scalar(f"SELECT count(*) FROM finance.bank_statement_line WHERE bank_account IN ('{a}', '{b}') AND status = 'open'"), 0)
+
     def test_ca_038_09_gateway_payout_clears_the_gateway_receivable(self):
         gw = f"t{SUFFIX}_pay"
         s, c, _ = http("PUT", f"/api/admin/connectors/{gw}", {"kind": "webhook_in", "inbound_program": "integration.generic_gateway_in"},
