@@ -9920,46 +9920,34 @@ def db_activity_report(before, after, what):
             + ", ".join(f"{t} {d}" for d, t in delta if d > 0) + "\n  em curso: " + (running.replace("\n", " | ") or "nada"))
 
 
-def plans_of_one_call(call):
-    """L-102: the real plan of every statement the calls ran, the nested ones (reference checks, triggers) included —
-    auto_explain logs everything for that call only (the database superuser turns it on and off around it, in the
-    test stack only) and the database log gives back each scan with the rows it read. Printed when an operation stays
-    over its budget: the statement that read is named by measure_reads, the plan here says why."""
-    import subprocess
+def scans_of_calls(call, tables=("finance.bank_statement_line", "finance.bank_statement", "finance.receipt")):
+    """L-102/L-103: how the calls read the tables named — sequential scans and index scans and the rows of each —
+    and what the planner knows of them (rows and pages in its statistics, pages on disk, last analysis). Printed when
+    an operation stays over its budget: measure_reads names the statement, this says whether its key checks scanned
+    the whole parent table and whether the statistics were stale. (auto_explain cannot be turned on here: the stack
+    sets it on the command line, which wins over ALTER SYSTEM — L-103.)"""
+    names = ", ".join(f"'{t}'" for t in tables)
+    q = ("SELECT s.schemaname || '.' || s.relname, s.seq_scan, s.seq_tup_read, COALESCE(s.idx_scan, 0), "
+         "COALESCE(s.idx_tup_fetch, 0), c.reltuples::bigint, c.relpages, pg_relation_size(c.oid) / 8192, "
+         "COALESCE(to_char(greatest(s.last_analyze, s.last_autoanalyze), 'HH24:MI:SS'), 'nunca'), s.n_mod_since_analyze "
+         "FROM pg_stat_user_tables s JOIN pg_class c ON c.oid = s.relid "
+         f"WHERE s.schemaname || '.' || s.relname IN ({names}) ORDER BY 1")
 
-    def su(sql):
-        subprocess.run(["docker", "compose", "exec", "-T", "db", "psql", "-U", "postgres", "-d", "ana", "-At",
-                        "-v", "ON_ERROR_STOP=1", "-c", sql], cwd=REPO, capture_output=True, text=True, timeout=60)
-    since = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    su("ALTER SYSTEM SET auto_explain.log_min_duration = 0")
-    su("SELECT pg_reload_conf()")
-    time.sleep(1)
-    try:
-        call()
-    finally:
-        su("ALTER SYSTEM RESET auto_explain.log_min_duration")
-        su("SELECT pg_reload_conf()")
-    log = subprocess.run(["docker", "compose", "logs", "--no-log-prefix", "--since", since, "db"], cwd=REPO,
-                         capture_output=True, text=True, timeout=60).stdout
-    seen = collections.Counter()
-    rows = collections.Counter()
-    query = last = None
-    for line in log.splitlines():
-        m = re.search(r"Query Text: (.*)", line)
-        if m:
-            query, last = " ".join(m.group(1).split())[:110], None
-            continue
-        m = re.search(r"((?:Seq Scan|Index Scan|Index Only Scan|Bitmap Heap Scan) (?:using \S+ )?on \S+(?: \w+)?)"
-                      r".*actual rows=(\d+) loops=(\d+)", line)
-        if m and query:
-            last = f"{m.group(1)} ← {query}"
-            seen[last] += 1
-            rows[last] += int(m.group(2)) * int(m.group(3))
-            continue
-        m = re.search(r"Rows Removed by Filter: (\d+)", line)
-        if m and last:
-            rows[last] += int(m.group(1))
-    return " | ".join(f"{n} linhas em {seen[k]}x: {k}" for k, n in rows.most_common(6)) or "nenhum plano no log"
+    def snap():
+        return {r.split("|")[0]: r.split("|")[1:] for r in psql(q).splitlines()}
+    settled_rows_read()
+    before = snap()
+    call()
+    settled_rows_read()
+    after = snap()
+    out = []
+    for name, v in after.items():
+        w = before.get(name, ["0"] * 9)
+        d = [int(v[i]) - int(w[i]) for i in range(4)]
+        out.append(f"{name}: {d[0]} varreduras ({d[1]} linhas), {d[2]} pelo índice ({d[3]} linhas); planejador vê "
+                   f"{v[4]} linhas em {v[5]} páginas, no disco {v[6]} páginas; analisada às {v[7]}, "
+                   f"{v[8]} mudanças desde então (agora {datetime.datetime.now(datetime.timezone.utc):%H:%M:%S})")
+    return " | ".join(out) or "tabelas não encontradas"
 
 
 def settled_rows_read():
@@ -10127,8 +10115,8 @@ class TestPerformanceBudget(Base):
                     print(f"\n  {k}, comandos que mais leram: " + " | ".join(f"{n} ← {q}" for q, n in self.top.most_common(5)),
                           file=sys.stderr, flush=True)
                     ctx = setup() if setup else None
-                    print(f"\n  {k}, planos das chamadas (o que mais leu): "
-                          + plans_of_one_call(lambda: [op(ctx, i) for i in range(min(n, 3))]), file=sys.stderr, flush=True)
+                    print(f"\n  {k}, como as chamadas leram: "
+                          + scans_of_calls(lambda: [op(ctx, i) for i in range(min(n, 3))]), file=sys.stderr, flush=True)
             # L-034: each one printed as soon as it is measured — a failure further on keeps what was measured before.
             print(f"\n  desempenho medido de {k}: {json.dumps(got[k])}; comandos que mais leram: "
                   + " | ".join(f"{n} ← {q[:120]}" for q, n in self.top.most_common(3)), file=sys.stderr, flush=True)
