@@ -9,7 +9,7 @@ Plano: [plan.md](plan.md) (22/12/2026), fase 1 em 15 etapas (uma PR cada). Antes
 Pendência do dono: um especialista (contador ou consultor trabalhista) confere os casos de teste do produto antes da
 primeira instalação com empregados (RNF-073-03).
 
-- [ ] T-073-01 Cadastro único de colaborador com abas trabalhistas, dependentes, conta de pagamento e histórico contratual com vigência (RF-073-02)
+- [x] T-073-01 Cadastro único de colaborador com abas trabalhistas, dependentes, conta de pagamento e histórico contratual com vigência (RF-073-02)
 - [ ] T-073-02 Categorias de vínculo, rubricas com fórmulas fechadas e incidências, tabelas e regimes com vigência, pacotes trabalhistas (RF-073-01, RF-073-03, CA-073-02)
 - [ ] T-073-03 Convenções coletivas por sindicato como dado versionado (RF-073-03)
 - [ ] T-073-04 Cálculo explicado e reproduzível, por colaborador e em paralelo; casos de teste trabalhistas que rodam antes de cada mudança (RF-073-04, RNF-073-01, RNF-073-03)

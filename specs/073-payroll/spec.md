@@ -1,6 +1,7 @@
 # 073 — Folha de pagamento (Brasil)
 
-Situação: especificada (nov/2026); plano em [plan.md](plan.md) (PR #178, 22/12/2026): fase 1 em 15 etapas, uma PR cada; a primeira
+Situação: especificada (nov/2026); plano em [plan.md](plan.md) (PR #178, 22/12/2026): fase 1 em 15 etapas, uma PR cada; etapa 1 (pessoa, vínculo e condições com vigência, sigilo pelo grupo `pessoal`)
+implementada (PR #179, 23/12/2026). A primeira
 folha CLT espera os casos conferidos por um especialista (fase 1v). Instalações no Brasil. É a base do eSocial (spec 074) e alimenta as obrigações
 (spec 075), o financeiro, a contabilidade e os custos de projeto.
 

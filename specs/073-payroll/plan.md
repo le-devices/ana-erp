@@ -131,6 +131,8 @@ padrão, para que nada do motor de impostos mude (P23):
 ## Fase 1 em etapas (uma PR cada)
 
 ### Etapa 1 — Pessoa, vínculo e contrato com vigência (T-073-01, RF-073-02, parte da RF-073-09)
+Feito (PR #179, 23/12/2026). As rotinas da folha declaram `# ana:restricted yes` (L-097): sem isso, o grupo não restringia
+rotina do produto. A cópia mascarada mantém o fecho das tabelas apontadas de fora (L-098).
 - **Banco:** migração 124, esquema `payroll`: `code` (listas do eSocial), `category`, `person`, `dependent`,
   `bond` (vínculo) e `contract` (condições com vigência). As categorias 101, 103, 701, 723 e 901 nascem com o mínimo;
   o pacote da etapa 2 as assume.
