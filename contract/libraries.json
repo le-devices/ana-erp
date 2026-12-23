@@ -1327,6 +1327,15 @@
     ],
     "varargs": false
    },
+   "refuse_pending": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "kind",
+     "c"
+    ],
+    "varargs": false
+   },
    "render": {
     "kwargs": false,
     "optional": [
@@ -1337,12 +1346,30 @@
     ],
     "varargs": false
    },
+   "rules_of": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "result",
+     "layout_codes"
+    ],
+    "varargs": false
+   },
    "series_row": {
     "kwargs": false,
     "optional": [
      "series_id"
     ],
     "required": [],
+    "varargs": false
+   },
+   "show": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "c",
+     "title"
+    ],
     "varargs": false
    },
    "taxes_of": {

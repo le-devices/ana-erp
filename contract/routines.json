@@ -4151,6 +4151,57 @@
   },
   "writes": false
  },
+ "fiscal.notes": {
+  "errors": [
+   "INVALID_PARAMETER"
+  ],
+  "headers": {
+   "command": "notas",
+   "exposed": "yes",
+   "read_only": "yes"
+  },
+  "params": {
+   "customer": {
+    "required": false,
+    "type": "int"
+   },
+   "date_from": {
+    "required": false,
+    "type": "date"
+   },
+   "date_to": {
+    "min": "{'field': 'date_from'}",
+    "required": false,
+    "type": "date"
+   },
+   "number": {
+    "required": false,
+    "type": "int"
+   },
+   "show": {
+    "choices": [
+     "all",
+     "attention",
+     "authorized",
+     "cancelled",
+     "queued",
+     "rejected",
+     "undelivered"
+    ],
+    "default": "all",
+    "required": false,
+    "type": "str"
+   }
+  },
+  "result": {
+   "keys": [
+    "count",
+    "counts",
+    "items"
+   ]
+  },
+  "writes": false
+ },
  "fiscal.resend": {
   "errors": [],
   "headers": {},

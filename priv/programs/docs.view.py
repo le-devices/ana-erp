@@ -682,6 +682,13 @@ def view_fiscal_document(key):
     if origin:
         acts.append({"label": f"Abrir {FISCAL_ORIGIN.get(d['origin_kind'], 'origem').lower()} {d['origin_key']}",
                      **common.link(origin[0], origin[1]), "open": True})
+    if not ana.context.party:                                # the panel's actions, also on the note (spec 059 etapa 5b)
+        if d["status"] == "rejected":
+            acts.insert(0, {"label": "Reenviar", "program": "fiscal.resend", "params": {"document": d["id"]}, "style": "primary",
+                            "confirm": f"Reenviar a nota {d['number']} ao órgão, com o mesmo número?"})
+        if d["status"] == "authorized" and not d["delivered_at"] and d["delivery_error"]:
+            acts.append({"label": "Entregar de novo", "program": "fiscal.deliver", "params": {"document": d["id"]}})
+        acts.append({"label": "Todas as notas", "program": "fiscal.notes", "open": True})
     bills = ana.sql("SELECT id, document FROM finance.bill WHERE fiscal_document_id = $1 ORDER BY id", d["id"])
     if bills:
         ana.table([{"título": b["document"], "_open": common.link("bill", b["id"])} for b in bills], title="Títulos da fatura")
