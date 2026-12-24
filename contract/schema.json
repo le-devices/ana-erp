@@ -2320,7 +2320,7 @@
    "updated_by": "text not null"
   }
  },
- "migration": "124_payroll_people",
+ "migration": "125_statement_open_amount",
  "values": {
   "analytics.refresh_state.fact_mode": [
    "appended",

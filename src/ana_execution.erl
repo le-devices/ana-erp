@@ -120,7 +120,17 @@
     sql_by_hash = #{} :: map(),
     sql_us = 0 :: non_neg_integer(),
     profile_req = false :: boolean(),
-    profile :: map() | null | undefined
+    profile :: map() | null | undefined,
+    %% L-102: rows the execution's own transaction read (scans and index fetches), when asked — the database-wide
+    %% counter also carries the core's background work. Reading the statistics costs ~2 ms, so only on request.
+    reads_req = false :: false | tables | statements,
+    reads_base = 0 :: non_neg_integer(),
+    reads_last = 0 :: non_neg_integer(),      % after the previous statement: each one's own share
+    reads_by_hash = #{} :: map(),             % hash => {normalized SQL, rows read}
+    tables_base = #{} :: map(),               % table => {seq scans, rows, index scans, rows} at the open (L-102)
+    reads_tables = [] :: [map()],             % the transaction's own, by table: how each one was read
+    backend_pid :: binary() | undefined,
+    rows_scanned :: non_neg_integer() | undefined
 }).
 
 %% ==========================================================================
@@ -327,7 +337,11 @@ init(#{id := Id, program := Program, params := Params, user := User,
                  true -> maps:get(snapshot, Op);
                  false -> undefined
              end,
-             profile_req = maps:get(profile, Op, false) =:= true andalso ana_security:has_role(User, <<"developer">>)},
+             profile_req = maps:get(profile, Op, false) =:= true andalso ana_security:has_role(User, <<"developer">>),
+             reads_req = case maps:get(measure_reads, Op, false) of
+                 M when M =:= tables; M =:= statements -> ana_security:has_role(User, <<"developer">>) andalso M;
+                 _ -> false
+             end},
     %% RF-019-09: logs of this process carry the execution, program and user.
     logger:set_process_metadata(#{execution_id => Id, program => Program, user => maps:get(username, User)}),
     {ok, St, {continue, start}}.
@@ -382,6 +396,8 @@ handle_info({Port, {exit_status, S}}, St = #st{status = Status}) when Status =/=
             {noreply, St}
     end;
 %% Result of an asynchronous operation (SQL, remote) — RNF-002-04
+handle_info({pending, Ref, {measured, Res, Reads}}, St = #st{pending = {Ref, _, _}}) ->
+    handle_info({pending, Ref, Res}, statement_reads(Reads, St));
 handle_info({pending, Ref, Res}, St = #st{pending = {Ref, _, RequestId}}) ->
     {Res2, St2} = count_rows(Res, St),
     respond(RequestId, Res2, St2),
@@ -494,8 +510,8 @@ prepare_run(P, L, St) ->
                 [{ok, [], []} | _] = Rs ->
                     case [E || {error, E} <- Rs] of
                         [] when St2#st.rehearse ->
-                            open_frame(P, undefined, undefined, St2#st{in_tx = true, stats_base = ana_rehearsal:baseline(C)});
-                        [] -> open_frame(P, undefined, undefined, St2#st{in_tx = true});
+                            open_frame(P, undefined, undefined, reads_base(C, St2#st{in_tx = true, stats_base = ana_rehearsal:baseline(C)}));
+                        [] -> open_frame(P, undefined, undefined, reads_base(C, St2#st{in_tx = true}));
                         [E | _] -> {error, sql_error(E), St2}
                     end;
                 Other ->
@@ -668,11 +684,11 @@ request(Op, Id, _, St = #st{sql_count = N, limits = #{<<"max_sql">> := Max}})
     St;
 request(<<"sql">>, Id, #{<<"sql">> := Sql} = A, St) when is_binary(Sql) ->
     Params = maps:get(<<"params">>, A, []),
-    async(Id, fun(C) -> ana_db:query(C, Sql, as_list(Params)) end,
+    async(Id, reads_after(fun(C) -> ana_db:query(C, Sql, as_list(Params)) end, St),
           St#st{sql_count = St#st.sql_count + 1, sql_cur = {now_us(), Sql, maps:get(<<"at">>, A, null)}});
 request(<<"sql_batch">>, Id, #{<<"sql">> := Sql, <<"batch">> := Batch} = A, St)
   when is_binary(Sql), is_list(Batch) ->
-    async(Id, fun(C) -> ana_db:batch(C, Sql, [as_list(P) || P <- Batch]) end,
+    async(Id, reads_after(fun(C) -> ana_db:batch(C, Sql, [as_list(P) || P <- Batch]) end, St),
           St#st{sql_count = St#st.sql_count + length(Batch), sql_cur = {now_us(), Sql, maps:get(<<"at">>, A, null)}});
 request(<<"remote">>, Id, #{<<"system">> := S, <<"function">> := F} = A, St) ->
     P = maps:get(<<"params">>, A, #{}),
@@ -890,7 +906,8 @@ root_end(M, St0) ->
     root_end2(M, add_usage(M, St0#st{profile = maps:get(<<"profile">>, M, null),
                                      coverage = maps:get(<<"coverage">>, M, null)})).
 
-root_end2(#{<<"ok">> := true} = M, St0 = #st{conn = C}) ->
+root_end2(#{<<"ok">> := true} = M, St00 = #st{conn = C}) ->
+    St0 = rows_scanned(C, St00),
     Result = maps:get(<<"result">>, M, null),
     %% Spec 022: parts not gathered are cancelled; atomic parts decide the commit.
     St = part_cancel(pending_parts(St0), <<"parte não aguardada: a execução principal terminou"/utf8>>, St0),
@@ -1581,9 +1598,86 @@ add_usage(#{<<"usage">> := #{<<"cpu_ms">> := Cpu, <<"max_rss_kb">> := Rss}}, St)
     St#st{cpu_ms = St#st.cpu_ms + Cpu, max_rss_kb = max(St#st.max_rss_kb, Rss)};
 add_usage(_, St) -> St.
 
-usage(St) ->
-    #{cpu_ms => St#st.cpu_ms, max_rss_kb => St#st.max_rss_kb,
-      sql_count => St#st.sql_count, rows_read => St#st.rows_read}.
+usage(St = #st{rows_scanned = Scanned}) ->
+    U = #{cpu_ms => St#st.cpu_ms, max_rss_kb => St#st.max_rss_kb,
+          sql_count => St#st.sql_count, rows_read => St#st.rows_read},
+    case Scanned of
+        undefined -> U;
+        _ ->
+            U1 = U#{rows_scanned => Scanned, reads_by_table => St#st.reads_tables, backend_pid => St#st.backend_pid},
+            case St#st.reads_req of
+                statements -> U1#{top_reads => top_reads(St#st.reads_by_hash)};
+                _ -> U1
+            end
+    end.
+
+%% L-102: the per-transaction statistics of a pooled connection may still carry earlier transactions' counts not
+%% yet flushed (see ana_rehearsal:baseline/1): the base is taken when the transaction opens and subtracted at its end.
+%% Parts in their own transactions (spec 022) are not counted; the root's is.
+%% L-105: reading the statistics costs ~2 ms (one row per table of the database), so the count reads them twice per
+%% transaction — at the open and at the end, the tables and the total from the same read. Reading them after every
+%% statement (the share of each one) tripled the time the budget measures: only on request ("statements").
+reads_base(_C, St = #st{reads_req = false}) -> St;
+reads_base(C, St) ->
+    Tables = xact_tables(C),
+    N = tables_total(Tables),
+    St#st{reads_base = N, reads_last = N, tables_base = Tables, backend_pid = backend_pid(C)}.
+
+%% Each statement's own share (its triggers and foreign-key checks included), so the answer names what read.
+reads_after(Fun, #st{reads_req = statements}) -> fun(C) -> R = Fun(C), {measured, R, xact_reads(C)} end;
+reads_after(Fun, _St) -> Fun.
+
+statement_reads(Reads, St = #st{sql_cur = {_, Sql, _}, reads_last = Last, reads_by_hash = By}) ->
+    Norm = ana_sql_stats:normalize(Sql),
+    H = ana_sql_stats:hash(Norm),
+    D = max(0, Reads - Last),
+    {Q, N} = maps:get(H, By, {Norm, 0}),
+    St#st{reads_last = max(Last, Reads), reads_by_hash = By#{H => {Q, N + D}}};
+statement_reads(_Reads, St) -> St.
+
+top_reads(By) ->
+    Top = lists:sublist(lists:reverse(lists:keysort(2, [{Q, N} || {Q, N} <- maps:values(By), N > 0])), 5),
+    [#{sql => binary:part(Q, 0, min(byte_size(Q), 300)), rows => N} || {Q, N} <- Top].
+
+rows_scanned(_C, St = #st{reads_req = false}) -> St;
+rows_scanned(C, St = #st{in_tx = true}) ->
+    End = xact_tables(C),
+    St#st{rows_scanned = max(0, tables_total(End) - St#st.reads_base), reads_tables = table_reads(St#st.tables_base, End)};
+rows_scanned(_C, St) -> St.
+
+tables_total(Tables) -> lists:sum([SR + IR || {_, SR, _, IR} <- maps:values(Tables)]).
+
+%% How the transaction read each table — sequential scans or the index, and the rows of each — so a key check that
+%% scans the whole parent table shows as one sequential scan per row checked. The 5 tables that read the most.
+-spec table_reads(map(), map()) -> [map()].
+table_reads(Base, End) ->
+    D = [{T, S - S0, SR - SR0, I - I0, IR - IR0}
+         || {T, {S, SR, I, IR}} <- maps:to_list(End),
+            {S0, SR0, I0, IR0} <- [maps:get(T, Base, {0, 0, 0, 0})]],
+    Top = lists:sublist(lists:reverse(lists:keysort(1, [{SR + IR, X} || X = {_, _, SR, _, IR} <- D, SR + IR > 0])), 5),
+    [#{table => T, seq_scans => S, seq_rows => SR, index_scans => I, index_rows => IR} || {_, {T, S, SR, I, IR}} <- Top].
+
+xact_tables(C) ->
+    case epgsql:squery(C, "SELECT schemaname || '.' || relname, seq_scan, seq_tup_read, COALESCE(idx_scan, 0), "
+                          "COALESCE(idx_tup_fetch, 0) FROM pg_stat_xact_user_tables "
+                          "WHERE seq_scan + COALESCE(idx_scan, 0) > 0 OR seq_tup_read + COALESCE(idx_tup_fetch, 0) > 0") of
+        {ok, _, Rows} -> maps:from_list([{T, {binary_to_integer(S), binary_to_integer(SR), binary_to_integer(I),
+                                               binary_to_integer(IR)}} || {T, S, SR, I, IR} <- Rows]);
+        _ -> #{}
+    end.
+
+backend_pid(C) ->
+    case epgsql:squery(C, "SELECT pg_backend_pid()::text") of
+        {ok, _, [{P}]} -> P;
+        _ -> undefined
+    end.
+
+xact_reads(C) ->
+    case epgsql:squery(C, "SELECT COALESCE(sum(seq_tup_read + COALESCE(idx_tup_fetch, 0)), 0)::bigint "
+                          "FROM pg_stat_xact_user_tables") of
+        {ok, _, [{N}]} -> binary_to_integer(N);
+        _ -> 0
+    end.
 
 %% ==========================================================================
 %% Helpers

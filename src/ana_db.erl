@@ -22,6 +22,9 @@
 -define(CACHE_MAX_PER_CONNECTION, 400).
 %% L-030: after this many rows written, the connection's cached plans are stale (see replan_after/2).
 -define(REPLAN_ROWS, 5000).
+%% L-104: a loan that wrote at least this many rows checks, before its commit, whether a table it inserted into has
+%% grown past what the planner knows of it (see growth_sql/0).
+-define(GROWTH_ROWS, 100).
 -define(CHECKOUT_TIMEOUT, 15000).
 %% Spec 083 (D8): the time limit of the analysis run after a transaction that wrote in volume.
 -define(ANALYZE_TIMEOUT_MS, 60000).
@@ -486,6 +489,7 @@ find(C, Client, Busy) ->
 release(C, St = #st{queue = Q}) ->
     ets:delete(?CACHE, {C, '$written'}),            % L-030: rows are counted per loan, not forever
     ets:delete(?CACHE, {C, '$bulk'}),
+    ets:delete(?CACHE, {C, '$grew'}),
     case queue:out(Q) of
         {{value, {From, Client, Ref}}, Q2} ->
             case is_process_alive(Client) of
@@ -570,16 +574,18 @@ written_rows(_) -> [].
 
 %% Rows written during one loan of the connection (a request, a run, a job), kept with the connection (the statement
 %% cache) so that every process using the loan adds to it; it goes back to 0 when the connection returns to the pool.
-%% Only a loan that writes in volume drops the plans: writes spread over many loans grow the tables slowly, and
-%% autovacuum's ANALYZE already makes their plans again. Counting them forever would drop the plans of every
+%% Only a loan that writes in volume drops the plans. Counting them forever would drop the plans of every
 %% connection now and then, in the middle of ordinary work (the integration queue's p95 went from 15 to 50 ms in the
 %% baseline of PR #67). The counter goes back to 0 when it passes the limit, atomically; 0 after an increment says
-%% it did.
+%% it did. Writes spread over many loans are not "slow" by nature (L-104: imports of 100 lines one after the other
+%% grew a table tenfold inside autovacuum's interval): a loan that wrote ?GROWTH_ROWS rows is marked, and its commit
+%% looks at how much its tables grew (bulk_tables/1).
 written(_, 0) -> ok;
 written(C, N) ->
     Key = {C, '$written'},
     case ets:update_counter(?CACHE, Key, {2, N, ?REPLAN_ROWS - 1, 0}, {Key, 0}) of
         0 -> ets:insert(?CACHE, {{C, '$bulk'}, true}), discard_plans(C);
+        W when W >= ?GROWTH_ROWS -> ets:insert(?CACHE, {{C, '$grew'}, true}), ok;
         _ -> ok
     end.
 
@@ -588,15 +594,29 @@ written(C, N) ->
 %% volume (the counter above passed the limit in this loan) has its tables analyzed right after its commit. Before
 %% the commit it reads, from the transaction's own statistics, the tables it changed by at least the same limit —
 %% one cheap read, only in the loans that wrote in volume. A transaction undone analyzes nothing.
+%%
+%% L-104: a plan is made again only when the planner's picture of the table changes (an analysis, a vacuum). So a
+%% connection that still keeps a plan made for a small table — a reference check that reads the whole table — means
+%% the planner still believes the table is small: its file has grown past the pages the last analysis saw. A loan
+%% that wrote ?GROWTH_ROWS rows has analyzed, after its commit, every table it inserted into whose file has doubled
+%% since (at least 4 pages more): the stale plans of every connection go, and a table is never more than twice what
+%% the planner thinks. Same rule as ana_datacopy (replan when the table doubles), now across loans. The analysis runs
+%% after the commit, out of the response's way, so the next call may start before it ends: this connection — the one
+%% the pool most likely lends next — drops its own plans at once (DISCARD PLANS, before the commit: it writes nothing;
+%% should it fail, the commit reports it), and the planner, with the file's present size, makes them right again.
 -spec bulk_tables(pid()) -> [binary()].
 bulk_tables(C) ->
-    case ets:lookup(?CACHE, {C, '$bulk'}) of
-        [] -> [];
-        _ ->
-            Sql = ["SELECT format('%I.%I', schemaname, relname) FROM pg_stat_xact_user_tables "
-                   "WHERE n_tup_ins + n_tup_upd + n_tup_del >= ", integer_to_list(?REPLAN_ROWS), " ORDER BY 1"],
+    Bulk = ets:member(?CACHE, {C, '$bulk'}),
+    case Bulk orelse ets:member(?CACHE, {C, '$grew'}) of
+        false -> [];
+        true ->
+            Sql = ["SELECT format('%I.%I', s.schemaname, s.relname) FROM pg_stat_xact_user_tables s "
+                   "JOIN pg_class c ON c.oid = s.relid WHERE ", growth_sql(),
+                   [[" OR s.n_tup_ins + s.n_tup_upd + s.n_tup_del >= ", integer_to_list(?REPLAN_ROWS)] || Bulk],
+                   " ORDER BY 1"],
             case epgsql:squery(C, Sql) of
-                {ok, _, Rows} -> [T || {T} <- Rows];
+                {ok, _, []} -> [];
+                {ok, _, Rows} -> _ = discard_plans(C), [T || {T} <- Rows];
                 _ -> []
             end
     end.
@@ -615,6 +635,11 @@ mark_volume(C, Sql) ->
 -spec calls_volume(iodata(), none | binary:cp()) -> boolean().
 calls_volume(_, none) -> false;
 calls_volume(Sql, Pattern) -> binary:match(iolist_to_binary(Sql), Pattern) =/= nomatch.
+
+%% The tables this transaction inserted into whose file holds twice the pages the planner last saw (4 at least).
+-spec growth_sql() -> iolist().
+growth_sql() ->
+    "(s.n_tup_ins > 0 AND pg_relation_size(s.relid) >= 8192::bigint * greatest(2 * c.relpages, c.relpages + 4))".
 
 %% The call is the name followed by "(": a table with a longer name (carbon.refresh_state) is not the function.
 -spec volume_pattern([binary()]) -> none | binary:cp().

@@ -8,6 +8,7 @@ Run: ANA_URL=http://localhost:8080 python3 -m unittest discover -s tests/integra
 """
 
 import base64
+import collections
 import hashlib
 import concurrent.futures
 import datetime
@@ -5328,6 +5329,19 @@ class TestIntegratedFinance(Base):
         rec = self.reconciliation()
         self.assertEqual((rec[f"bank:{a}"], rec[f"bank:{b}"]), (0, 0))
 
+    def test_l_102_own_transfer_found_from_the_line_that_arrived_either_side(self):
+        """L-102: on an import, the transfer is looked for from the lines that arrived (the open backlog is never
+        joined whole) — the money in first and the money out later is found as well as the other order."""
+        a, b = self.bank(5), self.bank(6)
+        today = ana_today()
+        d = today.strftime("%Y%m%d")
+        amount = Decimal(f"6{SUFFIX[-3:]}.41")
+        r = self.ok("finance.import_statement", bank_account=b, content=self.ofx((d, str(amount), f"T5X{SUFFIX}", "TED RECEBIDA")))
+        self.assertEqual(r["reconciled"]["transfers"], 0)
+        r = self.ok("finance.import_statement", bank_account=a, content=self.ofx((d, str(-amount), f"T6X{SUFFIX}", "TED MESMA TITULARIDADE")))
+        self.assertEqual(r["reconciled"]["transfers"], 1)
+        self.assertEqual(self.scalar(f"SELECT count(*) FROM finance.bank_statement_line WHERE bank_account IN ('{a}', '{b}') AND status = 'open'"), 0)
+
     def test_ca_038_09_gateway_payout_clears_the_gateway_receivable(self):
         gw = f"t{SUFFIX}_pay"
         s, c, _ = http("PUT", f"/api/admin/connectors/{gw}", {"kind": "webhook_in", "inbound_program": "integration.generic_gateway_in"},
@@ -8525,11 +8539,40 @@ class TestStalePlans(Base):
         self.assertEqual(c.get("error", {}).get("code"), "DESFEITO", c)
         self.assertFalse(self.wait_analyses(n0, 4))
 
-    def test_writes_below_the_limit_analyze_nothing(self):
+    def test_writes_that_do_not_double_the_table_analyze_nothing(self):
+        # A table the planner already knows as large (20 000 rows): 1 000 more, below the volume limit, change nothing.
+        psql(f"INSERT INTO {self.t} (code) SELECT g % 2000 FROM generate_series(1, 20000) g; ANALYZE {self.t}")
         n0 = self.analyses()
         s, c, _ = self.run_program(self.write, {"n": 1000})
         self.assertEqual(s, 200, c)
         self.assertFalse(self.wait_analyses(n0, 4))
+
+    def test_l_104_growth_across_small_transactions_is_analyzed(self):
+        """L-104: imports of 100 lines one after the other grew the statement lines tenfold inside autovacuum's
+        interval, and a connection kept checking the foreign key by reading the whole table. Each transaction here
+        writes 300 rows (far below the volume limit): once the file holds twice the pages the planner last saw, the
+        commit has the table analyzed, and the other connection reads it by the index again."""
+        other = PsqlSession()
+        try:
+            other.run("SET plan_cache_mode = force_generic_plan")
+            other.run(f"PREPARE by_code(int) AS SELECT id FROM {self.t} WHERE code = $1")
+            self.assertIn("Seq Scan", other.run("EXPLAIN (COSTS OFF) EXECUTE by_code(7)"))
+            n0 = self.analyses()
+            s, c, _ = self.run_program(self.write, {"n": 300})     # 2 pages: not twice what the planner saw (+4)
+            self.assertEqual(s, 200, c)
+            self.assertFalse(self.wait_analyses(n0, 3), "analisada antes de a tabela dobrar")
+            for k in range(5):
+                s, c, _ = self.run_program(self.write, {"n": 300})
+                self.assertEqual(s, 200, c)
+                if self.wait_analyses(n0, 3):
+                    break
+            else:
+                self.fail("a tabela cresceu em transações pequenas e não foi analisada")
+            after = other.run("EXPLAIN (COSTS OFF) EXECUTE by_code(7)")
+            print(f"\nanalisada depois de {k + 2} transações de 300 linhas | depois: {after.splitlines()[0]}")
+            self.assertNotIn("Seq Scan", after, after)
+        finally:
+            other.close()
 
 
 class TestPlanJumpRecorded(unittest.TestCase):
@@ -9937,7 +9980,11 @@ def performance_over_budget(budget, got):
 class TestPerformanceBudget(Base):
     """Spec 083 (T-083-05, D4, RF-083-05, CA-083-03): time and rows read of the critical operations, with the volume
     the battery itself creates, against the targets in priv/performance_budget.json — the same file the installation's
-    "Desempenho do SQL" screen shows. ANA_PERF_BUDGET=write rewrites the measured values and the targets."""
+    "Desempenho do SQL" screen shows. ANA_PERF_BUDGET=write rewrites the measured values and the targets.
+
+    L-102: the rows read are counted by the core in each execution's own transaction (`measure_reads`), so the core's
+    background work (receipts, scheduler, the program catalog read by every API call) never enters them: the count
+    decides at once. The database-wide counter is still printed, as a clue, and decides nothing."""
 
     @classmethod
     def setUpClass(cls):
@@ -9945,27 +9992,47 @@ class TestPerformanceBudget(Base):
         with open(PERF_BUDGET_FILE, encoding="utf-8") as f:
             cls.budget = json.load(f)
         cls.round = 0
+        cls.scanned = None
+        cls.top = collections.Counter()
+        cls.calls = []
+        cls.trial = 0
+        cls.reads_mode = True          # L-105: the count only; each statement's share only when diagnosing
 
     def run_ok(self, program, params):
-        s, c, _ = self.run_program(program, params)
+        s, c, _ = self.run_program(program, params, measure_reads=self.reads_mode)
         self.assertEqual(s, 200, c)
         self.assertNotIn("error", c, c.get("error"))
+        if self.scanned is not None:
+            self.scanned.append(c["usage"]["rows_scanned"])
+            self.top.update({t["sql"]: t["rows"] for t in c["usage"].get("top_reads", [])})
+            self.calls.append((self.trial, program, c["usage"]["rows_scanned"], c["usage"].get("backend_pid"),
+                               c["usage"].get("reads_by_table", [])))
         return c["result"]
 
     def measure(self, setup, op, n, trials=2):
-        """Median wall time of one call (the API round trip) and rows read per call; the lowest of the trials —
-        the core's own background work (scheduler, statistics) also reads, never less."""
+        """Median wall time of one call (the API round trip), median rows read per call by its own transactions
+        (counted; an operation of two calls adds both) and rows read by the whole database per call (a clue only);
+        the lowest of the trials."""
         best = None
-        for _ in range(trials):
+        type(self).calls = []                            # every call of every trial, for the diagnosis (L-102)
+        for trial in range(trials):
             ctx = setup() if setup else None
             base = settled_rows_read()
-            times = []
+            times, counted = [], []
+            type(self).top = collections.Counter()
+            type(self).trial = trial + 1
             for i in range(n):
+                self.scanned = []
                 t0 = time.monotonic()
-                op(ctx, i)
-                times.append((time.monotonic() - t0) * 1000)
+                try:
+                    op(ctx, i)
+                finally:
+                    times.append((time.monotonic() - t0) * 1000)
+                    counted.append(sum(self.scanned))
+                    self.scanned = None
             rows = (settled_rows_read() - base) / n
-            got = {"ms": round(statistics.median(times)), "rows_read": round(rows)}
+            got = {"ms": round(statistics.median(times)), "rows_read": round(statistics.median(counted)),
+                   "db_rows_read": round(rows)}
             best = got if best is None else {k: min(best[k], got[k]) for k in got}
         return best
 
@@ -9984,6 +10051,25 @@ class TestPerformanceBudget(Base):
              "ON CONFLICT (code) DO NOTHING")
         self.run_ok("finance.save_bank_account", {"code": tag, "name": f"Banco desempenho {tag}", "account": account})
         return tag
+
+    STATEMENT_FLOOR = 3000
+
+    def statement_floor(self):
+        """L-104: the statement operations are measured over a known volume — at least 3 000 statement lines, with
+        fresh statistics. Below ~5 pages the planner checks a key by reading the table (its cost model says it is as
+        cheap as the index, and the time agrees), so the rows read would depend on how many lines the tests before
+        left (the 100 000-line import deletes its own). The lines missing go to an account of their own, "ignored":
+        no reconciliation, transfer or receipt ever reads them."""
+        have = int(psql("SELECT count(*) FROM finance.bank_statement_line"))
+        if have < self.STATEMENT_FLOOR:
+            bank = self.bank()
+            psql(f"WITH s AS (INSERT INTO finance.bank_statement (bank_account, source, imported_by) "
+                 f"VALUES ('{bank}', 'api', 'teste de desempenho') RETURNING id) "
+                 "INSERT INTO finance.bank_statement_line (statement_id, bank_account, posted_on, amount, description, "
+                 "dedup_key, status) "
+                 f"SELECT s.id, '{bank}', current_date - 400, (7000000 + g)::numeric / 100, 'volume do teste', "
+                 f"'vol-' || g, 'ignored' FROM s, generate_series(1, {self.STATEMENT_FLOOR - have}) g")
+        psql("ANALYZE finance.bank_statement_line; ANALYZE finance.bank_statement; ANALYZE finance.receipt")
 
     def statement_in(self, bank, i):
         lines = [{"date": ana_today().isoformat(), "amount": f"{100 + k}.{i:02d}", "description": f"TED RECEBIDA {k}",
@@ -10022,6 +10108,14 @@ class TestPerformanceBudget(Base):
         self.run_ok("finance.close_period", {"action": "reopen", "until": (old - datetime.timedelta(days=1)).isoformat(),
                                              "reason": "teste automatizado de desempenho"})
 
+    def print_calls(self, k, when):
+        """L-102: each call of a measurement (every trial), by connection and table, from its own transaction — a key
+        check that scans the whole parent table shows as one sequential scan per row checked."""
+        for trial, program, rows, pid, tables in self.calls:
+            print(f"\n  {k}, {when}, tentativa {trial}, {program} na conexão {pid}: {rows} linhas — " + "; ".join(
+                f"{x['table']} {x['seq_scans']} varreduras ({x['seq_rows']} linhas), {x['index_scans']} pelo "
+                f"índice ({x['index_rows']} linhas)" for x in tables), file=sys.stderr, flush=True)
+
     def test_ca_083_03_critical_operations_within_target(self):
         if not psql_available():
             self.skipTest("psql no contêiner indisponível")
@@ -10037,21 +10131,41 @@ class TestPerformanceBudget(Base):
             "docs_view": (lambda: self.new_orders(1)[0], lambda c, _i: self.run_ok("docs.view", {"kind": "order", "key": str(c)}), 10),
         }
         got = {}
+        self.statement_floor()                            # L-104: a known volume of statement lines
         activity = db_activity_snapshot()                 # L-048
         for k, (setup, op, n) in ops.items():
             got[k] = self.measure(setup, op, n)
             one = {"operations": {k: self.budget["operations"][k]}} if k in self.budget["operations"] else None
             if one and performance_over_budget(one, {k: got[k]}) and os.environ.get("ANA_PERF_BUDGET") != "write":
-                # L-056: measured again (the lowest still wins) and, when it stays over, which tables this operation read.
+                # L-056: measured again (the lowest still wins; the count repeats, the time may not) and, when it stays
+                # over, which tables the database read meanwhile.
                 first, before = got[k], db_activity_snapshot()
-                again = self.measure(setup, op, n)
+                self.print_calls(k, "primeira medida")
+                type(self).reads_mode = "statements"           # L-105: costs time; the lowest time still wins
+                try:
+                    again = self.measure(setup, op, n)
+                finally:
+                    type(self).reads_mode = True
                 got[k] = {m: min(first[m], again[m]) for m in first}
                 print(f"\n  {k} acima da meta ({json.dumps(first)}), medido de novo: {json.dumps(again)}", file=sys.stderr, flush=True)
                 if performance_over_budget(one, {k: got[k]}):
                     print(f"\n  {k}: " + db_activity_report(before, db_activity_snapshot(), 0), file=sys.stderr, flush=True)
+                    # L-102: the statements that read the most in the last measurement (their triggers and key checks in).
+                    print(f"\n  {k}, comandos que mais leram: " + " | ".join(f"{n} ← {q}" for q, n in self.top.most_common(5)),
+                          file=sys.stderr, flush=True)
+                    self.print_calls(k, "medida de novo")
             # L-034: each one printed as soon as it is measured — a failure further on keeps what was measured before.
-            print(f"\n  desempenho medido de {k}: {json.dumps(got[k])}", file=sys.stderr, flush=True)
-        print("\n  desempenho medido (mediana em ms, linhas lidas por chamada):", json.dumps(got), file=sys.stderr)
+            read = collections.Counter()
+            for _trial, _program, _rows, _pid, tables in self.calls:
+                read.update({x["table"]: x["seq_rows"] + x["index_rows"] for x in tables})
+            # Every call's count, trial by trial: an expensive call shows even when the median passes (L-104).
+            per_call = " / ".join(" ".join(str(rows) for tr, _p, rows, _pid, _t in self.calls if tr == trial)
+                                  for trial in sorted({c[0] for c in self.calls}))
+            print(f"\n  desempenho medido de {k}: {json.dumps(got[k])}; linhas por chamada: {per_call}; tabelas que "
+                  "mais leram, por chamada: " + ", ".join(f"{tb} {n // max(1, len(self.calls))}"
+                                                          for tb, n in read.most_common(3)), file=sys.stderr, flush=True)
+        print("\n  desempenho medido (mediana em ms; linhas lidas pela transação da chamada; db_rows_read = banco inteiro, "
+              "só pista):", json.dumps(got), file=sys.stderr)
         if os.environ.get("ANA_PERF_BUDGET") == "write":
             b = dict(self.budget)
             b["version"] = ana_today().isoformat()
@@ -10068,6 +10182,35 @@ class TestPerformanceBudget(Base):
         if over:
             print("\n  " + db_activity_report(activity, db_activity_snapshot(), 0), file=sys.stderr, flush=True)
         self.assertEqual(over, [], "operação crítica acima da meta (priv/performance_budget.json): " + "; ".join(over))
+
+    def test_l_102_rows_read_by_the_execution_own_transaction(self):
+        """L-102: `measure_reads` counts what the execution's own transaction read — the same call twice reads the
+        same rows, whatever the core does in the background; without asking (or without the developer role), nothing
+        is counted and nothing is added to the answer."""
+        order = self.new_orders(1)[0]
+        runs = [self.run_program("docs.view", {"kind": "order", "key": str(order)}, measure_reads=True) for _ in range(3)]
+        counted = [c["usage"]["rows_scanned"] for s, c, _ in runs if s == 200]
+        self.assertEqual(len(counted), 3, runs)
+        self.assertGreater(counted[0], 0)
+        self.assertEqual(len(set(counted)), 1, counted)
+        # L-105: the count reads the statistics only at the open and at the end — no statement's share unless asked
+        self.assertNotIn("top_reads", runs[0][1]["usage"])
+        s, c, _ = self.run_program("docs.view", {"kind": "order", "key": str(order)}, measure_reads="statements")
+        self.assertEqual(s, 200, c)
+        self.assertEqual(c["usage"]["rows_scanned"], counted[0], c["usage"])
+        top = c["usage"]["top_reads"]                   # what read, statement by statement (at most 5)
+        self.assertTrue(1 <= len(top) <= 5 and sum(t["rows"] for t in top) <= counted[0], top)
+        tables = runs[0][1]["usage"]["reads_by_table"]  # and table by table: scans and index, with their rows
+        self.assertTrue(1 <= len(tables) <= 5, tables)
+        self.assertLessEqual(sum(x["seq_rows"] + x["index_rows"] for x in tables), counted[0], tables)
+        self.assertTrue(runs[0][1]["usage"]["backend_pid"], runs[0][1]["usage"])
+        s, c, _ = self.run_program("docs.view", {"kind": "order", "key": str(order)})
+        self.assertNotIn("rows_scanned", c["usage"])
+        self.assertNotIn("top_reads", c["usage"])
+        self.assertNotIn("reads_by_table", c["usage"])
+        _, user = new_user("user")
+        s, c, _ = self.run_program("docs.view", {"kind": "order", "key": str(order)}, token=user, measure_reads=True)
+        self.assertNotIn("rows_scanned", c.get("usage", {}), c)
 
     def test_ca_083_03_message_names_operation_target_and_measured(self):
         budget = {"operations": {"x": {"label": "Faturar pedido", "program": "sales.invoice_order", "max_ms": 800,

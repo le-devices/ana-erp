@@ -98,11 +98,12 @@ A regra de chave estrangeira sem índice do motor de dicas tem a mesma falha que
   linhas por chamada (+50 %), chamadas por execução (+100 %), tempo médio (+30 % em 2 noites seguidas), dica nova.
 - **RF-083-04** Issues abertas e fechadas como na spec 067 (D3), com o rótulo `desempenho`.
 - **RF-083-05** Metas das operações críticas (D4) num arquivo `priv/performance_budget.json`, medidas na
-  bateria com volume fixo. A tela de desempenho da instalação mostra a mesma meta (por isso o arquivo vai no pacote,
+  bateria com volume fixo; as linhas lidas são as da transação da própria operação, contadas pelo núcleo (L-102),
+  nunca o contador do banco inteiro. A tela de desempenho da instalação mostra a mesma meta (por isso o arquivo vai no pacote,
   como `priv/disk_budget.json`).
 - **RF-083-06** A fila (`scripts/pending-work.prompt.md`) recebe uma linha por issue de desempenho aberta, para
   ser decidida como qualquer outro item.
-- **RF-083-07** Análise, no fim da transação, das tabelas que ela alterou em volume (D8), com o custo medido.
+- **RF-083-07** Análise, no fim da transação, das tabelas que ela alterou em volume (D8), com o custo medido. Também (L-104, 23/12/2026) das tabelas em que uma transação de pelo menos 100 linhas gravadas inseriu e cujo arquivo já tem o dobro das páginas que o planejador viu na última análise (4 páginas a mais, no mínimo): crescer em muitas transações pequenas, uma logo depois da outra, também deixava planos velhos, porque um plano só é refeito quando a estatística muda.
 - **RF-083-08** Varredura das funções e gatilhos que gravam (D9): lista `priv/bulk_writing_functions.json` (vai no
   pacote: o núcleo lê dela as funções de volume), com o tipo e o motivo de cada uma, e o teste da bateria.
 - **RF-083-09** A vigia classifica como "plano" o salto sem mudança de código (D10) e anexa o plano do
