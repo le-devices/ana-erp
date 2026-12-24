@@ -10207,6 +10207,11 @@ class TestPerformanceBudget(Base):
                     print(f"\n  {k}, comandos que mais leram: " + " | ".join(f"{n} ← {q}" for q, n in self.top.most_common(5)),
                           file=sys.stderr, flush=True)
                     self.print_calls(k, "medida de novo")
+            # L-106: calls of one operation far apart (one reads 1.5 times another, by more than the rows floor) say a
+            # plan changed between them — how each table was read, call by call, says which one, even when it passes.
+            counts = [rows for _tr, _p, rows, _pid, _t in self.calls]
+            if counts and max(counts) > 1.5 * max(1, min(counts)) and max(counts) - min(counts) > self.budget["rows_floor"]:
+                self.print_calls(k, "chamadas desiguais")
             # L-034: each one printed as soon as it is measured — a failure further on keeps what was measured before.
             read = collections.Counter()
             for _trial, _program, _rows, _pid, tables in self.calls:
