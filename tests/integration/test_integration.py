@@ -1345,6 +1345,13 @@ def psql(sql):
     return r.stdout.strip()
 
 
+def vacuum_analyze(*tables):
+    """L-106: a known physical state — what a test deleted is reclaimed and the statistics are fresh, whenever the
+    autovacuum would have come. VACUUM runs outside a transaction block: one call per table."""
+    for t in tables:
+        psql(f"VACUUM (ANALYZE) {t}")
+
+
 def pcount(table, where="true"):
     """Rows of a table the API's read user may not see (ana_system, scenario, scheduler): counted as the owner."""
     return int(psql(f"SELECT count(*) FROM {table} WHERE {where}"))
@@ -9333,6 +9340,9 @@ class TestIdentifiedReceipts(Base):
             psql(f"DELETE FROM finance.receipt WHERE txn_key LIKE 'hist-{SUFFIX}-%'; "
                  f"DELETE FROM finance.bank_statement_line WHERE dedup_key LIKE 'hist-{SUFFIX}-%'; "
                  f"DELETE FROM finance.bank_statement WHERE bank_account = '{bank}' AND imported_by = 'teste L-106'")
+            # The database as it was found: the deleted rows reclaimed now, not whenever the autovacuum comes — the
+            # plans of the tests after this one (the performance budget) depend on the tables' size.
+            vacuum_analyze("finance.receipt", "finance.bank_statement_line", "finance.bank_statement")
 
     # ---------------------------------------------------------------- fase 2, etapa 5 (T-080-11): navigation
     def opened(self, c, title):
@@ -10112,7 +10122,9 @@ class TestPerformanceBudget(Base):
         fresh statistics. Below ~5 pages the planner checks a key by reading the table (its cost model says it is as
         cheap as the index, and the time agrees), so the rows read would depend on how many lines the tests before
         left (the 100 000-line import deletes its own). The lines missing go to an account of their own, "ignored":
-        no reconciliation, transfer or receipt ever reads them."""
+        no reconciliation, transfer or receipt ever reads them. The tables are vacuumed, not only analyzed (L-106):
+        what the tests before deleted would otherwise be reclaimed or not depending on when the autovacuum came, and
+        the planner's choice between reading the table and the index follows the table's size."""
         have = int(psql("SELECT count(*) FROM finance.bank_statement_line"))
         if have < self.STATEMENT_FLOOR:
             bank = self.bank()
@@ -10122,7 +10134,7 @@ class TestPerformanceBudget(Base):
                  "dedup_key, status) "
                  f"SELECT s.id, '{bank}', current_date - 400, (7000000 + g)::numeric / 100, 'volume do teste', "
                  f"'vol-' || g, 'ignored' FROM s, generate_series(1, {self.STATEMENT_FLOOR - have}) g")
-        psql("ANALYZE finance.bank_statement_line; ANALYZE finance.bank_statement; ANALYZE finance.receipt")
+        vacuum_analyze("finance.bank_statement_line", "finance.bank_statement", "finance.receipt")
 
     def statement_in(self, bank, i):
         lines = [{"date": ana_today().isoformat(), "amount": f"{100 + k}.{i:02d}", "description": f"TED RECEBIDA {k}",
