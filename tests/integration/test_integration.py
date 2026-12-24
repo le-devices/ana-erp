@@ -1352,6 +1352,17 @@ def vacuum_analyze(*tables):
         psql(f"VACUUM (ANALYZE) {t}")
 
 
+def compact(*tables):
+    """L-107: the physical state of a fresh database with the same rows — the tables vacuumed (what tests deleted
+    reclaimed), the indexes rebuilt and the statistics fresh. VACUUM gives back a table's pages but never an index's:
+    after a test fills and empties a partial index, the planner sees a big index over a small table and reads the
+    table instead, once per row looked up."""
+    for t in tables:
+        psql(f"VACUUM {t}")
+        psql(f"REINDEX TABLE {t}")
+        psql(f"ANALYZE {t}")
+
+
 def pcount(table, where="true"):
     """Rows of a table the API's read user may not see (ana_system, scenario, scheduler): counted as the owner."""
     return int(psql(f"SELECT count(*) FROM {table} WHERE {where}"))
@@ -10122,9 +10133,10 @@ class TestPerformanceBudget(Base):
         fresh statistics. Below ~5 pages the planner checks a key by reading the table (its cost model says it is as
         cheap as the index, and the time agrees), so the rows read would depend on how many lines the tests before
         left (the 100 000-line import deletes its own). The lines missing go to an account of their own, "ignored":
-        no reconciliation, transfer or receipt ever reads them. The tables are vacuumed, not only analyzed (L-106):
-        what the tests before deleted would otherwise be reclaimed or not depending on when the autovacuum came, and
-        the planner's choice between reading the table and the index follows the table's size."""
+        no reconciliation, transfer or receipt ever reads them. The tables start compact, not only analyzed (L-106,
+        L-107): what the tests before deleted would otherwise be reclaimed or not depending on when the autovacuum
+        came, and a vacuumed table under an index that a test filled and emptied made the planner read the table once
+        per imported line (the 100 000-line import leaves the open-lines index with hundreds of pages)."""
         have = int(psql("SELECT count(*) FROM finance.bank_statement_line"))
         if have < self.STATEMENT_FLOOR:
             bank = self.bank()
@@ -10134,7 +10146,7 @@ class TestPerformanceBudget(Base):
                  "dedup_key, status) "
                  f"SELECT s.id, '{bank}', current_date - 400, (7000000 + g)::numeric / 100, 'volume do teste', "
                  f"'vol-' || g, 'ignored' FROM s, generate_series(1, {self.STATEMENT_FLOOR - have}) g")
-        vacuum_analyze("finance.bank_statement_line", "finance.bank_statement", "finance.receipt")
+        compact("finance.bank_statement_line", "finance.bank_statement", "finance.receipt")
 
     def statement_in(self, bank, i):
         lines = [{"date": ana_today().isoformat(), "amount": f"{100 + k}.{i:02d}", "description": f"TED RECEBIDA {k}",
