@@ -9281,6 +9281,55 @@ class TestIdentifiedReceipts(Base):
         self.assertEqual(r["done"], 2, r)
         self.assertEqual({x["status"] for x in self.receipt(f"bank_account = '{bank}' AND direction = 'in'")}, {"returned"})
 
+    def test_l_106_the_mass_selection_reads_the_working_set_never_the_history(self):
+        """L-106 (issue #172): the selection of the mass action reads the stopped receipts and the open lines, never the
+        history: six thousand more reconciled lines and posted payments do not change what it reads (counted in its own
+        transaction, L-102). The text is looked for in the history and in the document of the line, and a % typed is a
+        % (it matched anything before)."""
+        if not psql_available():
+            self.skipTest("sem acesso direto ao banco")
+        bank = self.bank()
+        doc = f"NF{SUFFIX}W"
+        a = [self.amount(60 + i) for i in range(3)]
+        self.statement_lines(bank, (f"L{SUFFIX}W0", -a[0], f"TARIFA 100% {SUFFIX}", {}),
+                             (f"L{SUFFIX}W1", -a[1], f"TARIFA 1000 {SUFFIX}", {}),
+                             (f"L{SUFFIX}W2", -a[2], f"DEBITO {SUFFIX}", {"document": doc}))
+        self.assertEqual([x["status"] for x in self.receipt(f"bank_account = '{bank}' AND direction = 'out'")], ["stopped"] * 3)
+
+        def select(text):
+            s, c, _ = self.run_program("finance.receipts_bulk", {"action": "retry", "direction": "out", "bank_account": bank,
+                                                                 "text": text}, rehearse=True, measure_reads=True)
+            self.assertEqual(s, 200, c)
+            return c["result"]["selected"], c["usage"]["rows_scanned"]
+
+        self.assertEqual(select(f"100% {SUFFIX}")[0], 1)
+        self.assertEqual(select(f"tarifa 1000 {SUFFIX}")[0], 1)
+        self.assertEqual(select(f"tarifa 10_0 {SUFFIX}")[0], 0)
+        self.assertEqual(select(doc.lower())[0], 1)
+        self.assertEqual(select(f"TARIFA HISTORICO {SUFFIX}")[0], 0)
+        n = 6000
+        nothing = f"NADA {SUFFIX}"
+        psql("ANALYZE finance.receipt; ANALYZE finance.bank_statement_line")
+        _, before = select(nothing)
+        try:
+            psql(f"WITH s AS (INSERT INTO finance.bank_statement (bank_account, source, imported_by) "
+                 f"VALUES ('{bank}', 'api', 'teste L-106') RETURNING id), "
+                 "l AS (INSERT INTO finance.bank_statement_line (statement_id, bank_account, posted_on, amount, description, "
+                 "dedup_key, status) "
+                 f"SELECT s.id, '{bank}', current_date - 30, -(1000 + g)::numeric / 100, 'TARIFA HISTORICO {SUFFIX}', "
+                 f"'hist-{SUFFIX}-' || g, 'matched' FROM s, generate_series(1, {n}) g RETURNING id) "
+                 "INSERT INTO finance.receipt (direction, method, txn_key, occurred_at, amount, bank_account, sources, status, "
+                 f"line_id) SELECT 'out', 'other', 'hist-{SUFFIX}-' || id, now() - interval '30 days', 1, '{bank}', "
+                 "ARRAY['statement'], 'posted', id FROM l")
+            psql("ANALYZE finance.receipt; ANALYZE finance.bank_statement_line")
+            self.assertEqual(select(f"TARIFA HISTORICO {SUFFIX}")[0], 0)
+            _, after = select(nothing)
+            self.assertLess(after - before, n // 4, f"a seleção leu {before} linhas e, com {n} de histórico a mais, {after}")
+        finally:
+            psql(f"DELETE FROM finance.receipt WHERE txn_key LIKE 'hist-{SUFFIX}-%'; "
+                 f"DELETE FROM finance.bank_statement_line WHERE dedup_key LIKE 'hist-{SUFFIX}-%'; "
+                 f"DELETE FROM finance.bank_statement WHERE bank_account = '{bank}' AND imported_by = 'teste L-106'")
+
     # ---------------------------------------------------------------- fase 2, etapa 5 (T-080-11): navigation
     def opened(self, c, title):
         """The (kind, key) each row of a table opens (the `_open` of ana.table, as the core sends it: row_open)."""

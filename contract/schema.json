@@ -2320,7 +2320,7 @@
    "updated_by": "text not null"
   }
  },
- "migration": "125_statement_open_amount",
+ "migration": "126_receipt_working_set",
  "values": {
   "analytics.refresh_state.fact_mode": [
    "appended",
