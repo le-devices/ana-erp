@@ -72,11 +72,14 @@ def main(action, direction="in", reason=None, method=None, bank_account=None, st
     # set, with the expression of its trigram index (migration 053: the description and the document) — or in the
     # line of a stopped receipt that already left "open" (receipt_follow_line keeps those that came from more than the
     # statement). Written as one OR, the lines never lead: a plain filter on the line let the planner read the whole
-    # statement first (200 thousand lines for 11 found, on a throwaway database).
+    # statement first (200 thousand lines for 11 found, on a throwaway database). Each receipt's line is fetched by
+    # its key (LATERAL … LIMIT 1, one per receipt): a join let the planner, which takes bank and status as unrelated,
+    # read the whole statement into a hash when the history of the bank grew (8 003 lines for 3 stopped, L-106).
     rows = ana.sql(
         "SELECT r.id, r.occurred_at, r.amount, r.method, r.status, r.reason, r.payer_document, r.payer_name, r.line_id, "
         "  l.status AS line_status, l.description "
-        "FROM finance.receipt r LEFT JOIN finance.bank_statement_line l ON l.id = r.line_id "
+        "FROM finance.receipt r LEFT JOIN LATERAL (SELECT x.status, x.description, x.document "
+        "  FROM finance.bank_statement_line x WHERE x.id = r.line_id LIMIT 1) l ON true "
         "WHERE r.direction = $1 AND r.status IN ('stopped', 'identified') AND (r.status = 'stopped' OR $2 = 'retry') "
         "  AND ($3::text IS NULL OR r.reason = $3) AND ($4::text IS NULL OR r.method = $4) "
         "  AND ($5::text IS NULL OR r.bank_account = $5) AND ($6::date IS NULL OR r.occurred_at >= $6::date) "

@@ -9300,7 +9300,10 @@ class TestIdentifiedReceipts(Base):
             s, c, _ = self.run_program("finance.receipts_bulk", {"action": "retry", "direction": "out", "bank_account": bank,
                                                                  "text": text}, rehearse=True, measure_reads=True)
             self.assertEqual(s, 200, c)
+            reads.append(c["usage"].get("reads_by_table"))
             return c["result"]["selected"], c["usage"]["rows_scanned"]
+
+        reads = []
 
         self.assertEqual(select(f"100% {SUFFIX}")[0], 1)
         self.assertEqual(select(f"tarifa 1000 {SUFFIX}")[0], 1)
@@ -9324,7 +9327,8 @@ class TestIdentifiedReceipts(Base):
             psql("ANALYZE finance.receipt; ANALYZE finance.bank_statement_line")
             self.assertEqual(select(f"TARIFA HISTORICO {SUFFIX}")[0], 0)
             _, after = select(nothing)
-            self.assertLess(after - before, n // 4, f"a seleção leu {before} linhas e, com {n} de histórico a mais, {after}")
+            self.assertLess(after - before, n // 4, f"a seleção leu {before} linhas e, com {n} de histórico a mais, {after}; "
+                                                    f"por tabela, antes: {reads[-3]}; depois: {reads[-1]}")
         finally:
             psql(f"DELETE FROM finance.receipt WHERE txn_key LIKE 'hist-{SUFFIX}-%'; "
                  f"DELETE FROM finance.bank_statement_line WHERE dedup_key LIKE 'hist-{SUFFIX}-%'; "
