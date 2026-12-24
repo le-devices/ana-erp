@@ -6,7 +6,9 @@ dicas) concluída (PR #68, 08/12/2026); fase 1 (vigia noturna e metas) concluíd
 que gravou em volume, T-083-07) concluída (PR #158, 20/12/2026); etapa 2 (funções que gravam em volume listadas
 com motivo, marcação no núcleo e varredura na bateria, T-083-08) concluída (PR #159, 20/12/2026); etapa 3 (vigia
 classifica o salto sem mudança de código como "plano", com o `auto_explain` na noite, T-083-09, e as notas da
-L-070 e da L-071) concluída (PR #161, 20/12/2026).
+L-070 e da L-071) concluída (PR #161, 20/12/2026); orçamento de desempenho determinístico (item 21e0,
+T-083-10: as linhas lidas pela transação da operação decidem; planos velhos entre transações pequenas, L-102..L-105)
+concluído (PR #180, 24/12/2026).
 
 ## Problema
 O ERP já mede muito, e mede sozinho:

@@ -1,6 +1,6 @@
 # 083 — Tarefas
 
-Plano em plan.md (fase 0: T-083-01; fase 1: T-083-02..06; fase 2: T-083-07..09).
+Plano em plan.md (fase 0: T-083-01; fase 1: T-083-02..06; fase 2: T-083-07..09; item 21e0 da fila: T-083-10).
 
 - [x] T-083-01 Regra de chave estrangeira do motor de dicas só aceita índice utilizável; casos de teste das regras (RF-083-01, D5, CA-083-01)
 - [x] T-083-02 Coleta `perf.json` ao fim da simulação noturna, sem gravar no banco (RF-083-02, D1, D7, RNF-083-01)
@@ -11,3 +11,4 @@ Plano em plan.md (fase 0: T-083-01; fase 1: T-083-02..06; fase 2: T-083-07..09).
 - [x] T-083-07 Análise no fim da transação das tabelas que ela alterou em volume, com o custo no orçamento de escrita (RF-083-07, D8, CA-083-05)
 - [x] T-083-08 Varredura das funções e gatilhos que gravam em volume, com a lista e o teste da bateria (RF-083-08, D9, CA-083-06)
 - [x] T-083-09 Vigia classifica o salto sem mudança de código como "plano", com o `auto_explain` na simulação (RF-083-09, D10, CA-083-07)
+- [x] T-083-10 Orçamento determinístico: as linhas lidas pela transação da operação decidem (`measure_reads`), a tabela que dobrou entre transações pequenas é analisada depois do commit, o extrato é medido sobre ao menos 3 000 linhas (RF-083-05, RF-083-07, CA-083-03; L-102..L-105, PR #180)
