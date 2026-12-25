@@ -286,11 +286,12 @@ def encode(text, ecl="M", min_version=1):
     """The symbol of the text (UTF-8, byte mode) in the smallest version that holds it: a square list of rows of
     booleans, True for a dark module, without the quiet zone."""
     if ecl not in ECL:
-        raise ValueError("nível de correção: L, M, Q ou H")
+        raise ana.ParamError(f"nível de correção do QR Code {ecl}: use L, M, Q ou H", "ecl")
     data = text.encode("utf-8") if isinstance(text, str) else bytes(text)
     version = next((v for v in range(max(1, min_version), 41) if len(data) <= byte_capacity(v, ecl)), None)
     if version is None:
-        raise ValueError(f"texto longo demais para um QR Code ({len(data)} bytes)")
+        raise ana.Error("QR_TOO_LONG", f"texto longo demais para um QR Code ({len(data)} bytes; no nível {ecl} cabem "
+                                       f"{byte_capacity(40, ecl)}): encurte o texto ou use um nível de correção menor")
     sym = _Symbol(version)
     sym.functions(ecl)
     sym.place(interleave(_codewords(data, version, ecl), version, ecl))

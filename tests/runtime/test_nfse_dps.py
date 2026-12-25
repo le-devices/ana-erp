@@ -21,6 +21,8 @@ from test_tax import _load, PROGRAMS  # noqa: E402  (loads the libraries straigh
 _load("util.format")
 layout = _load("fiscal.nfse_layout")
 nfse = _load("fiscal.nfse")
+from runtime_errors import ana_for, Error  # noqa: E402  (the runtime's own error classes, only in this module: L-094)
+ana_for(nfse)
 D = Decimal
 NS = "{http://www.sped.fazenda.gov.br/nfse}"
 CNPJ, TAKER = "11222333000181", "45723174000110"
@@ -53,10 +55,13 @@ class TestDpsId(unittest.TestCase):
         self.assertEqual(nfse.origin_key("field_invoice", "12"), "OS-12")
         self.assertEqual(nfse.origin_key("sales_invoice", "ord-7"), "ORD-7")
         self.assertEqual(nfse.origin_key("project_invoice", "INV-9"), "9")
-        with self.assertRaises(ValueError):
-            nfse.origin_key("nota", "1")
-        with self.assertRaises(ValueError):
-            nfse.origin_key("project_invoice", "abc")
+
+    def test_issue_181_a_wrong_origin_or_key_is_the_persons_parameter(self):
+        """Issue #181 (L-108): the screen and the API learn which field is wrong, never a generic error."""
+        for kind, key, field in (("nota", "1", "origin"), ("project_invoice", "abc", "key"), ("field_invoice", "", "key")):
+            with self.assertRaises(Error) as e:
+                nfse.origin_key(kind, key)
+            self.assertEqual((e.exception.code, e.exception.data), ("INVALID_PARAMETER", {"field": field}), kind)
 
 
 class TestRender(unittest.TestCase):

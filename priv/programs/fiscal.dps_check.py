@@ -19,10 +19,7 @@ RESULT = {"keys": ["ready", "pending", "id", "origin", "values", "calculated", "
 
 
 def main(origin, key, series=None):
-    try:
-        key = nfse.origin_key(origin, key)
-    except ValueError as e:
-        raise ana.ParamError(str(e)) from None
+    key = nfse.origin_key(origin, key)             # INVALID_PARAMETER naming the field (issue #181)
     row = nfse.series_row(series)
     if series and not row:
         raise ana.ParamError(f"série {series} da NFS-e não encontrada ou desativada")
