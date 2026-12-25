@@ -35,13 +35,14 @@ _PREFIX = {"field_invoice": "OS-", "sales_invoice": "ORD-"}
 
 def origin_key(kind, key):
     """The key the invoice was recorded with: "OS-12" for a service order, "ORD-7" for a sale, "12" for a project
-    invoice; a bare number is completed, a prefixed one is accepted."""
+    invoice; a bare number is completed, a prefixed one is accepted. An unknown origin or a key without a number is the
+    person's parameter: INVALID_PARAMETER naming the field (issue #181)."""
     if kind not in ORIGINS:
-        raise ValueError(f"origem desconhecida: {kind} (use {', '.join(ORIGINS)})")
+        raise ana.ParamError(f"origem desconhecida: {kind} (use {', '.join(ORIGINS)})", "origin")
     k = str(key or "").strip().upper()
     digits = re.sub(r"^(OS-|ORD-|INV-)", "", k)
     if not digits.isdigit():
-        raise ValueError(f"{ORIGINS[kind]} {key}: informe o número")
+        raise ana.ParamError(f"{ORIGINS[kind]} {key}: informe o número", "key")
     return _PREFIX.get(kind, "") + str(int(digits))
 
 

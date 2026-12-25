@@ -123,7 +123,10 @@
   }
  },
  "bpm.sim": {
-  "errors": [],
+  "errors": [
+   "INVALID_PARAMETER",
+   "SIMULATION_TOO_LARGE"
+  ],
   "functions": {
    "percentile": {
     "kwargs": false,
@@ -1250,7 +1253,8 @@
  "fiscal.nfse": {
   "errors": [
    "FISCAL_ORIGIN",
-   "FISCAL_PENDING"
+   "FISCAL_PENDING",
+   "INVALID_PARAMETER"
   ],
   "functions": {
    "build": {
@@ -5066,7 +5070,10 @@
   }
  },
  "util.qr": {
-  "errors": [],
+  "errors": [
+   "INVALID_PARAMETER",
+   "QR_TOO_LONG"
+  ],
   "functions": {
    "alignment_positions": {
     "kwargs": false,

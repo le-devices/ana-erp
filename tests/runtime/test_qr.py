@@ -4,8 +4,12 @@
 its own — format bits, mask, codewords in the zigzag order, blocks, Reed-Solomon checked by syndromes with its own
 GF(256) tables, byte mode — and the library's capacities are checked against the values published in ISO/IEC 18004."""
 import os
+import sys
 import types
 import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from runtime_errors import ana_for, Error  # noqa: E402  (the runtime's own error classes, only in util.qr: L-094)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROGRAMS = os.path.join(HERE, "..", "..", "priv", "programs")
@@ -19,6 +23,7 @@ def load(name):
 
 
 qr = load("util.qr")
+ana_for(qr)
 
 # GF(256) with 0x11D, by log/antilog tables (independent of the library's multiplication).
 EXP, LOG = [0] * 512, [0] * 256
@@ -176,8 +181,16 @@ class TestQrCode(unittest.TestCase):
             self.assertTrue(any(reader.detectAndDecode(image(mat, s))[0] == text for s in (6, 10)), text)
 
     def test_too_long_is_refused(self):
-        with self.assertRaises(ValueError):
+        # Issue #182 (L-108): a business code and how to fix it, never a generic error.
+        with self.assertRaises(Error) as e:
             qr.encode("x" * 3000, "L")
+        self.assertEqual(e.exception.code, "QR_TOO_LONG")
+        self.assertIn("2953", e.exception.message)                      # what fits at level L, version 40
+
+    def test_an_unknown_correction_level_is_a_parameter(self):
+        with self.assertRaises(Error) as e:
+            qr.encode("ANA", "X")
+        self.assertEqual((e.exception.code, e.exception.data), ("INVALID_PARAMETER", {"field": "ecl"}))
 
     def test_the_pdf_draws_one_square_per_dark_module(self):
         pdf = load("util.pdf")

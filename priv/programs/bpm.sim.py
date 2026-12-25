@@ -33,7 +33,7 @@ def sample(rng, d):
     if k == "empirical":
         vals = d.get("values") or [0]
         return float(vals[rng.randrange(len(vals))])
-    raise ValueError(f"distribuição desconhecida: {k}")
+    raise ana.ParamError(f"distribuição desconhecida: {k} (use fixed, uniform, triangular, exponential ou empirical)", "dist")
 
 
 def percentile(xs, p):
@@ -201,7 +201,7 @@ def run_once(m, params, rng, trace_cases=0):
         t, _, kind, data = heapq.heappop(events)
         processed += 1
         if processed > MAX_EVENTS:
-            raise ValueError("simulação grande demais: reduza dias, chegadas ou repetições")
+            raise ana.Error("SIMULATION_TOO_LARGE", "simulação grande demais: reduza dias, chegadas ou repetições")
         if kind == "arrive":
             if t > horizon:
                 continue
@@ -245,7 +245,8 @@ def simulate(model, reach, params):
     hours_day = float(params.get("hours_per_day", 8))
     days = float(params.get("days", 60))
     if days * float(params.get("arrivals_per_day", 10)) * runs > 1_000_000:
-        raise ValueError("simulação grande demais: até 1 milhão de casos somando as repetições")
+        raise ana.Error("SIMULATION_TOO_LARGE", "simulação grande demais: até 1 milhão de casos somando as repetições "
+                                                "(reduza dias, chegadas por dia ou repetições)")
     all_cycle, all_cost, per_run = [], [], []
     agg_wait, agg_service, agg_n, util = {}, {}, {}, {}
     trace = []

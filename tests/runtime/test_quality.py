@@ -163,6 +163,17 @@ class ProductThroughTheGate(unittest.TestCase):
         self.assertEqual(bad, [], "aceitação ana:lint-ok que não aceita nada: ponha-a logo acima da chamada, corrija a "
                                   "regra, ou troque por um comentário comum")
 
+    def test_l_108_every_error_has_a_business_code(self):
+        """L-108 (issues #181, #182): ValueError, Exception and the like reach the screen and the API with no code and no
+        way out; the nightly watch only flags the new ones, so the old ones stayed. None is left in the product."""
+        bad = []
+        for path in sorted(glob.glob(os.path.join(ROOT, "priv", "programs", "*.py"))):
+            with open(path, encoding="utf-8") as fh:
+                src = fh.read()
+            bad += [f"{os.path.basename(path)}:{f['line']}" for f in lint(src) if f["rule"] == "generic_error"]
+        self.assertEqual(bad, [], "erro sem código de negócio: use ana.Error(\"CODIGO\", \"como resolver\") ou "
+                                  "ana.ParamError(\"mensagem\", \"campo\")")
+
     def test_every_acceptance_has_a_reason(self):
         bad = []
         for path in sorted(glob.glob(os.path.join(ROOT, "priv", "programs", "*.py"))):
