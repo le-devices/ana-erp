@@ -683,7 +683,9 @@
   },
   "result": {
    "keys": [
-    "cases"
+    "cases",
+    "found",
+    "hint"
    ]
   },
   "writes": false

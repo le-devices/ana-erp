@@ -428,7 +428,14 @@
     const status = el("select", {}, ...[["open", "Em andamento"], ["failed", "Com falha"], ["done", "Concluídos"], ["all", "Todos"]].map(([v, l]) => el("option", { value: v, text: l })));
     const list = el("div");
     let t = null;
-    const load = async () => { try { const r = await call("bpm.cases", { process, status: status.value, q: q.value || null }); rc(list, caseTable(r.cases, true)); } catch (e) { rc(list, el("p", { class: "error", text: e.message })); } };
+    // L-109: over the concluded ones the search needs 3 letters or digits in a row, and says how many matched.
+    const load = async () => {
+      try {
+        const r = await call("bpm.cases", { process, status: status.value, q: q.value || null });
+        rc(list, r.hint ? el("p", { class: "muted", role: "status", text: r.hint }) : null,
+           r.cases.length || !r.hint ? caseTable(r.cases, true) : null);
+      } catch (e) { rc(list, el("p", { class: "error", text: e.message })); }
+    };
     q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(load, 250); });
     status.addEventListener("change", load);
     rc(main(), el("h1", { text: "Casos" }), el("div", { class: "md-toolbar" }, q, status), list);

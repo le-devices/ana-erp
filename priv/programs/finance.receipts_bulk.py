@@ -13,6 +13,7 @@ import json
 
 from ana_lib.finance import receipt_rules as rr
 from ana_lib.finance import statement
+from ana_lib.util import search
 
 PARAMS = {
     "action": {"type": "str", "required": True, "label": "ação", "order": 1,
@@ -91,7 +92,7 @@ def main(action, direction="in", reason=None, method=None, bank_account=None, st
         "       OR (l.status <> 'open' AND lower(l.description || ' ' || COALESCE(l.document, '')) LIKE '%' || lower($8) || '%')) "
         "  AND ($9::bigint[] IS NULL OR r.id = ANY($9)) "
         "ORDER BY r.occurred_at, r.id LIMIT $10 FOR UPDATE OF r SKIP LOCKED",
-        direction, action, reason, method, acc, start, end, like_text(text), ids, MAX + 1)
+        direction, action, reason, method, acc, start, end, search.like(text), ids, MAX + 1)
     if len(rows) > MAX:
         raise ana.Error("SELECTION_TOO_LARGE", f"mais de {MAX} na seleção: restrinja o filtro (conta, período, motivo)")
     if action == "post_to":
@@ -129,12 +130,6 @@ def main(action, direction="in", reason=None, method=None, bank_account=None, st
                       "confirm": f"{what[0].upper()}{what[1:]}. É o que o ensaio mostrou; se a seleção mudar, a ação é recusada."}],
                     title="O ensaio não gravou nada")
     return {"selected": len(rows), "code": code, "done": done}
-
-
-def like_text(text):
-    """The text as itself inside LIKE: a % or _ typed by the person is a character, not "anything"."""
-    t = (text or "").strip()
-    return t.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") if t else None
 
 
 def selection_code(action, direction, account, cost_center, note, ids):

@@ -7019,6 +7019,57 @@ class TestBpm(Base):
                        self.token)
         return c["rows"]
 
+    def test_l_109_the_lists_of_processes_read_the_working_set_never_the_history(self):
+        """L-109 (21e0d): the lists of cases, of my tasks and the map of processes read the same with six thousand more
+        concluded cases (counted in their own transaction, L-102). Over the concluded ones the text goes by the trigram
+        index of the title; it needs 3 letters or digits in a row and says how many matched; a % typed is a %."""
+        if not psql_available():
+            self.skipTest("sem acesso direto ao banco")
+        model = self.model([bpm_node("s", "start", "Início"), bpm_node("t", "task_human", "Conferir L-109"),
+                            bpm_node("e", "end", "Fim")], [bpm_edge("s", "t"), bpm_edge("t", "e")])
+        code = self.process("Busca L-109", model)
+        version = self.scalar(f"SELECT max(version) FROM bpm.version WHERE process_code = '{code}'")
+        rare, pct = f"Raro {SUFFIX} L109", f"Desconto 10% {SUFFIX}"
+        psql(f"INSERT INTO bpm.case (process_code, version, status, title, started_by, finished_at) VALUES "
+             f"('{code}', {version}, 'done', '{rare}', 'teste', now()), ('{code}', {version}, 'done', '{pct}', 'teste', now())")
+        self.ok("bpm.start", process=code, title=f"Aberto {SUFFIX} L109")
+
+        def run(program, **params):
+            s, c, _ = self.run_program(program, params, measure_reads=True)
+            self.assertEqual(s, 200, c)
+            reads.append((program, params, c["usage"].get("reads_by_table")))
+            return c["result"], c["usage"]["rows_scanned"]
+
+        reads = []
+        got = run("bpm.cases", process=code, status="done", q=rare.lower())[0]
+        self.assertEqual(([c["title"] for c in got["cases"]], got["found"], got["hint"]), ([rare], 1, None))
+        self.assertEqual([c["title"] for c in run("bpm.cases", status="done", q=f"10% {SUFFIX}")[0]["cases"]], [pct])
+        self.assertEqual(run("bpm.cases", status="done", q=f"1_% {SUFFIX}")[0]["cases"], [])
+        short = run("bpm.cases", process=code, status="done", q="L1")[0]
+        self.assertEqual(short["cases"], [])
+        self.assertIn("3 letras", short["hint"])
+        self.assertEqual([c["title"] for c in run("bpm.cases", process=code, q="aberto")[0]["cases"]], [f"Aberto {SUFFIX} L109"])
+        lists = [("bpm.cases", {"status": "done", "q": rare}), ("bpm.cases", {}), ("bpm.cases", {"status": "done"}),
+                 ("bpm.cases", {"status": "all"}), ("bpm.tasks", {"scope": "all"}), ("bpm.catalog", {})]
+        n = 6000
+        psql("ANALYZE bpm.case")
+        before = [run(p, **kw)[1] for p, kw in lists]
+        try:
+            psql(f"INSERT INTO bpm.case (process_code, version, status, title, started_by, finished_at) "
+                 f"SELECT '{code}', {version}, 'done', 'Histórico {SUFFIX} ' || g, 'teste L-109', now() - interval '30 days' "
+                 f"FROM generate_series(1, {n}) g")
+            psql("ANALYZE bpm.case")
+            after = [run(p, **kw)[1] for p, kw in lists]
+            for (p, kw), b, a, i in zip(lists, before, after, range(len(lists))):
+                self.assertLess(a - b, n // 4, f"{p} {kw} leu {b} linhas e, com {n} casos concluídos a mais, {a}; por tabela, "
+                                               f"antes: {reads[-2 * len(lists) + i][2]}; depois: {reads[-len(lists) + i][2]}")
+            many = run("bpm.cases", process=code, status="done", q=f"historico {SUFFIX}")[0]
+            self.assertEqual((len(many["cases"]), many["found"]), (500, n))
+            self.assertIn(str(n), many["hint"])
+        finally:
+            psql(f"DELETE FROM bpm.case WHERE process_code = '{code}' AND started_by = 'teste L-109'")
+            vacuum_analyze("bpm.case")          # the database as it was found (L-106): the plans after depend on its size
+
     def test_t_039_17b_scheduled_start(self):
         nodes = [bpm_node("s", "start", "Toda segunda", trigger="schedule", cron="0 8 * * 1"),
                  bpm_node("t", "task_human", "Conferir"), bpm_node("e", "end", "Fim")]
