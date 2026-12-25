@@ -31,7 +31,7 @@ PARAMS = {
                      "lookup": {"program": "finance.lookup", "params": {"kind": "bank_accounts"}}},
     "start": {"type": "date", "label": "de", "order": 6},
     "end": {"min": {"field": "start"}, "type": "date", "label": "até", "order": 7},
-    "text": {"type": "str", "label": "texto no histórico do extrato", "order": 8},
+    "text": {"type": "str", "label": "texto no histórico ou no documento do extrato", "order": 8},
     "receipts": {"type": "list", "label": "só estes (ids)", "order": 9},
     "account": {"type": "str", "label": "conta contábil (lançar numa conta)", "order": 10,
                 "lookup": {"program": "finance.lookup", "params": {"kind": "accounts"}}},
@@ -67,17 +67,31 @@ def main(action, direction="in", reason=None, method=None, bank_account=None, st
     ids = [int(x) for x in receipts] if receipts else None
     # The stopped ones of the filter (identify again also takes the identified waiting for their line); the ones a
     # person or the worker holds right now are left out, as the worker does.
+    # Issue #172 (L-106): what is read is the working set, never the history. The receipts come from their own index
+    # (stopped or identified, migration 126). The text is looked for in the open lines — the reconciliation's working
+    # set, with the expression of its trigram index (migration 053: the description and the document) — or in the
+    # line of a stopped receipt that already left "open" (receipt_follow_line keeps those that came from more than the
+    # statement). Written as one OR, the lines never lead: a plain filter on the line let the planner read the whole
+    # statement first (200 thousand lines for 11 found, on a throwaway database). Each receipt's line is fetched by
+    # its key (LATERAL … LIMIT 1, one per receipt): a join let the planner, which takes bank and status as unrelated,
+    # read the whole statement into a hash when the history of the bank grew (8 003 lines for 3 stopped, L-106).
     rows = ana.sql(
         "SELECT r.id, r.occurred_at, r.amount, r.method, r.status, r.reason, r.payer_document, r.payer_name, r.line_id, "
         "  l.status AS line_status, l.description "
-        "FROM finance.receipt r LEFT JOIN finance.bank_statement_line l ON l.id = r.line_id "
-        "WHERE r.direction = $1 AND (r.status = 'stopped' OR ($2 = 'retry' AND r.status = 'identified')) "
+        "FROM finance.receipt r LEFT JOIN LATERAL (SELECT x.status, x.description, x.document "
+        "  FROM finance.bank_statement_line x WHERE x.id = r.line_id LIMIT 1) l ON true "
+        "WHERE r.direction = $1 AND r.status IN ('stopped', 'identified') AND (r.status = 'stopped' OR $2 = 'retry') "
         "  AND ($3::text IS NULL OR r.reason = $3) AND ($4::text IS NULL OR r.method = $4) "
         "  AND ($5::text IS NULL OR r.bank_account = $5) AND ($6::date IS NULL OR r.occurred_at >= $6::date) "
         "  AND ($7::date IS NULL OR r.occurred_at < $7::date + 1) "
-        "  AND ($8::text IS NULL OR l.description ILIKE '%' || $8 || '%') AND ($9::bigint[] IS NULL OR r.id = ANY($9)) "
+        # ana:lint-ok leading_wildcard, function_on_column — the trigram index's expression (053) or the selection's own line
+        "  AND ($8::text IS NULL "
+        "       OR r.line_id IN (SELECT x.id FROM finance.bank_statement_line x WHERE x.status = 'open' "
+        "                          AND lower(x.description || ' ' || COALESCE(x.document, '')) LIKE '%' || lower($8) || '%') "
+        "       OR (l.status <> 'open' AND lower(l.description || ' ' || COALESCE(l.document, '')) LIKE '%' || lower($8) || '%')) "
+        "  AND ($9::bigint[] IS NULL OR r.id = ANY($9)) "
         "ORDER BY r.occurred_at, r.id LIMIT $10 FOR UPDATE OF r SKIP LOCKED",
-        direction, action, reason, method, acc, start, end, (text or "").strip() or None, ids, MAX + 1)
+        direction, action, reason, method, acc, start, end, like_text(text), ids, MAX + 1)
     if len(rows) > MAX:
         raise ana.Error("SELECTION_TOO_LARGE", f"mais de {MAX} na seleção: restrinja o filtro (conta, período, motivo)")
     if action == "post_to":
@@ -115,6 +129,12 @@ def main(action, direction="in", reason=None, method=None, bank_account=None, st
                       "confirm": f"{what[0].upper()}{what[1:]}. É o que o ensaio mostrou; se a seleção mudar, a ação é recusada."}],
                     title="O ensaio não gravou nada")
     return {"selected": len(rows), "code": code, "done": done}
+
+
+def like_text(text):
+    """The text as itself inside LIKE: a % or _ typed by the person is a character, not "anything"."""
+    t = (text or "").strip()
+    return t.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") if t else None
 
 
 def selection_code(action, direction, account, cost_center, note, ids):

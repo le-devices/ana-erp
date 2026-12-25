@@ -1345,6 +1345,24 @@ def psql(sql):
     return r.stdout.strip()
 
 
+def vacuum_analyze(*tables):
+    """L-106: a known physical state — what a test deleted is reclaimed and the statistics are fresh, whenever the
+    autovacuum would have come. VACUUM runs outside a transaction block: one call per table."""
+    for t in tables:
+        psql(f"VACUUM (ANALYZE) {t}")
+
+
+def compact(*tables):
+    """L-107: the physical state of a fresh database with the same rows — the tables vacuumed (what tests deleted
+    reclaimed), the indexes rebuilt and the statistics fresh. VACUUM gives back a table's pages but never an index's:
+    after a test fills and empties a partial index, the planner sees a big index over a small table and reads the
+    table instead, once per row looked up."""
+    for t in tables:
+        psql(f"VACUUM {t}")
+        psql(f"REINDEX TABLE {t}")
+        psql(f"ANALYZE {t}")
+
+
 def pcount(table, where="true"):
     """Rows of a table the API's read user may not see (ana_system, scenario, scheduler): counted as the owner."""
     return int(psql(f"SELECT count(*) FROM {table} WHERE {where}"))
@@ -9281,6 +9299,62 @@ class TestIdentifiedReceipts(Base):
         self.assertEqual(r["done"], 2, r)
         self.assertEqual({x["status"] for x in self.receipt(f"bank_account = '{bank}' AND direction = 'in'")}, {"returned"})
 
+    def test_l_106_the_mass_selection_reads_the_working_set_never_the_history(self):
+        """L-106 (issue #172): the selection of the mass action reads the stopped receipts and the open lines, never the
+        history: six thousand more reconciled lines and posted payments do not change what it reads (counted in its own
+        transaction, L-102). The text is looked for in the history and in the document of the line, and a % typed is a
+        % (it matched anything before)."""
+        if not psql_available():
+            self.skipTest("sem acesso direto ao banco")
+        bank = self.bank()
+        doc = f"NF{SUFFIX}W"
+        a = [self.amount(60 + i) for i in range(3)]
+        self.statement_lines(bank, (f"L{SUFFIX}W0", -a[0], f"TARIFA 100% {SUFFIX}", {}),
+                             (f"L{SUFFIX}W1", -a[1], f"TARIFA 1000 {SUFFIX}", {}),
+                             (f"L{SUFFIX}W2", -a[2], f"DEBITO {SUFFIX}", {"document": doc}))
+        self.assertEqual([x["status"] for x in self.receipt(f"bank_account = '{bank}' AND direction = 'out'")], ["stopped"] * 3)
+
+        def select(text):
+            s, c, _ = self.run_program("finance.receipts_bulk", {"action": "retry", "direction": "out", "bank_account": bank,
+                                                                 "text": text}, rehearse=True, measure_reads=True)
+            self.assertEqual(s, 200, c)
+            reads.append(c["usage"].get("reads_by_table"))
+            return c["result"]["selected"], c["usage"]["rows_scanned"]
+
+        reads = []
+
+        self.assertEqual(select(f"100% {SUFFIX}")[0], 1)
+        self.assertEqual(select(f"tarifa 1000 {SUFFIX}")[0], 1)
+        self.assertEqual(select(f"tarifa 10_0 {SUFFIX}")[0], 0)
+        self.assertEqual(select(doc.lower())[0], 1)
+        self.assertEqual(select(f"TARIFA HISTORICO {SUFFIX}")[0], 0)
+        n = 6000
+        nothing = f"NADA {SUFFIX}"
+        psql("ANALYZE finance.receipt; ANALYZE finance.bank_statement_line")
+        _, before = select(nothing)
+        try:
+            psql(f"WITH s AS (INSERT INTO finance.bank_statement (bank_account, source, imported_by) "
+                 f"VALUES ('{bank}', 'api', 'teste L-106') RETURNING id), "
+                 "l AS (INSERT INTO finance.bank_statement_line (statement_id, bank_account, posted_on, amount, description, "
+                 "dedup_key, status) "
+                 f"SELECT s.id, '{bank}', current_date - 30, -(1000 + g)::numeric / 100, 'TARIFA HISTORICO {SUFFIX}', "
+                 f"'hist-{SUFFIX}-' || g, 'matched' FROM s, generate_series(1, {n}) g RETURNING id) "
+                 "INSERT INTO finance.receipt (direction, method, txn_key, occurred_at, amount, bank_account, sources, status, "
+                 f"line_id) SELECT 'out', 'other', 'hist-{SUFFIX}-' || id, now() - interval '30 days', 1, '{bank}', "
+                 "ARRAY['statement'], 'posted', id FROM l")
+            psql("ANALYZE finance.receipt; ANALYZE finance.bank_statement_line")
+            self.assertEqual(select(f"TARIFA HISTORICO {SUFFIX}")[0], 0)
+            _, after = select(nothing)
+            self.assertLess(after - before, n // 4, f"a seleção leu {before} linhas e, com {n} de histórico a mais, {after}; "
+                                                    f"por tabela, antes: {reads[-3]}; depois: {reads[-1]}")
+        finally:
+            psql(f"DELETE FROM finance.receipt WHERE txn_key LIKE 'hist-{SUFFIX}-%'; "
+                 f"DELETE FROM finance.bank_statement_line WHERE dedup_key LIKE 'hist-{SUFFIX}-%'; "
+                 f"DELETE FROM finance.bank_statement WHERE bank_account = '{bank}' AND imported_by = 'teste L-106'")
+            # The database as it was found: the deleted rows reclaimed now, not whenever the autovacuum comes — the
+            # plans of the tests after this one (the performance budget) depend on the tables' size.
+            vacuum_analyze("finance.receipt", "finance.bank_statement_line", "finance.bank_statement")
+
     # ---------------------------------------------------------------- fase 2, etapa 5 (T-080-11): navigation
     def opened(self, c, title):
         """The (kind, key) each row of a table opens (the `_open` of ana.table, as the core sends it: row_open)."""
@@ -10059,7 +10133,10 @@ class TestPerformanceBudget(Base):
         fresh statistics. Below ~5 pages the planner checks a key by reading the table (its cost model says it is as
         cheap as the index, and the time agrees), so the rows read would depend on how many lines the tests before
         left (the 100 000-line import deletes its own). The lines missing go to an account of their own, "ignored":
-        no reconciliation, transfer or receipt ever reads them."""
+        no reconciliation, transfer or receipt ever reads them. The tables start compact, not only analyzed (L-106,
+        L-107): what the tests before deleted would otherwise be reclaimed or not depending on when the autovacuum
+        came, and a vacuumed table under an index that a test filled and emptied made the planner read the table once
+        per imported line (the 100 000-line import leaves the open-lines index with hundreds of pages)."""
         have = int(psql("SELECT count(*) FROM finance.bank_statement_line"))
         if have < self.STATEMENT_FLOOR:
             bank = self.bank()
@@ -10069,7 +10146,7 @@ class TestPerformanceBudget(Base):
                  "dedup_key, status) "
                  f"SELECT s.id, '{bank}', current_date - 400, (7000000 + g)::numeric / 100, 'volume do teste', "
                  f"'vol-' || g, 'ignored' FROM s, generate_series(1, {self.STATEMENT_FLOOR - have}) g")
-        psql("ANALYZE finance.bank_statement_line; ANALYZE finance.bank_statement; ANALYZE finance.receipt")
+        compact("finance.bank_statement_line", "finance.bank_statement", "finance.receipt")
 
     def statement_in(self, bank, i):
         lines = [{"date": ana_today().isoformat(), "amount": f"{100 + k}.{i:02d}", "description": f"TED RECEBIDA {k}",
@@ -10154,6 +10231,11 @@ class TestPerformanceBudget(Base):
                     print(f"\n  {k}, comandos que mais leram: " + " | ".join(f"{n} ← {q}" for q, n in self.top.most_common(5)),
                           file=sys.stderr, flush=True)
                     self.print_calls(k, "medida de novo")
+            # L-106: calls of one operation far apart (one reads 1.5 times another, by more than the rows floor) say a
+            # plan changed between them — how each table was read, call by call, says which one, even when it passes.
+            counts = [rows for _tr, _p, rows, _pid, _t in self.calls]
+            if counts and max(counts) > 1.5 * max(1, min(counts)) and max(counts) - min(counts) > self.budget["rows_floor"]:
+                self.print_calls(k, "chamadas desiguais")
             # L-034: each one printed as soon as it is measured — a failure further on keeps what was measured before.
             read = collections.Counter()
             for _trial, _program, _rows, _pid, tables in self.calls:
