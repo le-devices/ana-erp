@@ -114,7 +114,7 @@ def main(orders=None, payment_days=30):
                     "total": sum((l[4] for l in lines), Decimal(0)), "bill": bill, "entry": entry,
                     "services": any(l[0] != "parts" for l in lines)})
     ana.sql_exec("UPDATE field.service_order o SET status = 'invoiced', invoiced_at = now(), entry_id = x.e, bill_id = x.b "
-                 "FROM unnest($1::int[], $2::bigint[], $3::bigint[]) AS x(id, e, b) WHERE o.id = x.id",
+                 "FROM unnest($1::int[], $2::bigint[], $3::bigint[]) AS x(id, e, b) WHERE o.id = x.id AND o.id = ANY($1)",
                  ids, [o["entry"] for o in out], [o["bill"] for o in out])
     for o in out:
         if o["bill"]:

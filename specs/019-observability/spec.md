@@ -71,9 +71,10 @@ fazer. O monitor atual (spec 011) mostra só o estado instantâneo.
   código e aponta, com a linha: `SELECT *`, `LIKE '%…'` (não usa índice),
   função sobre coluna no filtro (pede índice de expressão), `UPDATE`/`DELETE`
   sem `WHERE`, paginação por `OFFSET`, `NOT IN (SELECT …)`,
-  `ORDER BY random()`, SQL montado com f-string/concatenação (risco de
-  injeção e sem reaproveitar plano) e SQL dentro de laço (N+1 provável), com
-  a sugestão de correção.
+  `ORDER BY random()`, atualização em lote juntada a `unnest` só pela
+  chave, sem a chave também em `= ANY(…)` (L-110), SQL montado com
+  f-string/concatenação (risco de injeção e sem reaproveitar plano) e SQL
+  dentro de laço (N+1 provável), com a sugestão de correção.
 - **RF-019-07c** Crescimento: o ERP registra diariamente o tamanho das tabelas
   e projeta 90/180 dias; consulta que hoje faz varredura completa numa tabela
   que cresce gera dica preventiva ("hoje 12 ms; com o crescimento, ~200 ms em

@@ -44,7 +44,7 @@ def main(profile_costs=None, **f):
             codes = [str(c).upper() for c in profile_costs]
             found = {r["code"] for r in ana.sql(
                 "UPDATE projects.rate_profile r SET standard_cost = x.cost::numeric FROM unnest($1::text[], $2::text[]) AS x(code, cost) "
-                "WHERE r.code = x.code RETURNING r.code", codes, [str(v) for v in profile_costs.values()])}
+                "WHERE r.code = x.code AND r.code = ANY($1) RETURNING r.code", codes, [str(v) for v in profile_costs.values()])}
             missing = [c for c in codes if c not in found]
             if missing:
                 raise ana.Error("PROFILE_NOT_FOUND", "perfil(is) inexistente(s): " + ", ".join(missing))

@@ -134,7 +134,7 @@ def main(order, line=None, quantity=None, price=None, document=None, note=None, 
     # The guard trigger refuses more than ordered × (1 + tolerance), line by line.
     ana.sql_exec("UPDATE supply.purchase_order_line l SET received_qty = l.received_qty + x.qty "
                  "FROM (SELECT line, sum(qty::numeric) AS qty FROM unnest($2::int[], $3::text[]) AS u(line, qty) GROUP BY line) x "
-                 "WHERE l.order_id = $1 AND l.line = x.line",
+                 "WHERE l.order_id = $1 AND l.line = x.line AND l.line = ANY($2)",
                  o["id"], [t[0] for t in todo], [str(t[2]) for t in todo])
     ana.sql_batch("INSERT INTO supply.receipt_line (receipt_id, order_line, quantity, price, note, stock_movement_id, "
                   "  project_expense_id) VALUES ($1, $2, $3, $4, $5, $6, $7)", receipt_rows)

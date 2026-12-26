@@ -2320,7 +2320,7 @@
    "updated_by": "text not null"
   }
  },
- "migration": "127_case_title_search",
+ "migration": "128_batch_update_by_key",
  "values": {
   "analytics.refresh_state.fact_mode": [
    "appended",

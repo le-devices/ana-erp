@@ -155,7 +155,8 @@ sync() ->
          [S || {_, _, _, S} <- Changed], Node]),
     _ = Gone =/= [] andalso ana_db:exec(
         "DELETE FROM ana_system.component c USING unnest($1::text[], $2::text[]) AS x(e, n) "
-        "WHERE c.ecosystem = x.e AND c.name = x.n", [[E || {E, _} <- Gone], [N || {_, N} <- Gone]]),
+        "WHERE c.ecosystem = x.e AND c.name = x.n AND c.ecosystem = ANY($1) AND c.name = ANY($2)",
+        [[E || {E, _} <- Gone], [N || {_, N} <- Gone]]),
     {ok, Now}.
 
 list() ->
