@@ -5166,6 +5166,27 @@
    }
   }
  },
+ "util.search": {
+  "errors": [],
+  "functions": {
+   "indexable": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "text"
+    ],
+    "varargs": false
+   },
+   "like": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "text"
+    ],
+    "varargs": false
+   }
+  }
+ },
  "util.tax_id": {
   "errors": [
    "INVALID_TAX_ID"

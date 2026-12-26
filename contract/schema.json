@@ -2320,7 +2320,7 @@
    "updated_by": "text not null"
   }
  },
- "migration": "126_receipt_working_set",
+ "migration": "127_case_title_search",
  "values": {
   "analytics.refresh_state.fact_mode": [
    "appended",
