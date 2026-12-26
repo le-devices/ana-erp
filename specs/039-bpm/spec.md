@@ -288,3 +288,10 @@ Como ficou:
   atributos `ana:*`. DOCTYPE/ENTITY é recusado por segurança.
 - **Varredura** a cada `ANA_BPM_SWEEP_MS`: 30 s em produção, 5 s no
   ambiente de desenvolvimento.
+- **Listas leem o conjunto de trabalho, nunca o histórico** (PR #185, 26/12/2026, L-109).
+  - Casos: um comando por forma; sem texto, os 500 mais novos pela chave ou pelo índice do processo.
+  - Texto nos casos em aberto: só sobre o conjunto em aberto.
+  - Texto no histórico: índice de trigramas do título (migração 127). Pede 3 letras ou números
+    seguidos e diz quantos casaram quando passam de 500.
+  - "Minhas tarefas" busca o caso de cada tarefa pela chave; o mapa conta as atrasadas uma vez.
+  - `%` e `_` digitados valem como eles mesmos (`util.search`).
