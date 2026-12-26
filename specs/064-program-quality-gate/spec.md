@@ -1,6 +1,6 @@
 # 064 — Portão de qualidade dos programas antes da produção
 
-Situação: implementada (nov/2026): fase 1 (inspeção e portão) e fase 2 (testes, desempenho comparado, falhas por versão, aba Qualidade). A reexecução para depurar fica com a spec 047; os grupos de erro, com a 046. Erro sem código de negócio (`generic_error`) tem guarda de zero nos programas do produto, nova ou antiga (issues #181, #182, PR #184, 25/12/2026, L-108).
+Situação: implementada (nov/2026): fase 1 (inspeção e portão) e fase 2 (testes, desempenho comparado, falhas por versão, aba Qualidade). A reexecução para depurar fica com a spec 047; os grupos de erro, com a 046. Erro sem código de negócio (`generic_error`) tem guarda de zero nos programas do produto, nova ou antiga (issues #181, #182, PR #184, 25/12/2026, L-108). Gravação em lote juntada a `unnest` só pela chave (`batch_join_unbounded`, aviso de desempenho) tem guarda de zero nos programas, nas funções vigentes do banco e no núcleo (PR #186, 26/12/2026, L-110).
 
 ## Problema
 Programas do produto e do cliente (P5) vão da instância de desenvolvimento
