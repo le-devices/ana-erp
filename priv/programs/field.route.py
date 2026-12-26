@@ -20,7 +20,7 @@ def main(technician, day=None, order=None):
     day = day or datetime.date.today()
     if order:
         ana.sql_exec("UPDATE field.assignment a SET seq = x.n FROM unnest($2::bigint[]) WITH ORDINALITY AS x(id, n) "
-                     "WHERE a.id = x.id AND a.employee_id = $1", t["id"], [int(i) for i in order])
+                     "WHERE a.id = x.id AND a.id = ANY($2) AND a.employee_id = $1", t["id"], [int(i) for i in order])
     stops = ana.sql("SELECT a.id, a.seq, lower(a.period) AS b, upper(a.period) AS e, a.travel_min, a.distance_km, so.number, "
                     "  p.name AS customer, so.site_address FROM field.assignment a JOIN field.service_order so ON so.id = a.order_id "
                     "JOIN base.party p ON p.id = so.customer_id WHERE a.employee_id = $1 AND a.status <> 'cancelled' "

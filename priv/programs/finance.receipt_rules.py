@@ -283,7 +283,7 @@ def identify(ids, user, post=True):
         "      AS u(id, status, reason, layer, explanation, party_id, bills, entry_id)) AS y "
         "CROSS JOIN LATERAL (SELECT y.status, y.reason, y.layer, y.explanation, y.party_id, "
         "  CASE WHEN y.bills IS NULL THEN NULL ELSE string_to_array(y.bills, ',')::bigint[] END AS bill_ids, y.entry_id) AS x "
-        "WHERE r.id = y.id AND (r.status, r.reason, r.layer, r.explanation, r.party_id, r.bill_ids, r.recheck, r.entry_id) "
+        "WHERE r.id = y.id AND r.id = ANY($1) AND (r.status, r.reason, r.layer, r.explanation, r.party_id, r.bill_ids, r.recheck, r.entry_id) "
         "  IS DISTINCT FROM (x.status, x.reason, x.layer, x.explanation, x.party_id, x.bill_ids, false, COALESCE(x.entry_id, r.entry_id))",
         [u[0] for u in updates], [u[1] for u in updates], [u[2] for u in updates], [u[3] for u in updates],
         [u[4] for u in updates], [u[5] for u in updates],
@@ -459,7 +459,8 @@ def _post_refunds(verdicts, user):
         lines += [(i["line"], entry), (o["id"], entry)]
     ana.sql_batch("INSERT INTO finance.journal_line (entry_id, account, debit, credit) VALUES ($1, $2, $3, $4)", jl)
     ana.sql_exec("UPDATE finance.bank_statement_line l SET status = 'matched', entry_id = x.entry, matched_by = $3, "
-                 "matched_at = now(), rule = 'refund' FROM unnest($1::bigint[], $2::bigint[]) AS x(id, entry) WHERE l.id = x.id",
+                 "matched_at = now(), rule = 'refund' FROM unnest($1::bigint[], $2::bigint[]) AS x(id, entry) "
+                 "WHERE l.id = x.id AND l.id = ANY($1)",
                  [x[0] for x in lines], [x[1] for x in lines], user)
     return done
 
@@ -591,7 +592,7 @@ def from_lines(line_ids, extra, user, post=True, direction="in"):
             "  layer = CASE WHEN x.rule IN ('charge', 'document', 'amount_date') THEN x.rule ELSE 'manual' END, "
             "  explanation = 'baixado pela conciliação (' || COALESCE(x.rule, 'manual') || ')', updated_at = now() "
             "FROM unnest($1::bigint[], $2::bigint[], $3::text[]) AS x(id, entry, rule) "
-            "WHERE r.id = x.id AND r.status IN ('stopped', 'identified')",
+            "WHERE r.id = x.id AND r.id = ANY($1) AND r.status IN ('stopped', 'identified')",
             [s[0] for s in settled], [s[1]["entry_id"] for s in settled], [s[1]["rule"] for s in settled])
     # The same PIX the gateway already settled (same end-to-end id): the line is its money arriving — it clears the
     # gateway receivable, as the payout of a paid charge does (spec 038); never a second settlement.

@@ -10,6 +10,7 @@ import ast
 import glob
 import importlib.util
 import os
+import re
 import time
 import unittest
 
@@ -25,6 +26,64 @@ def lint(source):
 
 def rules(source):
     return sorted((f["line"], f["rule"], f["severity"]) for f in lint(source))
+
+
+def latest_functions():
+    """{name: (migration, body)} of the last definition of each function or procedure in the migrations: a later
+    CREATE OR REPLACE replaces it, a DROP removes it."""
+    head = re.compile(r"\b(CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)|DROP\s+(?:FUNCTION|PROCEDURE)"
+                      r"(?:\s+IF\s+EXISTS)?)\s+([a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*)", re.I)
+    defs = {}
+    for path in sorted(glob.glob(os.path.join(ROOT, "priv", "migrations", "*.sql"))):
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+        for m in head.finditer(text):
+            name = m.group(2).lower()
+            if m.group(1).upper().startswith("DROP"):
+                defs.pop(name, None)
+                continue
+            tag = re.compile(r"\$([a-z_]*)\$", re.I).search(text, m.end())
+            if tag:
+                close = text.find(tag.group(0), tag.end())
+                defs[name] = (os.path.basename(path), text[tag.end():close])
+    return defs
+
+
+def erlang_strings(text):
+    """The string literals of an Erlang source, adjacent ones joined as the compiler does ("a" "b")."""
+    out, cur, joined, i, n = [], None, False, 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch == "%":                                           # a comment, to the end of the line: still adjacent
+            i = text.find("\n", i)
+            i = n if i < 0 else i
+        elif ch == '"':
+            j, buf = i + 1, []
+            while j < n and text[j] != '"':
+                step = 2 if text[j] == "\\" else 1
+                buf.append(text[j:j + step])
+                j += step
+            if joined:
+                cur += "".join(buf)
+            else:
+                if cur is not None:
+                    out.append(cur)
+                cur = "".join(buf)
+            i, joined = j + 1, True
+        else:
+            if not ch.isspace():
+                joined = False
+            if ch == "$":                                       # a character literal: $" is not a string
+                i += 3 if text[i + 1:i + 2] == "\\" else 2
+                continue
+            i += 1
+    return out + ([cur] if cur is not None else [])
+
+
+def batches_without_key(text):
+    """Each UPDATE or DELETE in `text` joined to unnest(…) without the key also as `= ANY(…)` (L-110)."""
+    return [" ".join(text[m.start():m.start() + 160].split()) for m in re.finditer(r"\b(?:UPDATE|DELETE\s+FROM)\b", text, re.I)
+            if rt.batch_unbounded(text[m.start():].split(";", 1)[0])]
 
 
 class Rules(unittest.TestCase):
@@ -133,6 +192,37 @@ class Rules(unittest.TestCase):
                 "        ana.sql_one('SELECT id FROM s.t WHERE id = $1', i)\n")
         self.assertEqual(sorted(f["rule"] for f in lint(read)), ["orphan_acceptance", "sql_in_loop"])
 
+    def test_l_110_a_batch_joined_to_unnest_carries_the_key(self):
+        """L-110: joined to unnest(…) only by the key, the batch read the table whole or by the key depending on the
+        plan the connection held; the key also as `= ANY(the same array)` reads it by the index in both plans."""
+        bad = ("def main(ids, vals):\n"
+               "    ana.sql_exec('UPDATE s.t r SET v = x.v FROM unnest($1::bigint[], $2::text[]) AS x(id, v) "
+               "WHERE r.id = x.id', ids, vals)\n"
+               "    ana.sql_exec('UPDATE s.l l SET q = l.q + x.q FROM (SELECT line, sum(q) AS q FROM unnest($2::int[], "
+               "$3::int[]) AS u(line, q) GROUP BY line) x WHERE l.doc = $1 AND l.line = x.line', 1, ids, vals)\n"
+               "    ana.sql_exec('DELETE FROM s.c c USING unnest($1::text[]) AS x(n) WHERE c.name = x.n', ids)\n")
+        self.assertEqual([(f["line"], f["rule"], f["severity"], f["category"]) for f in lint(bad)],
+                         [(n, "batch_join_unbounded", "warning", "performance") for n in (2, 3, 4)])
+        self.assertIn("= ANY($1)", lint(bad)[0]["suggestion"])
+        good = ("def main(ids, vals):\n"
+                "    ana.sql_exec('UPDATE s.t r SET v = x.v FROM unnest($1::bigint[], $2::text[]) AS x(id, v) "
+                "WHERE r.id = x.id AND r.id = ANY($1)', ids, vals)\n"
+                "    ana.sql_exec('UPDATE s.t SET v = 1 WHERE id = ANY($1)', ids)\n"
+                "    ana.sql_exec('UPDATE s.t SET w = ARRAY(SELECT DISTINCT x FROM unnest(w || $2::int[]) x) WHERE id = $1', 1, ids)\n"
+                "    ana.sql_exec('INSERT INTO s.t (id, v) SELECT i, v FROM unnest($1::bigint[], $2::text[]) AS x(i, v)', ids, vals)\n"
+                "    ana.sql_exec('UPDATE s.t r SET v = \\'(\\' || x.v FROM unnest($1::bigint[], $2::text[]) AS x(id, v) "
+                "WHERE r.id = x.id AND r.id = ANY($1)', ids, vals)\n")
+        self.assertEqual(lint(good), [])
+        # The key of the unnest side does not count: it is the table that must be read by its index.
+        self.assertTrue(rt.batch_unbounded("UPDATE s.t r SET v = x.v FROM unnest($1::int[], $2::int[]) AS x(id, v) "
+                                           "WHERE r.id = x.id AND x.id = ANY($1)"))
+        # Joined by a column of the table, qualified or not (a PL/pgSQL body), in either order.
+        self.assertTrue(rt.batch_unbounded("UPDATE s.t SET v = x.v FROM unnest(ids, vs) AS x(id, v) WHERE x.id = id"))
+        # Not this class: a match inside OR, or by a computed value (finance.receipt_recheck_for, migration 122).
+        self.assertFalse(rt.batch_unbounded("UPDATE s.r r SET recheck = true FROM unnest(k, p, a) AS b(kind, party, amount) "
+                                            "WHERE r.status = 'stopped' AND r.direction = CASE b.kind WHEN 'x' THEN 'in' END "
+                                            "AND ((r.reason = 'a' AND r.party = b.party) OR (r.amount = b.amount))"))
+
     def test_rnf_064_01_thousand_lines_fast(self):
         body = "".join(f"    x{i} = ana.sql_one('SELECT id FROM s.t WHERE id = $1', {i})\n" for i in range(1000))
         src = "def main():\n" + body
@@ -173,6 +263,32 @@ class ProductThroughTheGate(unittest.TestCase):
             bad += [f"{os.path.basename(path)}:{f['line']}" for f in lint(src) if f["rule"] == "generic_error"]
         self.assertEqual(bad, [], "erro sem código de negócio: use ana.Error(\"CODIGO\", \"como resolver\") ou "
                                   "ana.ParamError(\"mensagem\", \"campo\")")
+
+    def test_l_110_every_batch_joined_to_unnest_carries_the_key(self):
+        """L-110: the programs, the current definition of each database function and the core's SQL. A batch joined to
+        unnest(…) only by the key reads the table whole or by the key depending on the plan the connection holds."""
+        bad = []
+        for path in sorted(glob.glob(os.path.join(ROOT, "priv", "programs", "*.py"))):
+            with open(path, encoding="utf-8") as fh:
+                src = fh.read()
+            bad += [f"{os.path.basename(path)}:{f['line']}" for f in lint(src) if f["rule"] == "batch_join_unbounded"]
+        for name, (migration, body) in sorted(latest_functions().items()):
+            bad += [f"{migration} {name}: {sql}" for sql in batches_without_key(body)]
+        for path in sorted(glob.glob(os.path.join(ROOT, "src", "*.erl"))):
+            with open(path, encoding="utf-8") as fh:
+                strings = erlang_strings(fh.read())
+            bad += [f"{os.path.basename(path)}: {sql}" for text in strings for sql in batches_without_key(text)]
+        self.assertEqual(bad, [], "atualização em lote juntada a unnest só pela chave: acrescente a chave também em "
+                                  "= ANY(o mesmo vetor), para a tabela ser lida pelo índice nos dois planos")
+
+    def test_l_110_the_guard_reads_functions_and_the_core(self):
+        """The readers of the guard above: the last definition wins, a DROP removes it, Erlang joins adjacent strings."""
+        self.assertEqual(erlang_strings('f() -> x("UPDATE s.t c SET a = 1 " %% "comentário"\n  "WHERE id = 1", $", "b").'),
+                         ["UPDATE s.t c SET a = 1 WHERE id = 1", "b"])
+        self.assertEqual(batches_without_key("BEGIN UPDATE s.t c SET p = x.p FROM unnest(a, b) AS x(id, p) WHERE c.id = x.id; END"),
+                         ["UPDATE s.t c SET p = x.p FROM unnest(a, b) AS x(id, p) WHERE c.id = x.id; END"])
+        found = latest_functions()
+        self.assertEqual(found["inventory.value_movements"][0], "128_batch_update_by_key.sql")
 
     def test_every_acceptance_has_a_reason(self):
         bad = []

@@ -124,7 +124,7 @@ delete_shortcut(User, Id) ->
 reorder(User, Ids) ->
     Mine = [Id || Id <- Ids, is_integer(Id), may_change(User, Id)],
     {ok, _} = ana_db:exec("UPDATE ana_system.routine_category c SET position = x.pos FROM unnest($1::bigint[]) WITH ORDINALITY "
-                          "AS x(id, pos) WHERE c.id = x.id", [Mine]),
+                          "AS x(id, pos) WHERE c.id = x.id AND c.id = ANY($1)", [Mine]),
     {ok, #{ordered => length(Mine)}}.
 
 with_category(User, Id, Fun) ->

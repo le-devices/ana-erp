@@ -2357,11 +2357,81 @@ def _where_clauses(sql):
     return out
 
 
+BATCH_TARGET_RE = re.compile(
+    r"^\s*(?:UPDATE\s+(?:ONLY\s+)?(?P<ut>[a-z_][a-z0-9_.]*)(?:\s+(?:AS\s+)?(?P<ua>(?!SET\b)[a-z_][a-z0-9_]*))?\s+SET\b"
+    r"|DELETE\s+FROM\s+(?:ONLY\s+)?(?P<dt>[a-z_][a-z0-9_.]*)(?:\s+(?:AS\s+)?(?P<da>(?!USING\b)[a-z_][a-z0-9_]*))?"
+    r"\s+USING\b)", re.I)
+
+
+def _top_words(sql, words):
+    """(start, end, WORD) of `words` outside parentheses and quoted text."""
+    rx = re.compile(r"(" + "|".join(words) + r")\b", re.I)
+    out, depth, i, n = [], 0, 0, len(sql)
+    while i < n:
+        ch = sql[i]
+        if ch == "'":
+            j = i + 1
+            while j < n and not (sql[j] == "'" and sql[j + 1:j + 2] != "'"):
+                j += 2 if sql[j] == "'" else 1
+            i = j + 1
+            continue
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif depth == 0 and (i == 0 or not (sql[i - 1].isalnum() or sql[i - 1] == "_")):
+            m = rx.match(sql, i)
+            if m:
+                out.append((m.start(), m.end(), m.group(1).upper()))
+                i = m.end()
+                continue
+        i += 1
+    return out
+
+
+def batch_unbounded(sql):
+    """L-110: an UPDATE or DELETE joined to unnest(…) by the key (`… FROM unnest($1, …) AS x(id, …) WHERE t.id = x.id`)
+    reads the table whole when the batch is large next to it in the plan made for the values, and by the key in the
+    generic plan the connection adopts after 5 runs: what it reads depends on the connection's history. The key also
+    as `t.id = ANY($1)` (the same array) makes the table be read by its index in both plans. Only a join by a column of
+    the table (a top-level equality with a column of the batch) is this class: a match inside OR, or by a computed
+    value, is not read by the key in either plan."""
+    m = BATCH_TARGET_RE.match(sql or "")
+    if not m:
+        return False
+    table = m.group("ut") or m.group("dt")
+    alias = m.group("ua") or m.group("da") or table.split(".")[-1]
+    words = _top_words(sql, ("FROM", "USING", "WHERE", "RETURNING"))
+    if m.group("dt"):
+        start = m.end()
+    else:
+        start = next((e for s, e, w in words if w == "FROM" and s >= m.end()), None)
+    where = next(((s, e) for s, e, w in words if w == "WHERE" and start is not None and s >= start), None)
+    if start is None or where is None or not re.search(r"\bunnest\s*\(", sql[start:where[0]], re.I):
+        return False
+    end = next((s for s, e, w in words if w == "RETURNING" and s > where[1]), len(sql))
+    cond = sql[where[1]:end]
+    cuts = [0] + [x for s, e, w in _top_words(cond, ("AND",)) for x in (s, e)] + [len(cond)]
+    conjuncts = [cond[cuts[k]:cuts[k + 1]].strip() for k in range(0, len(cuts), 2)]
+    own = r"(?:" + re.escape(alias) + r"\.)?[a-z_][a-z0-9_]*"
+    other = r"(?!" + re.escape(alias) + r"\.)[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*"
+    by_key = re.compile(rf"^(?:{own}\s*=\s*{other}|{other}\s*=\s*{own})$", re.I)
+    any_key = re.compile(rf"^{own}\s*=\s*ANY\s*\(", re.I)
+    # Joined to the batch by a column of the table (a top-level equality), and no column of the table in = ANY(…).
+    return any(by_key.match(c) for c in conjuncts) and not any(any_key.match(c) for c in conjuncts)
+
+
 def _check_sql(text):
     out = []
     for rule, severity, rx, message, suggestion in SQL_RULES:
         if rx.search(text):
             out.append((rule, severity, message, suggestion))
+    if batch_unbounded(text):
+        out.append(("batch_join_unbounded", "warning",
+                    "Atualização em lote juntada a unnest só pela chave: conforme o tamanho do lote e o plano que a "
+                    "conexão guardou, o banco lê a tabela inteira.",
+                    "Repita a chave com o mesmo vetor: … WHERE t.id = x.id AND t.id = ANY($1). A tabela passa a ser "
+                    "lida pelo índice nos dois planos."))
     head = text.lstrip().split(None, 1)[0].upper() if text.strip() else ""
     wheres = _where_clauses(text)
     if head in ("UPDATE", "DELETE") and not wheres:
@@ -2633,7 +2703,7 @@ def lint_program(tree, source=""):
     for f in findings:
         if f["rule"] == "sql_in_loop" and is_write(f.get("sql", "")):
             f.update(rule="write_in_loop", message="Gravação dentro de laço: uma escrita por item gasta disco e tempo (P15).",
-                     suggestion="Grave em lote com ana.sql_batch, ou num só comando com unnest($1::…[]).")
+                     suggestion="Grave em lote com ana.sql_batch, ou num só comando com unnest($1::…[]) e a chave também em = ANY($1).")
     accepted = acceptances(source)
     extra = []
 

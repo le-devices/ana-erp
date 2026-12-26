@@ -143,7 +143,8 @@ def settle_lines(items, rule, user):
         if n != len(set(settle)):
             raise ana.Error("BILL_NOT_OPEN", "algum título já foi baixado por outro caminho; refaça a conciliação")
     ana.sql_exec("UPDATE finance.bank_statement_line l SET status = 'matched', entry_id = x.entry, matched_by = $3, "
-                 "matched_at = now(), rule = COALESCE(l.rule, $4) FROM unnest($1::bigint[], $2::bigint[]) AS x(id, entry) WHERE l.id = x.id",
+                 "matched_at = now(), rule = COALESCE(l.rule, $4) FROM unnest($1::bigint[], $2::bigint[]) AS x(id, entry) "
+                 "WHERE l.id = x.id AND l.id = ANY($1)",
                  [r[0] for r in line_rows], [r[1] for r in line_rows], user, rule)
     if policy()["auto_offset"]:
         for p in sorted(parties):

@@ -54,7 +54,7 @@ def main(order, lines=None):
                     [comps[n]["product_id"] for n, _ in wanted], o["warehouse_id"], doc, ana.context.user,
                     [str(q) for _, q in wanted])
     ana.sql_exec("UPDATE production.order_component c SET issued_qty = c.issued_qty + x.q::numeric "
-                 "FROM unnest($2::int[], $3::text[]) AS x(line, q) WHERE c.order_id = $1 AND c.line = x.line",
+                 "FROM unnest($2::int[], $3::text[]) AS x(line, q) WHERE c.order_id = $1 AND c.line = x.line AND c.line = ANY($2)",
                  o["id"], [n for n, _ in wanted], [str(q) for _, q in wanted])
     valued = {r["product_id"]: r for r in ana.sql(
         "SELECT product_id, unit_cost, -sum(value) OVER (PARTITION BY product_id) AS v FROM inventory.stock_movement WHERE id = ANY($1)",

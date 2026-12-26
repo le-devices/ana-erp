@@ -47,7 +47,8 @@ def post_lines(lines, account, cost_center, memo, rule, user):
                [[entry, account, -amount, 0], [entry, banks[l["bank_account"]], 0, -amount]])
     ana.sql_batch("INSERT INTO finance.journal_line (entry_id, account, debit, credit) VALUES ($1, $2, $3, $4)", jl)
     ana.sql_exec("UPDATE finance.bank_statement_line l SET status = 'matched', entry_id = x.entry, matched_by = $3, "
-                 "matched_at = now(), rule = $4 FROM unnest($1::bigint[], $2::bigint[]) AS x(id, entry) WHERE l.id = x.id",
+                 "matched_at = now(), rule = $4 FROM unnest($1::bigint[], $2::bigint[]) AS x(id, entry) "
+                 "WHERE l.id = x.id AND l.id = ANY($1)",
                  list(done), list(done.values()), user, rule)
     return done
 
@@ -180,7 +181,7 @@ def collection_payouts(bank_account, user, only=None):
     done = _credit_lines(bank_account, pending, only, "collection_receivable", "collection", "boleto(s) pago(s)", user)
     if done:
         ana.sql_exec("UPDATE finance.receipt r SET payout_line_id = x.line, updated_at = now() "
-                     "FROM unnest($1::bigint[], $2::bigint[]) AS x(id, line) WHERE r.id = x.id",
+                     "FROM unnest($1::bigint[], $2::bigint[]) AS x(id, line) WHERE r.id = x.id AND r.id = ANY($1)",
                      [p["key"] for p, _ in done], [lid for _, lid in done])
     return len({lid for _, lid in done})
 
@@ -201,7 +202,7 @@ def card_payouts(bank_account, user, only=None):
     if done:
         ana.sql_exec("UPDATE finance.receipt_credit c SET payout_line_id = x.line "
                      "FROM unnest($1::bigint[], $2::smallint[], $3::bigint[]) AS x(receipt, installment, line) "
-                     "WHERE c.receipt_id = x.receipt AND c.installment = x.installment",
+                     "WHERE c.receipt_id = x.receipt AND c.installment = x.installment AND c.receipt_id = ANY($1)",
                      [p["receipt_id"] for p, _ in done], [p["installment"] for p, _ in done], [lid for _, lid in done])
     return len({lid for _, lid in done})
 
