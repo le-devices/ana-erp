@@ -2313,6 +2313,51 @@
   "errors": [],
   "functions": {}
  },
+ "payroll.engine": {
+  "errors": [
+   "INVALID_PARAMETER",
+   "PAYROLL_FORMULA",
+   "PAYROLL_ROUNDING"
+  ],
+  "functions": {
+   "applies": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "item",
+     "facts",
+     "day"
+    ],
+    "varargs": false
+   },
+   "check": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "item"
+    ],
+    "varargs": false
+   },
+   "compute": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "facts",
+     "period",
+     "data"
+    ],
+    "varargs": false
+   },
+   "validate": {
+    "kwargs": false,
+    "optional": [],
+    "required": [
+     "formulas"
+    ],
+    "varargs": false
+   }
+  }
+ },
  "payroll.people": {
   "errors": [
    "EMPLOYEE_NOT_FOUND",
@@ -4902,9 +4947,12 @@
    "parse": {
     "kwargs": false,
     "optional": [
+     "functions",
      "known",
+     "literal",
      "paths",
-     "roots"
+     "roots",
+     "short"
     ],
     "required": [
      "source"
@@ -4914,8 +4962,13 @@
    "validate": {
     "kwargs": false,
     "optional": [
+     "functions",
+     "literal",
+     "outputs",
      "paths",
-     "roots"
+     "required",
+     "roots",
+     "short"
     ],
     "required": [
      "formulas"

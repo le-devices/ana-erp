@@ -1414,6 +1414,29 @@
    "list": "text not null",
    "package": "text"
   },
+  "payroll.item": {
+   "activated_at": "timestamp with time zone",
+   "activated_by": "text",
+   "code": "text not null",
+   "copied_from": "bigint",
+   "created_at": "timestamp with time zone not null",
+   "created_by": "text not null",
+   "criteria": "jsonb not null",
+   "formulas": "jsonb not null",
+   "id": "bigint not null",
+   "incidences": "text[] not null",
+   "kind": "text not null",
+   "name": "text not null",
+   "nature": "text",
+   "package": "text",
+   "package_key": "text",
+   "reason": "text",
+   "sequence": "integer not null",
+   "status": "text not null",
+   "valid_from": "date not null",
+   "valid_to": "date",
+   "version": "integer not null"
+  },
   "pricing.component": {
    "calc": "text not null",
    "code": "text not null",
@@ -2320,7 +2343,7 @@
    "updated_by": "text not null"
   }
  },
- "migration": "128_batch_update_by_key",
+ "migration": "129_payroll_items",
  "values": {
   "analytics.refresh_state.fact_mode": [
    "appended",
@@ -3022,6 +3045,17 @@
    "hour",
    "month",
    "task"
+  ],
+  "payroll.item.kind": [
+   "base",
+   "deduction",
+   "earning",
+   "informative"
+  ],
+  "payroll.item.status": [
+   "active",
+   "draft",
+   "retired"
   ],
   "payroll.person.sex": [
    "F",
