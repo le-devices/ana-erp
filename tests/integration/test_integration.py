@@ -6136,8 +6136,19 @@ class TestPlanningGrid(Base):
             self.assertEqual(c["error"]["code"], "INVALID_PARAMETER", (values, key, c))
 
     def test_ca_020_11_consumed_series_beside_planned(self):
-        g, _ = self.grid("finance.budget_plan", {"start": "2026-01", "end": "2026-12"})
-        self.assertTrue(any(r.get("consumed") for r in g["rows"]), "realizado por mês na linha")
+        """L-111: the realized amount of a line this test budgets and spends itself, in the current month. It used to
+        read the lines other tests left in 2026 and found none when the battery ran on 1 January 2027."""
+        today = datetime.date.today()
+        month = f"{today:%Y-%m}"
+        cc = self.client.call("finance.save_cost_center", code=f"PR{SUFFIX}"[-20:].upper(), name=f"Centro realizado {SUFFIX}")["code"]
+        g, _ = self.grid("finance.budget_plan", {"start": month, "end": month, "cost_center": cc})
+        self.ok(g["save"]["program"], **g["save"]["params"], version=g["version"],
+                changes=[{"key": {"cost_center": cc, "account": "5.1.1"}, "values": {month: "500.00"}}])
+        self.client.call("finance.post_entry", memo=f"realizado {SUFFIX}", entry_date=today.isoformat(),
+                         lines=[{"account": "5.1.1", "debit": "123.45", "cost_center": cc}, {"account": "1.1.1", "credit": "123.45"}])
+        g, _ = self.grid("finance.budget_plan", {"start": month, "end": month, "cost_center": cc})
+        row = next(r for r in g["rows"] if r["key"] == {"cost_center": cc, "account": "5.1.1"})
+        self.assertEqual((row["values"], row["consumed"]), ({month: "500.00"}, {month: "123.45"}), "realizado por mês na linha")
         self.assertEqual(g["available_label"], "Saldo")
 
     def test_forecast_and_allocation_grids_save_through_their_rules(self):
