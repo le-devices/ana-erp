@@ -88,15 +88,19 @@ Simples só com sócios. O teste cobre as duas pontas: a folha CLT recusada sem 
 
 `tax.formula` já é a linguagem fechada da D3. A etapa 2 a abre por parâmetro, mantendo os valores de hoje como
 padrão, para que nada do motor de impostos mude (P23):
-- `validate(formulas, paths, roots, outputs, required)`:
+- `validate(formulas, paths, roots, outputs, required, functions, short, literal)`:
   - `outputs`: os nomes de saída;
   - `required`: o que a regra tem de produzir. Hoje é fixo em "amount, withheld, credit ou charged"; na folha é
-    `amount`.
+    `amount`;
+  - `functions`: o conjunto inteiro de funções que o motor oferece. A folha não recebe as do motor de impostos
+    (`tax`, `indicator`, `company_value`);
+  - `literal`: as funções cujo primeiro argumento vai entre aspas, com a mensagem que diz como.
 - **Raízes da folha:** `employee`, `contract`, `period` (competência, dias, horas, dias úteis e DSR) e `variable`
   (lançamentos do mês).
 - **Funções novas, só na folha:**
   - `item(code[, field])`: o valor de uma rubrica já calculada;
-  - `base(name)`: a soma das rubricas com aquela incidência;
+  - `base_of(name)`: os proventos menos os descontos já calculados que entram naquela base (`inss`, `irrf`,
+    `fgts` ou `union`). Não se chama `base` porque `base` é uma das saídas da rubrica (a base de cálculo dela);
   - `dependents(kind)`: quantos dependentes contam para IRRF ou salário-família.
 
   As funções que já existem (`table`, `bracket`, `round`, `min`, `max`, `has`) valem igual. A ordem é a do campo de
@@ -104,9 +108,9 @@ padrão, para que nada do motor de impostos mude (P23):
 - **Arredondamento.** Cada valor é arredondado como a regra legal manda (RNF-073-03), escrito na fórmula com
   `round`, `floor` ou `ceil`. Nada é arredondado escondido no código.
 
-### Cálculo (etapa 3)
+### Cálculo (etapas 2a, 2b e 3)
 
-- **`payroll.engine.compute(facts, period, data)` é pura.** Recebe os fatos do colaborador na competência
+- **`payroll.engine.compute(facts, period, data)` é pura (etapa 2a).** Recebe os fatos do colaborador na competência
   (contrato vigente, dependentes, variáveis, ausências) e devolve rubricas, bases, líquido e explicação.
   - A explicação de cada valor diz rubrica, fórmula, tabela e vigência, base, dias e horas (D4).
   - Os mesmos fatos dão o mesmo resultado (determinismo), e o teste confere.
@@ -120,7 +124,7 @@ padrão, para que nada do motor de impostos mude (P23):
 - **Paralelo.** A folha inteira usa `ana.map_` com `mode="independent"`: cada colaborador é uma parte, com
   processo e transação próprios (spec 022). Uma queda no meio deixa colaboradores calculados ou não calculados,
   nunca pela metade. O fechamento confere que todos estão calculados.
-- **Casos de teste** (`payroll.test_case`): fatos fixos, competência e o esperado por rubrica. Rodam a cada pacote e
+- **Casos de teste** (`payroll.test_case`, etapa 2b): fatos fixos, competência e o esperado por rubrica. Rodam a cada pacote e
   a cada mudança de rubrica antes de valer, como `tax.run_cases`, e mostram o que mudou.
 - **Medição na etapa 3:**
   - o cálculo de um colaborador na tela leva ≤ 300 ms no p95;
@@ -154,24 +158,44 @@ rotina do produto. A cópia mascarada mantém o fecho das tabelas apontadas de f
   - um vendedor não lê o salário de ninguém (parte do CA-073-05).
 
 ### Etapa 2 — Categorias, rubricas, tabelas, convenções e pacote (T-073-02, T-073-03, CA-073-02)
-- **Banco e motor:** `payroll.category`, `payroll.item` e `payroll.package_review`; `tax.formula` aberto por
-  parâmetro; `payroll.admin`.
-- **Pacote `payroll.package_br` com:**
-  - as categorias 101 (CLT), 103 (aprendiz), 721 (contribuinte individual, sócio com pró-labore), 701 (autônomo) e
-    901 (estagiário);
-  - as rubricas padrão da fase 1;
-  - as tabelas de 2026 conferidas na fonte oficial;
-  - os casos de teste.
-- **Teste:**
-  - o CA-073-02: uma tabela do INSS do ano seguinte, com vigência em 1º de janeiro, não muda dezembro, vale em
-    janeiro, e os casos mostram a diferença antes de aceitar;
-  - o motor de impostos continua igual: os casos dele passam sem mudança.
+Dividida em três partes, uma PR cada (01/01/2027). Os casos do pacote só mostram "o que mudou" se alguma coisa
+calcula as rubricas, e o plano punha o cálculo na etapa 3; o cálculo puro vem para a 2a, e a etapa 3 fica com a
+folha gravada.
+- **2a — Linguagem, rubricas e cálculo puro.**
+  - `tax.formula` aberto por parâmetro; o motor de impostos lê as fórmulas como antes (P23).
+  - Migração 129: `payroll.item` com o ciclo de vida de `tax.rule` no banco. Rubrica ativa não muda, rubrica que já
+    foi ativa não é apagada, duas ativas com o mesmo código não se sobrepõem no tempo, e só provento ou desconto entra
+    numa base.
+  - `payroll.engine`: `check` (o que uma rubrica precisa ser antes de gravar) e `compute`, puro. Rubricas vigentes
+    da categoria e do sindicato, em ordem. Cada valor vem com as fórmulas, os valores e as linhas de tabela lidas
+    (nome, chave e vigência). Valor com mais de dois decimais é recusado, e a fórmula diz como arredondar.
+  - A categoria não guarda lista de rubricas padrão: a rubrica diz a que categorias se aplica (critério), um lugar
+    só.
+  - **Teste:**
+    - o cálculo de um mês feito à mão;
+    - o mesmo fato dá o mesmo resultado, em qualquer ordem dos dados;
+    - a parte do motor no CA-073-02: uma tabela do ano seguinte não muda dezembro e vale em janeiro;
+    - o motor de impostos continua igual: os casos dele passam sem mudança;
+    - o ciclo de vida da rubrica no banco.
+- **2b — Pacote trabalhista.**
+  - `payroll.package_br`:
+    - as categorias 101 (CLT), 103 (aprendiz), 723 (contribuinte individual, sócio com pró-labore), 701
+      (autônomo) e 901 (estagiário);
+    - as rubricas padrão da fase 1;
+    - as tabelas de 2026 conferidas na fonte oficial, com `SOURCES`;
+    - os casos de teste.
+  - `payroll.admin`: aplica o pacote com os casos antes × depois e registra em `tax.package` e `tax.change`.
+  - `payroll.test_case`, `payroll.run_cases` e `payroll.package_review`.
+  - **Teste:** o CA-073-02 inteiro — os casos mostram a diferença antes de aceitar o pacote.
+- **2c — Convenções coletivas (T-073-03).** Linhas `payroll_agreement` em `tax.table_row` com o `data` conferido
+  (piso por CBO, reajuste, adicionais, auxílios), rotina para registrar uma convenção com vigência, e o piso lido
+  pelas fórmulas.
 
-### Etapa 3 — Motor e casos de teste (T-073-04, RNF-073-01, RNF-073-03)
-- `payroll.engine`, `payroll.run`, `payroll.result`, `payroll.test_case` e `payroll.run_cases`.
+### Etapa 3 — Folha gravada (T-073-04, RNF-073-01, RNF-073-03)
+- `payroll.run` e `payroll.result`: o cálculo da 2a gravado por colaborador, em partes paralelas, com a versão
+  dos dados usados.
 - **Teste:**
-  - o mesmo fato dá o mesmo resultado;
-  - cada valor tem explicação;
+  - recalcular substitui só as linhas daquele colaborador;
   - a medição das três metas de tempo.
 
 ### Etapa 4 — Folha mensal, adiantamento, pró-labore, autônomo e estágio; holerite (T-073-05, parte da T-073-15)

@@ -10,6 +10,10 @@ no attribute of objects, no subscripts, no lambdas, no comprehensions, no unknow
 
 The language knows no tax and no regime (P21): the engine supplies the generic functions
 (table, bracket, indicator, tax) at evaluation time.
+
+The defaults are the tax engine's. Another engine passes its own roots, functions, outputs and what a rule must
+produce (spec 073: the payroll's rubrics have the roots employee, contract, period and variable, the functions item,
+base and dependents, and must produce an amount); the tax engine's formulas read the same as before (P23).
 """
 
 import ast
@@ -25,6 +29,14 @@ FUNCTIONS = {
     "company_value": (1, 1),              # spec 065: a company value on the date of the fact, company_value('financeiro.x')
 }
 OUTPUTS = ("base", "rate", "amount", "withheld", "credit", "charged")
+REQUIRED = ("amount", "withheld", "credit", "charged")                # a rule produces at least one of these
+# The generic functions any engine may offer; the others (indicator, tax, company_value) are the tax engine's.
+GENERIC = ("round", "floor", "ceil", "min", "max", "abs", "has", "table", "has_row", "bracket")
+# Functions whose first argument is a name written between quotes: the message says how.
+LITERAL = {
+    "has": "has recebe o caminho entre aspas, ex.: has('item.ncm')",
+    "company_value": "company_value recebe o nome do valor da empresa entre aspas, ex.: company_value('financeiro.margem_minima')",
+}
 MAX_LENGTH = 2000
 
 _BINOPS = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Div: "/"}
@@ -58,11 +70,14 @@ def _path(node):
 
 
 class _Checker(ast.NodeVisitor):
-    def __init__(self, source, known, paths, roots=ROOTS):
+    def __init__(self, source, known, paths, roots=ROOTS, functions=None, short=SHORT, literal=None):
         self.source = source
         self.known = known          # earlier formula names
         self.paths = paths          # optional set of valid document paths (None = only the root is checked)
         self.roots = roots          # the document's roots (spec 078: the pricing engine passes its own)
+        self.functions = FUNCTIONS if functions is None else functions
+        self.short = short
+        self.literal = LITERAL if literal is None else literal
 
     def fail(self, node, message):
         raise FormulaError(message, column=getattr(node, "col_offset", None))
@@ -88,7 +103,7 @@ class _Checker(ast.NodeVisitor):
 
     def _name(self, node, name):
         root = name.split(".")[0]
-        if name in self.known or name in SHORT or name in ("True", "False", "None"):
+        if name in self.known or name in self.short or name in ("True", "False", "None"):
             return
         if root not in self.roots:
             self.fail(node, f"nome desconhecido: {name}")
@@ -132,25 +147,24 @@ class _Checker(ast.NodeVisitor):
     visit_List = visit_Tuple
 
     def visit_Call(self, node):
-        if not isinstance(node.func, ast.Name) or node.func.id not in FUNCTIONS:
+        if not isinstance(node.func, ast.Name) or node.func.id not in self.functions:
             name = _path(node.func) or "?"
             self.fail(node, f"função desconhecida: {name}")
         if node.keywords:
             self.fail(node, "funções recebem só argumentos por posição")
-        lo, hi = FUNCTIONS[node.func.id]
+        lo, hi = self.functions[node.func.id]
         if not lo <= len(node.args) <= hi:
             self.fail(node, f"{node.func.id} recebe de {lo} a {hi} argumento(s)")
-        if node.func.id == "has" and not (isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
-            self.fail(node, "has recebe o caminho entre aspas, ex.: has('item.ncm')")
-        if node.func.id == "company_value" and not (isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
-            self.fail(node, "company_value recebe o nome do valor da empresa entre aspas, ex.: company_value('financeiro.margem_minima')")
+        hint = self.literal.get(node.func.id)
+        if hint and not (isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
+            self.fail(node, hint)
         for a in node.args:
             if isinstance(a, ast.Starred):
                 self.fail(a, "construção não permitida")
             self.visit(a)
 
 
-def parse(source, known=(), paths=None, roots=ROOTS):
+def parse(source, known=(), paths=None, roots=ROOTS, functions=None, short=SHORT, literal=None):
     """Validated expression tree; raises FormulaError with the column of the problem."""
     if not isinstance(source, str) or not source.strip():
         raise FormulaError("fórmula vazia")
@@ -161,12 +175,16 @@ def parse(source, known=(), paths=None, roots=ROOTS):
         tree = ast.parse(text, mode="eval")
     except SyntaxError as e:
         raise FormulaError(f"sintaxe inválida ({e.msg})", column=(e.offset or 1) - 1) from None
-    _Checker(text, set(known), paths, roots).visit(tree)
+    _Checker(text, set(known), paths, roots, functions, short, literal).visit(tree)
     return _Compiled(text, tree)
 
 
-def validate(formulas, paths=None, roots=ROOTS):
-    """formulas: [[name, expression], ...] in order. Returns the compiled list; raises FormulaError."""
+def validate(formulas, paths=None, roots=ROOTS, outputs=OUTPUTS, required=REQUIRED, functions=None, short=SHORT,
+             literal=None):
+    """formulas: [[name, expression], ...] in order. Returns the compiled list; raises FormulaError.
+    The defaults are the tax engine's; `functions` is the whole set the engine offers ({name: (min, max)}), `literal`
+    the functions whose first argument goes between quotes ({name: message}), `required` what a rule must produce."""
+    functions = FUNCTIONS if functions is None else functions
     if not isinstance(formulas, list) or not formulas:
         raise FormulaError("informe ao menos uma fórmula")
     seen, out = [], []
@@ -174,19 +192,20 @@ def validate(formulas, paths=None, roots=ROOTS):
         if not (isinstance(item, (list, tuple)) and len(item) == 2 and isinstance(item[0], str)):
             raise FormulaError("cada fórmula é [nome, expressão]")
         name, expr = item
-        if (not name.isidentifier() or name in FUNCTIONS or name in roots or name.startswith("_")
-                or (name in SHORT and name not in OUTPUTS)):
+        if (not name.isidentifier() or name in functions or name in roots or name.startswith("_")
+                or (name in short and name not in outputs)):
             raise FormulaError(f"nome de fórmula inválido: {name}", formula=name)
         if name in seen:
             raise FormulaError(f"fórmula repetida: {name}", formula=name)
         try:
-            out.append((name, parse(expr, seen, paths, roots)))
+            out.append((name, parse(expr, seen, paths, roots, functions, short, literal)))
         except FormulaError as e:
             e.formula = name
             raise
         seen.append(name)
-    if not {"amount", "withheld", "credit", "charged"} & set(seen):
-        raise FormulaError("a regra precisa de amount, withheld, credit ou charged")
+    if not set(required) & set(seen):
+        need = ", ".join(required[:-1]) + " ou " + required[-1] if len(required) > 1 else required[0]
+        raise FormulaError(f"a regra precisa de {need}")
     return out
 
 

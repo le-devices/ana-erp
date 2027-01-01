@@ -16835,3 +16835,50 @@ class TestPayrollPeople(Base):
             self.assertEqual(other["bonds"][0]["terms"], [])                       # the other center's salary is hidden
         finally:
             http("DELETE", f"/api/admin/groups/{g}", token=self.token)
+
+
+class TestPayrollItems(Base):
+    """Spec 073 fase 1, etapa 2a (T-073-02, RF-073-03, D3): a rubric lives the life of a tax rule in the database — an
+    active one never changes (a change is a copy with a new date), one ever active is never removed, two active ones
+    with the same code never overlap in time — and the SQL console reads the rubrics (law applied, not personal data).
+    The rubrics here apply to no category (999): nothing a payroll calculates ever reads them."""
+
+    INSERT = ("INSERT INTO payroll.item (code, name, kind, incidences, criteria, formulas, valid_from, status, created_by) "
+              "VALUES ('{code}', 'Rubrica de teste', '{kind}', '{{inss}}', '{{\"category\": [\"999\"]}}', "
+              "'[[\"amount\", \"round(contract.salary, 2)\"]]', '{day}', '{status}', 'teste') RETURNING id")
+
+    def insert(self, code, day, status, kind="earning"):
+        return psql(self.INSERT.format(code=code, day=day, status=status, kind=kind)).splitlines()[0]
+
+    def refused(self, sql, says):
+        with self.assertRaises(RuntimeError, msg=sql) as e:
+            psql(sql)
+        self.assertIn(says, str(e.exception))
+
+    def test_t_073_02_a_rubric_lives_the_life_of_a_tax_rule(self):
+        if not psql_available():
+            self.skipTest("sem acesso ao banco")
+        code = f"RUA{SUFFIX}"
+        first = self.insert(code, "2026-01-01", "draft")
+        psql(f"UPDATE payroll.item SET formulas = '[[\"amount\", \"round(contract.salary * 2, 2)\"]]' WHERE id = {first}")
+        self.assertEqual(psql(f"SELECT version FROM payroll.item WHERE id = {first}"), "2")        # a draft changes
+        psql(f"UPDATE payroll.item SET status = 'active', activated_at = now(), activated_by = 'teste' WHERE id = {first}")
+        self.refused(f"UPDATE payroll.item SET formulas = '[[\"amount\", \"1\"]]' WHERE id = {first}", "PAYROLL_ITEM_ACTIVE")
+        self.refused(f"UPDATE payroll.item SET status = 'draft' WHERE id = {first}", "PAYROLL_ITEM_ACTIVE")
+        self.refused(f"DELETE FROM payroll.item WHERE id = {first}", "PAYROLL_ITEM_KEEP")
+        self.refused(self.INSERT.format(code=code, day="2026-06-01", status="active", kind="earning"),
+                     "violates exclusion constraint")                                         # overlaps the first
+        self.refused(self.INSERT.format(code=f"RUB{SUFFIX}", day="2026-01-01", status="draft", kind="informative"),
+                     "violates check constraint")                                  # only money paid or kept enters a base
+        # A copy with a new date: the first ends on the eve, the copy starts — both stay, one after the other.
+        psql(f"UPDATE payroll.item SET valid_to = '2026-05-31' WHERE id = {first}")
+        copy = self.insert(code, "2026-06-01", "active")
+        psql(f"UPDATE payroll.item SET status = 'retired', reason = 'teste' WHERE id IN ({first}, {copy})")
+        self.refused(f"UPDATE payroll.item SET status = 'active' WHERE id = {copy}", "PAYROLL_ITEM_RETIRED")
+        self.refused(f"UPDATE payroll.item SET formulas = '[[\"amount\", \"1\"]]' WHERE id = {copy}", "PAYROLL_ITEM_RETIRED")
+        # A draft never used may go.
+        draft = self.insert(f"RUC{SUFFIX}", "2026-01-01", "draft")
+        psql(f"DELETE FROM payroll.item WHERE id = {draft}")
+        s, c, _ = http("POST", "/api/sql", {"sql": f"SELECT code, status FROM payroll.item WHERE code = '{code}' ORDER BY id"},
+                       self.token)
+        self.assertEqual(s, 200, c)
